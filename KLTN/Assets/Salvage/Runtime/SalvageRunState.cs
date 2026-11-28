@@ -117,6 +117,10 @@ namespace EchoProtocol.Salvage
         private int _failedMapRevision;
         public bool LocalMapReady => Site == null || Site.RandomMap == null
             || MapRevision > 0 && Site.RandomMap.BuiltRevision == MapRevision;
+        private Transform TerminalAnchor => Site == null ? null : Site.TerminalPoint != null ? Site.TerminalPoint : Site.ReturnPoint;
+        public bool LocalTerminalReady => TerminalAnchor != null && FindTerminal() is { } terminal
+            && (terminal.transform.position - TerminalAnchor.position).sqrMagnitude < .01f;
+
 
         public override void Spawned()
         {
@@ -132,6 +136,7 @@ namespace EchoProtocol.Salvage
         {
             int count=0;foreach(var player in Runner.ActivePlayers)count++;
             _ledger=new SalvageLedger(count);RunId=Guid.NewGuid().ToString("N");Publish();RefreshCrew();SpawnStations();
+            ArmFreshOpening();
             if(Site.RandomMap!=null)
             {RunSeed=Site.RandomMap.TestSeed!=0?Site.RandomMap.TestSeed:BitConverter.ToInt32(Guid.NewGuid().ToByteArray(),0);PrepareMap(Cycle,Day);}
         }
@@ -185,6 +190,7 @@ namespace EchoProtocol.Salvage
             if(CloudLoading||CloudRecoveryRequired)return;
             if (!Object.HasStateAuthority || NetworkBootstrap.IsHostMigrationReconciliationPending) return;
             if (_ledger == null) RestoreLedger();
+            TickFreshOpening();
             UpdateDeliveries(); TickEnemies(); SaveCheckpoint();
             if (Time.time >= _nextCrewRefresh) { _nextCrewRefresh = Time.time + .25f; RefreshCrew(); TryEndByVotes(); }
             if (_departurePending)
@@ -295,6 +301,12 @@ namespace EchoProtocol.Salvage
                 Crew.Set(seat, crew);
             }
         }
+        private SalvageStation FindTerminal()
+        {
+            foreach (var station in FindObjectsByType<SalvageStation>(FindObjectsSortMode.None))
+                if (station.Object != null && station.Object.IsValid && station.Runner == Runner) return station;
+            return null;
+        }
         private void SpawnStations()
         {
             var anchor = Site.TerminalPoint != null ? Site.TerminalPoint : Site.ReturnPoint;
@@ -335,7 +347,7 @@ namespace EchoProtocol.Salvage
         }
         public void Request(SalvageCommand command, int argument = 0, int serial = 0)
         {
-            if (Object == null || !Object.IsValid || !Runner.IsRunning) return;
+            if (Object == null || !Object.IsValid || !Runner.IsRunning || IsOpeningBlocked) return;
             int seat = Seat(Runner.LocalPlayer); if (seat < 0) return;
             _sequence = Math.Max(_sequence, Crew[seat].LastSequence) + 1;
             RPC_Command((int)command, argument, serial, _sequence);
@@ -343,6 +355,7 @@ namespace EchoProtocol.Salvage
         [Rpc(RpcSources.All, RpcTargets.StateAuthority, HostMode = RpcHostMode.SourceIsHostPlayer)]
         private void RPC_Command(int code, int argument, int serial, uint sequence, RpcInfo info = default)
         {
+            if (IsOpeningBlocked) return;
             PlayerRef actor = info.Source;
             int seat = Seat(actor);
             if (!TryActor(actor, out var player) || seat < 0 || !Enum.IsDefined(typeof(SalvageCommand), code)) return;

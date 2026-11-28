@@ -2,12 +2,14 @@ using System.Collections.Generic;
 using EchoProtocol.Audio;
 using EchoProtocol.Networking;
 using EchoProtocol.Networking.Loading;
+using EchoProtocol.Salvage;
 using EchoProtocol.Settings;
 using EchoProtocol.UI.HUD;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Playables;
 using UnityEngine.SceneManagement;
+using Fusion;
 
 namespace EchoProtocol.Cinematics
 {
@@ -31,12 +33,16 @@ namespace EchoProtocol.Cinematics
         private readonly Dictionary<Canvas, bool> _hiddenPlayerCanvases = new Dictionary<Canvas, bool>();
         private readonly Dictionary<Light, bool> _hiddenPlayerLights = new Dictionary<Light, bool>();
         private NetworkMatchState _match;
+        private SalvageRunState _salvage;
         private Camera _playerCamera;
         private bool _captured, _playing, _voted, _reportedFailure;
         private float _hold, _revealStarted = -1f;
         private int _lastShot = -1;
         private GameAudioCatalog _catalog;
+        private AudioSource _ambience;
+        private float _releaseAudioVolume;
         private float _fillIntensity;
+        internal static OpeningCutsceneController AudioOwner { get; private set; }
 
         public OpeningCutsceneDefinition Definition => _definition;
         public PlayableDirector Director => _director;
@@ -87,6 +93,11 @@ namespace EchoProtocol.Cinematics
 
         private void LateUpdate()
         {
+            if (_definition != null && _definition.sceneName == LobbyMapCatalog.SalvageScene)
+            {
+                UpdateSalvageOpening();
+                return;
+            }
             var match = NetworkMatchState.Instance;
             if (match != _match)
             {
@@ -100,17 +111,7 @@ namespace EchoProtocol.Cinematics
             if (!match.HasOpeningCutscene) return;
             if (match.IsGameplayReleased)
             {
-                if (_captured)
-                {
-                    RestoreGameplay();
-                    _revealStarted = Time.unscaledTime;
-                }
-                if (_revealStarted >= 0)
-                {
-                    float progress = (Time.unscaledTime - _revealStarted) / OpeningCutsceneRules.FadeSeconds;
-                    _presentation.FadeToGameplay(1f - progress);
-                    if (progress >= 1) { _presentation.Hide(); _revealStarted = -1f; }
-                }
+                RevealGameplay();
                 return;
             }
             if (!IsPlayable)
@@ -119,7 +120,62 @@ namespace EchoProtocol.Cinematics
                 { _reportedFailure = true; match.ReportOpeningUnavailable(); }
                 return;
             }
-            CaptureGameplay(match);
+            bool started = match.OpeningState == OpeningCutsceneState.Playing && match.Runner.Tick.Raw >= match.OpeningStartTick;
+            PresentOpening(match.Runner, started, (float)match.OpeningElapsed, match.OpeningRemaining,
+                match.OpeningSkipVotes, match.OpeningConnectedPlayers, match.HasOpeningVote(match.Runner.LocalPlayer));
+        }
+
+        private void UpdateSalvageOpening()
+        {
+            var run = SalvageRunState.Instance;
+            if (_salvage != run)
+            {
+                Cleanup(); _salvage = run; _voted = _reportedFailure = false;
+            }
+            if (run == null || run.Object == null || !run.Object.IsValid || !SalvageSite.IsActive
+                || NetworkBootstrap.IsHostMigrationReconciliationPending)
+            {
+                Cleanup(); return;
+            }
+            if (!run.IsOpeningBlocked)
+            {
+                RevealGameplay();
+                return;
+            }
+            if (run.OpeningState != OpeningCutsceneState.Playing || !run.LocalMapReady) return;
+            if (!IsPlayable)
+            {
+                if (!_reportedFailure) { _reportedFailure = true; run.ReportOpeningUnavailable(); }
+                return;
+            }
+            PresentOpening(run.Runner, run.OpeningStarted, (float)run.OpeningElapsed, run.OpeningRemaining,
+                run.OpeningSkipVotes, run.OpeningConnectedPlayers, run.HasOpeningVote(run.Runner.LocalPlayer));
+        }
+
+        private void RevealGameplay()
+        {
+            if (_captured)
+            {
+                _releaseAudioVolume = _ambience != null ? _ambience.volume : 0f;
+                RestoreGameplay(fadeAmbience: true);
+                _revealStarted = Time.unscaledTime;
+            }
+            if (_revealStarted < 0) return;
+            float sinceReveal = Time.unscaledTime - _revealStarted;
+            float progress = sinceReveal / OpeningCutsceneRules.FadeSeconds;
+            if (_ambience != null && _ambience.isPlaying)
+            {
+                _ambience.volume = _releaseAudioVolume * (1f - Mathf.Clamp01(sinceReveal / .20f));
+                if (sinceReveal >= .20f || progress >= 1f) _ambience.Stop();
+            }
+            _presentation.FadeToGameplay(1f - progress);
+            if (progress >= 1) { _presentation.Hide(); _revealStarted = -1f; }
+        }
+
+        private void PresentOpening(NetworkRunner runner, bool started, float elapsed, float remaining,
+            int votes, int connected, bool voted)
+        {
+            CaptureGameplay(runner);
             if (!_captured) return;
             if (_definition.hidePlayers)
             {
@@ -135,54 +191,98 @@ namespace EchoProtocol.Cinematics
                 foreach (var movement in FindObjectsByType<PlayerMovement>(FindObjectsInactive.Exclude))
                     HidePlayerVisuals(movement.transform);
             }
-            float elapsed = (float)match.OpeningElapsed;
-            bool started = match.OpeningState == OpeningCutsceneState.Playing && match.Runner.Tick.Raw >= match.OpeningStartTick;
             if (started)
             {
                 if (!_playing)
                 {
                     _director.timeUpdateMode = DirectorUpdateMode.Manual;
                     _director.Play(); _director.Pause(); _playing = true;
+                    BeginAmbience(elapsed);
                 }
                 _director.time = Mathf.Min(elapsed, _definition.Duration - 0.001f);
                 _director.Evaluate();
                 _camera.enabled = true; _listener.enabled = true;
                 if (_fillLight != null) _fillLight.enabled = true;
                 // Finish at the local owned FPS pose, including that player's real spawn offset.
-                if (!_definition.hidePlayers && _playerCamera != null && elapsed > _definition.Duration - 1.8f)
+                if (!_definition.hidePlayers && _playerCamera != null && elapsed > _definition.Duration - 1.8f
+                    && (_salvage == null || Quaternion.Angle(_camera.transform.rotation, _playerCamera.transform.rotation) < 65f))
                 {
                     float blend = Mathf.SmoothStep(0, 1, (elapsed - (_definition.Duration - 1.8f)) / 1.2f);
                     _camera.transform.SetPositionAndRotation(Vector3.Lerp(_camera.transform.position, _playerCamera.transform.position, blend),
                         Quaternion.Slerp(_camera.transform.rotation, _playerCamera.transform.rotation, blend));
                 }
             }
-            int shot = _definition.ShotIndex(elapsed);
-            if (_fillLight != null) _fillLight.intensity = _fillIntensity * _definition.shots[shot].fillMultiplier;
+            int shot = _definition.ShotIndex(elapsed, out float shotTime);
+            var cue = _definition.shots[shot];
+            if (_fillLight != null) _fillLight.intensity = _fillIntensity * cue.FillAt(shotTime);
             if (started && shot != _lastShot)
             {
                 // Seeking into a cinematic does not replay earlier audio cues.
                 _lastShot = shot;
                 SetShotVisuals(shot);
-                var cue = _definition.shots[shot];
                 var clip = cue.audioOverride != null ? cue.audioOverride : _catalog?.Find(cue.audioKey ?? string.Empty);
-                if (clip != null && _audio != null) _audio.PlayOneShot(clip, (_catalog != null ? _catalog.effectsVolume : 1f) * 0.3f);
+                if (_audio != null && _definition.soundtrack == null)
+                {
+                    _audio.Stop();
+                    if (clip != null) _audio.PlayOneShot(clip, (_catalog != null ? _catalog.effectsVolume : 1f) * .28f);
+                }
             }
-            _voted |= match.HasOpeningVote(match.Runner.LocalPlayer);
+            if (started) SampleShotMotion(shot, shotTime);
+            _voted |= voted;
             bool space = Keyboard.current != null && Keyboard.current.spaceKey.isPressed;
             _hold = space && started && !_voted ? _hold + Time.unscaledDeltaTime : 0f;
             if (_hold >= _definition.holdToSkipSeconds) Vote();
             float fade = !started ? 1f : Mathf.Max(1f - elapsed / OpeningCutsceneRules.FadeSeconds,
-                1f - match.OpeningRemaining / OpeningCutsceneRules.FadeSeconds);
+                1f - remaining / OpeningCutsceneRules.FadeSeconds);
+            if (started && _ambience != null)
+            {
+                bool threat = _definition.shots[shot].name is "Shot04_Threat" or "Shot04_UnknownThreat";
+                float gain = _definition.soundtrack != null ? .9f : threat ? .045f : .15f;
+                if (EchoProtocol.Voice.VoicePlayerBinding.AnyRemoteSpeaking) gain *= .55f;
+                float target = gain * (1f - Mathf.Clamp01(fade));
+                _ambience.volume = Mathf.MoveTowards(_ambience.volume, target, Time.unscaledDeltaTime * 3f);
+                if (_definition.soundtrack != null && _ambience.isPlaying && elapsed < _ambience.clip.length
+                    && Mathf.Abs(_ambience.timeSamples / (float)_ambience.clip.frequency - elapsed) > .35f)
+                    _ambience.timeSamples = Mathf.Clamp((int)(elapsed * _ambience.clip.frequency), 0, _ambience.clip.samples - 1);
+            }
             var current = _definition.shots[shot];
+            string location = started && shot == 0 && elapsed < 4f
+                ? GameLanguage.Choose(_definition.locationTitle, _definition.locationTitleEnglish) : null;
             _presentation.Show(started ? GameLanguage.Choose(current.subtitle, current.subtitleEnglish) : string.Empty,
-                fade, match.OpeningSkipVotes, match.OpeningConnectedPlayers, _voted,
-                _hold / Mathf.Max(0.2f, _definition.holdToSkipSeconds));
+                fade, votes, connected, _voted,
+                _hold / Mathf.Max(0.2f, _definition.holdToSkipSeconds), location);
         }
 
-        private void CaptureGameplay(NetworkMatchState match)
+        private void BeginAmbience(float elapsed)
+        {
+            if (_definition.soundtrack != null)
+            {
+                if (elapsed >= _definition.soundtrack.length) return;
+                if (_ambience == null) _ambience = GameAudioRuntime.CreateSource(gameObject, false);
+                _ambience.clip = _definition.soundtrack;
+                _ambience.loop = false;
+                _ambience.volume = 0f;
+                _ambience.timeSamples = Mathf.Clamp((int)(elapsed * _ambience.clip.frequency), 0, _ambience.clip.samples - 1);
+                _ambience.Play();
+                AudioOwner = this;
+                return;
+            }
+            string key = _definition.sceneName switch
+            {
+                LobbyMapCatalog.ExplorationScene => "atmosphere/flooded_water",
+                AlienHuntMission.SceneName => "horror_ambience/tension_drone_loop",
+                _ => "map_ambience/hvac_loop"
+            };
+            if (_catalog?.Find(key) == null) return;
+            if (_ambience == null) _ambience = GameAudioRuntime.CreateSource(gameObject, false);
+            GameAudioRuntime.Loop(_ambience, key, 0f);
+            AudioOwner = this;
+        }
+
+        private void CaptureGameplay(NetworkRunner runner)
         {
             if (_captured) return;
-            if (!match.Runner.TryGetPlayerObject(match.Runner.LocalPlayer, out var player)
+            if (!runner.TryGetPlayerObject(runner.LocalPlayer, out var player)
                 || player == null || !player.HasInputAuthority) return;
             var driver = FindAnyObjectByType<PlayerCamera>();
             if (driver == null || driver.Target != player.transform) return;
@@ -239,13 +339,27 @@ namespace EchoProtocol.Cinematics
                 if (_shotVisuals[i] != null) _shotVisuals[i].SetActive(i == shot);
         }
 
+        public void SampleShotMotion(int shot, float shotTime)
+        {
+            var clip = _definition.shots[shot].visualLoop;
+            if (clip != null && clip.length > 0f && _shotVisuals != null
+                && shot < _shotVisuals.Length && _shotVisuals[shot] != null)
+                clip.SampleAnimation(_shotVisuals[shot], Mathf.Repeat(shotTime, clip.length));
+        }
+
         private void Vote()
         {
-            if (_voted || _match == null || _match.OpeningState != OpeningCutsceneState.Playing) return;
+            if (_voted) return;
+            if (_salvage != null && _salvage.Object != null && _salvage.Object.IsValid && _salvage.OpeningStarted)
+            {
+                _salvage.RequestOpeningSkip(); _voted = true;
+                return;
+            }
+            if (_match == null || _match.OpeningState != OpeningCutsceneState.Playing) return;
             _match.RequestOpeningSkip(); _voted = true;
         }
 
-        private void RestoreGameplay()
+        private void RestoreGameplay(bool fadeAmbience = false)
         {
             SetShotVisuals(-1);
             if (_director != null) _director.Stop();
@@ -254,6 +368,8 @@ namespace EchoProtocol.Cinematics
             if (_fillLight != null) _fillLight.enabled = false;
             if (_fillLight != null && _captured) _fillLight.intensity = _fillIntensity;
             if (_audio != null) _audio.Stop();
+            if (_ambience != null && !fadeAmbience) _ambience.Stop();
+            if (AudioOwner == this) AudioOwner = null;
             foreach (var entry in _cameras) if (entry.Key != null) entry.Key.enabled = entry.Value;
             foreach (var entry in _listeners) if (entry.Key != null) entry.Key.enabled = entry.Value;
             foreach (var entry in _hud) if (entry.Key != null) entry.Key.enabled = entry.Value;

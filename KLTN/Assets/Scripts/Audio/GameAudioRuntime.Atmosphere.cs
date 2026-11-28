@@ -177,7 +177,8 @@ namespace EchoProtocol.Audio
                 _nextAtmosphereProbe = now + .25f;
                 var camera = Camera.main;
                 bool gameplay = LobbyMapCatalog.IsGameplayScene(SceneManager.GetActiveScene().name);
-                bool blocked = !gameplay || CosmeticBlocked(camera) || _horn.isPlaying;
+                bool blocked = !gameplay || Cinematics.OpeningCutsceneController.AudioOwner != null
+                    || CosmeticBlocked(camera) || _horn.isPlaying;
                 bool outdoor = SceneManager.GetActiveScene().name == "Scene_A" || SceneManager.GetActiveScene().name == "Scene_B";
                 Loop(_outdoorWind, outdoor ? "flooded/Wind" : null, .055f);
                 var liveMatch = NetworkMatchState.Instance;
@@ -207,10 +208,13 @@ namespace EchoProtocol.Audio
             float desired = EchoProtocol.Voice.VoicePlayerBinding.AnyRemoteSpeaking ? .5f
                 : _safeForCosmetics && now < _pacing.RecoveryUntil ? .55f : _safeForCosmetics ? 1f : .7f;
             float next = Mathf.MoveTowards(_quietWeight, desired, Time.unscaledDeltaTime * 2f);
-            if (_ambience != null) _ambience.volume = _catalog.ambienceVolume * _catalog.effectsVolume * next;
+            bool cinematicOwnsAmbience = Cinematics.OpeningCutsceneController.AudioOwner != null;
+            if (_ambience != null) _ambience.volume = cinematicOwnsAmbience ? 0f
+                : _catalog.ambienceVolume * _catalog.effectsVolume * next;
             if (_dangerMusic != null) _dangerMusic.volume = _dangerBaseVolume * next;
             _quietWeight = next;
-            if (_outdoorWind != null) _outdoorWind.volume = .055f * _catalog.effectsVolume * next;
+            if (_outdoorWind != null) _outdoorWind.volume = cinematicOwnsAmbience ? 0f
+                : .055f * _catalog.effectsVolume * next;
             if (_horn != null) _horn.volume = _catalog.effectsVolume * (EchoProtocol.Voice.VoicePlayerBinding.AnyRemoteSpeaking ? .18f : .35f);
         }
 

@@ -39,10 +39,14 @@ namespace EchoProtocol.UI.Result
         public string MatchId { get; }
         public bool IsHost { get; }
         public IReadOnlyList<ResultPlayerSnapshot> Players { get; }
+        public string SceneName { get; }
+        public int ConfirmedEvacuees { get; }
+        public bool HasCompleteEvacuationRoster { get; }
 
         public ResultSnapshot(NetworkMatchResult outcome, NetworkMatchEndReason endReason,
             float durationSeconds, float objectiveCompletion, int survivors, int teamSize,
-            string matchId, bool isHost, IReadOnlyList<ResultPlayerSnapshot> players)
+            string matchId, bool isHost, IReadOnlyList<ResultPlayerSnapshot> players,
+            string sceneName = "", int confirmedEvacuees = 0, bool hasCompleteEvacuationRoster = false)
         {
             Outcome = outcome;
             EndReason = endReason;
@@ -53,6 +57,9 @@ namespace EchoProtocol.UI.Result
             MatchId = matchId ?? string.Empty;
             IsHost = isHost;
             Players = players ?? Array.Empty<ResultPlayerSnapshot>();
+            SceneName = sceneName;
+            ConfirmedEvacuees = confirmedEvacuees;
+            HasCompleteEvacuationRoster = hasCompleteEvacuationRoster;
         }
     }
 
@@ -96,6 +103,8 @@ namespace EchoProtocol.UI.Result
                 return;
 
             var players = new List<ResultPlayerSnapshot>(4);
+            int confirmedEvacuees = 0;
+            bool rosterComplete = true;
             for (int i = 0; i < 4; i++)
             {
                 var entry = state.GetResultRosterEntry(i);
@@ -103,6 +112,9 @@ namespace EchoProtocol.UI.Result
                 string name = entry.Name.ToString().Trim();
                 if (name.Length == 0) name = "UNKNOWN OPERATOR";
                 bool disconnected = entry.Disconnected;
+                rosterComplete &= entry.HasLifeState && !disconnected;
+                if (entry.HasLifeState && !disconnected && entry.LifeStatus == NetworkPlayerLifeStatus.Escaped)
+                    confirmedEvacuees++;
                 string status = PlayerStatus(entry.LifeStatus, entry.HasLifeState, disconnected,
                     state.HuntReady, state.Result == NetworkMatchResult.Win);
                 players.Add(new ResultPlayerSnapshot(name, status, disconnected,
@@ -113,6 +125,7 @@ namespace EchoProtocol.UI.Result
             // In that case, use only live gameplay objects as a best-effort fallback.
             if (players.Count == 0)
             {
+                rosterComplete = false;
                 var states = UnityEngine.Object.FindObjectsByType<LobbyPlayerState>(
                     FindObjectsInactive.Include);
                 foreach (var player in states)
@@ -133,10 +146,14 @@ namespace EchoProtocol.UI.Result
 
             players.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
             var runner = state.Runner;
+            string sceneName = state.gameObject.scene.name;
+            if (!LobbyMapCatalog.IsGameplayScene(sceneName)) sceneName = SceneManager.GetActiveScene().name;
             Current = new ResultSnapshot(state.Result, state.EndReason,
                 state.FinalDurationSeconds, state.FinalObjectiveCompletion,
                 state.FinalSurvivorCount, players.Count, matchId,
-                runner != null && runner.IsServer, players.AsReadOnly());
+                runner != null && runner.IsServer, players.AsReadOnly(),
+                sceneName: sceneName, confirmedEvacuees: confirmedEvacuees,
+                hasCompleteEvacuationRoster: rosterComplete && confirmedEvacuees == state.FinalSurvivorCount);
             _capturedEndOrdinal = state.EndOrdinal;
             _capturedMatchId = matchId;
             ResultTransitionFade.Begin();

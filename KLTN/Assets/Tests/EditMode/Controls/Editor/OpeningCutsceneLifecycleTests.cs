@@ -85,10 +85,12 @@ namespace EchoProtocol.Tests.EditMode.Controls
         }
 
         [TestCase("SciFi", 30f)]
+        [TestCase("Scene_A", 25f)]
         [TestCase("Scene_B", 28f)]
+        [TestCase(LobbyMapCatalog.SalvageScene, 17f)]
         public void TimelineEvaluatesCameraAtEachAuthoredShot(string sceneName, float duration)
         {
-            var scene = EditorSceneManager.OpenPreviewScene("Assets/Scenes/" + sceneName + ".unity");
+            var scene = EditorSceneManager.OpenPreviewScene(OpeningScenePath(sceneName));
             try
             {
                 var controller = scene.GetRootGameObjects().Select(root => root.GetComponent<OpeningCutsceneController>()).First(c => c != null);
@@ -109,16 +111,17 @@ namespace EchoProtocol.Tests.EditMode.Controls
         [Test]
         public void EachGameplaySceneUsesItsOwnOpeningDefinitionWhenConfigured()
         {
-            foreach (string name in new[] { "SciFi", "Scene_A", "Scene_B" })
+            foreach (string name in new[] { "SciFi", "Scene_A", "Scene_B", LobbyMapCatalog.SalvageScene })
             {
-                var scene = EditorSceneManager.OpenPreviewScene("Assets/Scenes/" + name + ".unity");
+                var scene = EditorSceneManager.OpenPreviewScene(OpeningScenePath(name));
                 try
                 {
                     var controllers = scene.GetRootGameObjects().SelectMany(root => root.GetComponentsInChildren<OpeningCutsceneController>(true)).ToArray();
-                    Assert.That(controllers.Length, Is.EqualTo(name == "Scene_A" ? 0 : 1));
-                    if (controllers.Length == 0) continue;
+                    Assert.That(controllers.Length, Is.EqualTo(1), name);
                     var controller = controllers[0];
                     Assert.That(controller.Definition.sceneName, Is.EqualTo(name));
+                    Assert.That(controller.Definition.locationTitle, Is.Not.Empty, name);
+                    Assert.That(controller.Definition.locationTitleEnglish, Is.Not.Empty, name);
                     Assert.That(controller.Definition.hidePlayers, Is.EqualTo(name == "Scene_B"));
                     Assert.That(controller.IsPlayable, Is.True);
                     Assert.That(controller.Director.playOnAwake, Is.False);
@@ -133,6 +136,9 @@ namespace EchoProtocol.Tests.EditMode.Controls
                 finally { EditorSceneManager.ClosePreviewScene(scene); }
             }
         }
+
+        private static string OpeningScenePath(string name) => name == LobbyMapCatalog.SalvageScene
+            ? LobbyMapCatalog.SalvagePath : "Assets/Scenes/" + name + ".unity";
 
         [Test]
         public void FusionWeavesSkipAndFallbackRpcInvokers()

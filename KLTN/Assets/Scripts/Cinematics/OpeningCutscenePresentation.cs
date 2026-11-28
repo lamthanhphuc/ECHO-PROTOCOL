@@ -14,19 +14,32 @@ namespace EchoProtocol.Cinematics
         [SerializeField] private Image _fade;
         [SerializeField] private TMP_Text _subtitle, _votes, _hint;
         [SerializeField] private Button _skip;
+        private TMP_Text _location, _skipLabel;
         public event Action SkipRequested;
         public bool IsReady => _canvas != null && _fade != null && _subtitle != null && _votes != null && _hint != null && _skip != null;
 
         private void Awake()
         {
             if (_skip != null) _skip.onClick.AddListener(RequestSkip);
+            if (IsReady)
+            {
+                _skipLabel = _skip.GetComponentInChildren<TMP_Text>();
+                _subtitle.enableAutoSizing = true;
+                _subtitle.fontSizeMin = 22;
+                _subtitle.fontSizeMax = 30;
+                _location = Label("LocationTitle", _canvas.transform, new Vector2(.10f, .79f), new Vector2(.90f, .89f), 31);
+                _location.transform.SetSiblingIndex(_fade.transform.GetSiblingIndex());
+                _location.alignment = TextAlignmentOptions.Center;
+                _location.color = new Color(.84f, .77f, .57f);
+                _location.enabled = false;
+            }
             Hide();
         }
 
         private void RequestSkip() => SkipRequested?.Invoke();
         private void OnDestroy() { if (_skip != null) _skip.onClick.RemoveListener(RequestSkip); }
 
-        public void Show(string subtitle, float fade, int votes, int total, bool voted, float hold)
+        public void Show(string subtitle, float fade, int votes, int total, bool voted, float hold, string location = null)
         {
             if (!IsReady) return;
             _canvas.enabled = true;
@@ -36,6 +49,12 @@ namespace EchoProtocol.Cinematics
                 : GameLanguage.Choose("Giữ SPACE để bỏ qua", "Hold SPACE to skip")
                     + (hold > 0 ? $"  {Mathf.RoundToInt(hold * 100)}%" : string.Empty);
             _skip.interactable = !voted;
+            if (_skipLabel != null) _skipLabel.text = GameLanguage.Choose("BỎ QUA", "SKIP");
+            if (_location != null)
+            {
+                _location.enabled = !string.IsNullOrEmpty(location);
+                _location.text = location ?? string.Empty;
+            }
             _fade.color = new Color(0, 0, 0, Mathf.Clamp01(fade));
         }
 
@@ -44,6 +63,7 @@ namespace EchoProtocol.Cinematics
             if (!IsReady) return;
             _canvas.enabled = true;
             _subtitle.text = _votes.text = _hint.text = string.Empty;
+            if (_location != null) _location.enabled = false;
             _skip.gameObject.SetActive(false);
             _fade.color = new Color(0, 0, 0, Mathf.Clamp01(alpha));
         }
