@@ -124,7 +124,8 @@ public sealed class FloodedMapSceneTests
             Assert.That(mission.Route.All(t => t && t.gameObject.scene == scene), Is.True);
             Assert.That(mission.Route.Max(t => t.position.y), Is.LessThanOrEqualTo(mission.Escort.position.y + 3.4f),
                 "Escort should only rise slightly over barriers, never return to the old high flight route.");
-            Assert.That(mission.Route.Min(t => t.position.y), Is.GreaterThanOrEqualTo(mission.Escort.position.y - .01f));
+            Assert.That(mission.Route.Min(t => t.position.y), Is.GreaterThanOrEqualTo(mission.Escort.position.y - .2f),
+                "Allow the shallow descent into the updated docking berth.");
             Assert.That(mission.ChargeTarget.GetComponent<IInteractable>(), Is.TypeOf<FloodedChargeInteraction>());
             var director = roots.SelectMany(g => g.GetComponentsInChildren<Zone2MissionDirector>(true)).Single();
             Assert.That(director.RelayA1 && director.RelayA2 && director.RelayB1 && director.RelayB2, Is.True);
