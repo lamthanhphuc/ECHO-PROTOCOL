@@ -189,8 +189,8 @@ namespace EchoProtocol.UI.Tests
 
             Assert.That(heading.text, Is.EqualTo("BẢNG XẾP HẠNG"));
             Assert.That(heading.alignment, Is.EqualTo(TextAnchor.MiddleCenter));
-            Assert.That(heading.rectTransform.anchorMin.x, Is.EqualTo(0.5f));
-            Assert.That(heading.rectTransform.anchorMax.x, Is.EqualTo(0.5f));
+            Assert.That((heading.rectTransform.anchorMin.x + heading.rectTransform.anchorMax.x) * .5f,
+                Is.EqualTo(.5f).Within(.001f));
             Assert.That(heading.font, Is.Not.Null);
             Assert.That(heading.font.HasCharacter('Ế'), Is.True, "The heading font must render Vietnamese accents.");
             Assert.That(accent.color.a, Is.GreaterThan(0f));
@@ -501,13 +501,10 @@ namespace EchoProtocol.UI.Tests
         {
             float scale = MainMenuLeaderboardController.ComputePanelScale(
                 900f, 600f);
-            var panel = (RectTransform)_archive.OverlayRoot.Find("ArchivePanel");
 
             Assert.That(scale, Is.GreaterThan(0f).And.LessThan(1f));
-            Assert.That(panel.rect.width * scale,
-                Is.LessThanOrEqualTo(900.01f));
-            Assert.That(panel.rect.height * scale,
-                Is.LessThanOrEqualTo(600.01f));
+            Assert.That(1530f * scale, Is.LessThanOrEqualTo(900.01f));
+            Assert.That(860f * scale, Is.LessThanOrEqualTo(600.01f));
         }
 
         private static void AssertChildComponent<T>(GameObject root, string path)

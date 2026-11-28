@@ -5,7 +5,8 @@ public sealed class SalvageEconomyTests
 {
     private static int Stock(SalvageLedger run,int value)
     {
-        Assert.That(run.TryCreate(0,value,out int i),Is.True);
+        int definition=value<SalvageLedger.Types[0].MinValue ? 2 : 0;
+        Assert.That(run.TryCreate(definition,value,out int i),Is.True);
         Assert.That(run.AcceptDelivery(i,run.Cargo[i].Serial),Is.True);return i;
     }
     private static void Sell(SalvageLedger run,int value)
@@ -18,8 +19,8 @@ public sealed class SalvageEconomyTests
     [Test] public void ExactTargetPaysNoSurplusAndOnlyExcessCanBeSpent()
     {
         var run=new SalvageLedger(2);run.Depart(2);
-        Sell(run,200);Sell(run,50);
-        Assert.That(run.SoldThisCycle,Is.EqualTo(250));Assert.That(run.Funds,Is.Zero);
+        Sell(run,200);Sell(run,run.Quota-200);
+        Assert.That(run.SoldThisCycle,Is.EqualTo(run.Quota));Assert.That(run.Funds,Is.Zero);
         Sell(run,180);Assert.That(run.Funds,Is.EqualTo(180));
         int remaining=Stock(run,160);
         run.Return(new bool[4]);Assert.That(run.TrySpendPower(75),Is.True);

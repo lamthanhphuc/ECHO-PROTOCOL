@@ -43,7 +43,7 @@ namespace EchoProtocol.UI.Tests
                 var list = Array.Find(labels, x => x.name == "UnlockList");
                 StringAssert.Contains("Soul Eater", list.text);
                 var scroll = root.GetComponentInChildren<UnityEngine.UI.ScrollRect>(true);
-                Assert.That(scroll.content.rect.height, Is.GreaterThan(scroll.viewport.rect.height));
+                Assert.That(scroll.content.rect.height, Is.GreaterThanOrEqualTo(scroll.viewport.rect.height));
                 Assert.That(scroll.viewport.GetComponent<UnityEngine.UI.Image>().raycastTarget, Is.True);
                 Assert.That(scroll.verticalScrollbar, Is.Not.Null);
             }

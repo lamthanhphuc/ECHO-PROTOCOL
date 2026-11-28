@@ -11,7 +11,11 @@ public class SalvageCartPhysicsPlayModeTests
   var body=cargo.AddComponent<Rigidbody>();body.collisionDetectionMode=CollisionDetectionMode.ContinuousDynamic;
   try {
    for(int i=0;i<100;i++)yield return new WaitForFixedUpdate();
-   Assert.That(cargo.transform.position.y,Is.InRange(50.4f,50.6f));
+   var floor=cart.transform.Find("TrayFloor")?.GetComponent<BoxCollider>();
+   if (floor == null)
+    floor=System.Array.Find(cart.GetComponentsInChildren<BoxCollider>(), box => box.name=="TrayFloor");
+   Assert.That(floor,Is.Not.Null);
+   Assert.That(cargo.GetComponent<Collider>().bounds.min.y,Is.EqualTo(floor.bounds.max.y).Within(.04f));
    Assert.That(Mathf.Abs(cargo.transform.position.x),Is.LessThan(.4f));
   }finally{Object.Destroy(cart);Object.Destroy(cargo);}
  }

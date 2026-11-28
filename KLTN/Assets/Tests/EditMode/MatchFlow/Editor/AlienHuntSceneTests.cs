@@ -173,7 +173,7 @@ public sealed class AlienHuntSceneTests
         var heldMeatVisual = mission.Actors[27].transform.GetChild(0);
         Assert.That(heldMeatVisual.localScale.x, Is.EqualTo(720f).Within(.01f),
             "Carrying meat must preserve its full world scale.");
-        Assert.That(heldMeatVisual.localPosition, Is.EqualTo(new Vector3(-.111f, .588f, .12f)));
+        Assert.That(heldMeatVisual.localPosition, Is.EqualTo(new Vector3(-.082f, .64f, .152f)));
         Assert.That(Quaternion.Angle(heldMeatVisual.localRotation,
             Quaternion.Euler(10.643f, -141.51f, -117.218f)), Is.LessThan(.01f));
         mission.HeldPose(actor,HuntKind.Meat,out var heldPosition,out var heldRotation,true);

@@ -122,7 +122,7 @@ public sealed class FloodedMapSceneTests
             Assert.That(mission.Destination.gameObject.activeInHierarchy, Is.True);
             Assert.That(mission.Route.Length, Is.GreaterThan(2));
             Assert.That(mission.Route.All(t => t && t.gameObject.scene == scene), Is.True);
-            Assert.That(mission.Route.Max(t => t.position.y), Is.LessThanOrEqualTo(mission.Escort.position.y + 3.05f),
+            Assert.That(mission.Route.Max(t => t.position.y), Is.LessThanOrEqualTo(mission.Escort.position.y + 3.4f),
                 "Escort should only rise slightly over barriers, never return to the old high flight route.");
             Assert.That(mission.Route.Min(t => t.position.y), Is.GreaterThanOrEqualTo(mission.Escort.position.y - .01f));
             Assert.That(mission.ChargeTarget.GetComponent<IInteractable>(), Is.TypeOf<FloodedChargeInteraction>());

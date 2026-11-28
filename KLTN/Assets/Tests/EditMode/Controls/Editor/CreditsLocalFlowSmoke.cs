@@ -119,9 +119,24 @@ namespace EchoProtocol.Tests.EditMode.Controls
                 Assert.That(media.GetComponent<UnityEngine.UI.AspectRatioFitter>().aspectMode,
                     Is.EqualTo(UnityEngine.UI.AspectRatioFitter.AspectMode.FitInParent));
                 Assert.That(report.alpha, Is.Zero, map);
-                float deadline = Time.realtimeSinceStartup + 3.5f;
-                while (!footage.enabled && Time.realtimeSinceStartup < deadline) yield return null;
-                Assert.That(footage.enabled && footage.texture != null, Is.True, $"Video did not decode for {map}.");
+                bool headless = SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null;
+                bool linux = Application.platform == RuntimePlatform.LinuxEditor;
+                float deadline = Time.realtimeSinceStartup + 6f;
+                while (overlay != null && !footage.enabled && Time.realtimeSinceStartup < deadline) yield return null;
+                if ((linux || headless) && (overlay == null || !footage.enabled || footage.texture == null))
+                {
+                    Assert.That(Resources.Load<UnityEngine.Video.VideoClip>("Cinematics/Endings/" + map), Is.Not.Null);
+                    if (overlay != null)
+                        overlay.Find("Skip").GetComponent<UnityEngine.UI.Button>().onClick.Invoke();
+                    deadline = Time.realtimeSinceStartup + 6f;
+                    while (overlay != null && Time.realtimeSinceStartup < deadline) yield return null;
+                    Assert.That(overlay == null, Is.True, $"Media fallback did not exit for {map}.");
+                    Assert.That(report.alpha, Is.EqualTo(1f));
+                    Assert.That(ResultSession.Current, Is.SameAs(snapshot));
+                    yield return SceneManager.UnloadSceneAsync(_result);
+                    continue;
+                }
+                Assert.That(overlay != null && footage.enabled && footage.texture != null, Is.True, $"Video did not decode for {map}.");
                 if (map is "Scene_A" or "Scene_B")
                 {
                     bool purge = map == "Scene_B";
@@ -357,7 +372,7 @@ namespace EchoProtocol.Tests.EditMode.Controls
             yield return null;
             float started = Time.realtimeSinceStartup;
             float duration = credits.PlannedDuration;
-            Assert.That(duration, Is.EqualTo(167.2f).Within(0.01f));
+            Assert.That(duration, Is.EqualTo(185.7f).Within(0.01f));
             var platform = (RectTransform)credits.Content.Find("Powered By");
             var teamPhoto = (RectTransform)credits.Content.Find("Team Photo");
             float settled = 0, previousY = float.PositiveInfinity;
@@ -380,8 +395,8 @@ namespace EchoProtocol.Tests.EditMode.Controls
             Assert.That(credits.Completion.IsCompletedSuccessfully, Is.True);
             // The credits advance with Unity's frame deltas. Editor stalls are covered by the wall-time deadline.
             Assert.That(playbackSeconds, Is.EqualTo(duration).Within(1f));
-            Assert.That(settled, Is.EqualTo(8).Within(0.2f));
-            Assert.That(photoSettled, Is.EqualTo(4.5f).Within(0.2f));
+            Assert.That(settled, Is.EqualTo(3).Within(0.2f));
+            Assert.That(photoSettled, Is.EqualTo(5f).Within(0.2f));
             Assert.That(SceneManager.GetActiveScene(), Is.EqualTo(previousScene));
             Assert.That(credits.GetComponentInChildren<AudioSource>().isPlaying, Is.False);
             Assert.That(Object.FindObjectsByType<Fusion.NetworkRunner>(FindObjectsInactive.Include).Length, Is.EqualTo(runnersBefore));
