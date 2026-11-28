@@ -90,7 +90,9 @@ namespace EchoProtocol.UI.MainMenu
                 + "&pageSize=" + Math.Max(1, Math.Min(50, pageSize))
                 + "&mapId=" + Uri.EscapeDataString(mapId)
                 + "&difficulty=" + Uri.EscapeDataString(difficulty);
-            return endpoint;
+            return mapId == EchoProtocol.Networking.LobbyMapCatalog.SalvageScene
+                ? endpoint + "&salvageDays=true"
+                : endpoint;
         }
     }
 

@@ -143,12 +143,12 @@ public sealed class LeaderboardServiceTests
         await harness.AddSalvageResultAsync(900, 20, true, bob);
         await harness.AddSalvageResultAsync(700, 30, false, alice, bob);
 
-        var solo = await harness.Service.GetAsync(LeaderboardMode.SOLO, MatchContentCatalog.SalvageMap, "NORMAL", 1, 10, default);
+        var solo = await harness.Service.GetAsync(LeaderboardMode.SOLO, MatchContentCatalog.SalvageMap, "NORMAL", 1, 10, default, salvageDays: true);
         Assert.Equal(2, solo.TotalCount);
         Assert.Equal(new int?[] { 7, 5 }, solo.Items.Select(item => item.ReachedLevel));
         Assert.Equal(new[] { "Alice", "Bob" }, solo.Items.Select(item => item.DisplayName));
 
-        var team = await harness.Service.GetAsync(LeaderboardMode.TEAM, MatchContentCatalog.SalvageMap, "NORMAL", 1, 10, default);
+        var team = await harness.Service.GetAsync(LeaderboardMode.TEAM, MatchContentCatalog.SalvageMap, "NORMAL", 1, 10, default, salvageDays: true);
         Assert.Equal(30, Assert.Single(team.Items).ReachedLevel);
     }
 
@@ -157,7 +157,7 @@ public sealed class LeaderboardServiceTests
         await using var harness=await Harness.CreateAsync();var user=await harness.AddUserAsync("Endless");
         await harness.AddSalvageResultAsync(1200,20,false,user);
         var record=await harness.Db.MatchResults.SingleAsync();record.SalvageCompletedDays=0;await harness.Db.SaveChangesAsync();
-        var page=await harness.Service.GetAsync(LeaderboardMode.SOLO,MatchContentCatalog.SalvageMap,"NORMAL",1,10,default);
+        var page=await harness.Service.GetAsync(LeaderboardMode.SOLO,MatchContentCatalog.SalvageMap,"NORMAL",1,10,default, salvageDays: true);
         Assert.Equal(20,Assert.Single(page.Items).ReachedLevel);
     }
     private sealed class Harness : IAsyncDisposable

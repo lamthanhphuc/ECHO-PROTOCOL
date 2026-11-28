@@ -22,12 +22,14 @@ public sealed class LeaderboardService : ILeaderboardService
         string difficulty,
         int page,
         int pageSize,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool salvageDays = false)
     {
         // A result is written only by the bound Host after server-side roster, lease,
         // state, and duration validation. Legacy results lack start context and cannot
         // be assigned to a map/difficulty ranking safely.
         bool salvage = MatchContentCatalog.IsSalvage(mapId);
+        string salvagePolicy = salvageDays ? SalvageDailyRewardPolicy.PolicyVersion : SalvageRewardPolicy.PolicyVersion;
         var eligible = _db.MatchResults.AsNoTracking().Where(result =>
             result.Match.MapId == mapId
             && result.Match.Difficulty == difficulty);
@@ -36,7 +38,8 @@ public sealed class LeaderboardService : ILeaderboardService
         eligible = salvage
             ? eligible.Where(result => result.SalvageReachedLevel > 0
                 && result.SalvageUsedDebugCheats == false
-                && result.Match.RewardPolicyVersion == SalvageDailyRewardPolicy.PolicyVersion)
+                && result.Match.RewardPolicyVersion == salvagePolicy
+                && (salvageDays || result.SalvageCompletedDays > 0))
             : eligible.Where(result => result.Match.MatchDataPolicy == RemoteFixedBalanceContract.Standard
                 && result.Outcome == MatchOutcome.WIN && result.ObjectiveCompletion == 1m);
 
