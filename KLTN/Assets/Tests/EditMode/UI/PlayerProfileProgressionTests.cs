@@ -35,7 +35,11 @@ namespace EchoProtocol.UI.Tests
                 type.GetMethod("Render", flags).Invoke(overlay, null);
                 var labels = root.GetComponentsInChildren<UnityEngine.UI.Text>(true);
                 var next = Array.Find(labels, x => x.name == "NextUnlock");
-                StringAssert.Contains("Cursed Priest", next.text); StringAssert.Contains("Field Scanner", next.text); StringAssert.Contains("350", next.text);
+                var language = Type.GetType("EchoProtocol.Settings.GameLanguage, Assembly-CSharp", true);
+                var current = language.GetProperty("Current").GetValue(null).ToString();
+                StringAssert.Contains("Cursed Priest", next.text);
+                StringAssert.Contains(current == "Vietnamese" ? "Máy quét hiện trường" : "Field Scanner", next.text);
+                StringAssert.Contains("350", next.text);
                 var list = Array.Find(labels, x => x.name == "UnlockList");
                 StringAssert.Contains("Soul Eater", list.text);
                 var scroll = root.GetComponentInChildren<UnityEngine.UI.ScrollRect>(true);

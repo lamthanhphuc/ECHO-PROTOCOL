@@ -81,9 +81,10 @@ namespace EchoProtocol.Editor.Cinematics
             command = null;
             try
             {
-                // Deny readers/writers while consuming, but allow deleting our own open handle.
-                // An active producer (even one sharing reads) therefore makes us retry next update.
-                using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Delete))
+                // On Windows the consumer must allow deletion through its open handle.
+                // Linux can unlink an open file, so use an exclusive share mode to defer shared writers.
+                var sharing = Application.platform == RuntimePlatform.WindowsEditor ? FileShare.Delete : FileShare.None;
+                using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, sharing))
                 using (var reader = new StreamReader(stream, Encoding.UTF8, true))
                 {
                     string pending = reader.ReadToEnd().Trim();

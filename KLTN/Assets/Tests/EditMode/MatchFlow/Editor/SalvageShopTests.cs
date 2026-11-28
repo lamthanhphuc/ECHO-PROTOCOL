@@ -26,7 +26,9 @@ public class SalvageShopTests
  [Test] public void ShopHasFiniteSharedStockAndNoInitialMoney()
  {
   var ledger=new SalvageLedger(2);
-  for(int product=1;product<=6;product++)
+  Assert.That(SalvageLedger.EquipmentLimit(1),Is.Zero,"The scanner is standard equipment.");
+  Assert.That(ledger.TryPurchase(1,true),Is.False);
+  for(int product=2;product<=6;product++)
   {Assert.That(SalvageLedger.EquipmentLimit(product),Is.InRange(1,4));Assert.That(ledger.TryPurchase(product,true),Is.False);}
   Assert.That(SalvageLedger.EquipmentPrice(5),Is.GreaterThan(SalvageLedger.EquipmentPrice(3)));
  }

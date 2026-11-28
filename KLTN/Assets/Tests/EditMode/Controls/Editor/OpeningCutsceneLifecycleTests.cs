@@ -65,12 +65,12 @@ namespace EchoProtocol.Tests.EditMode.Controls
         }
 
         [Test]
-        public void SciFiTimelineHasFiveContinuousShotsAndThirtySeconds()
+        public void SciFiTimelineHasFiveContinuousShotsAndTwentySevenSeconds()
         {
             var definition = AssetDatabase.LoadAssetAtPath<OpeningCutsceneDefinition>("Assets/_Project/Cinematics/SciFiOpeningDefinition.asset");
             Assert.That(definition, Is.Not.Null, "Run Build SciFi Opening before asset validation.");
             Assert.That(definition.IsPlayable, Is.True);
-            Assert.That(definition.Duration, Is.EqualTo(30).Within(0.01f));
+            Assert.That(definition.Duration, Is.EqualTo(27).Within(0.01f));
             var track = definition.timeline.GetOutputTracks().OfType<AnimationTrack>().Single();
             var clips = track.GetClips().ToArray();
             Assert.That(clips.Length, Is.EqualTo(5));
@@ -84,7 +84,7 @@ namespace EchoProtocol.Tests.EditMode.Controls
             Assert.That(time, Is.EqualTo(definition.Duration).Within(0.01));
         }
 
-        [TestCase("SciFi", 30f)]
+        [TestCase("SciFi", 27f)]
         [TestCase("Scene_A", 25f)]
         [TestCase("Scene_B", 28f)]
         [TestCase(LobbyMapCatalog.SalvageScene, 17f)]

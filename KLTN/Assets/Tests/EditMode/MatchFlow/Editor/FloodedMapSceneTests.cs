@@ -112,7 +112,7 @@ public sealed class FloodedMapSceneTests
             Assert.That(mission.Escort, Is.Not.Null);
             Assert.That(mission.ExitTarget, Is.Not.Null);
             Assert.That(Vector3.Distance(mission.ExitTarget.transform.localPosition,
-                new Vector3(19.6f, .837554f, 86.5f)), Is.LessThan(.01f));
+                new Vector3(15.07f, .837554f, 92.71f)), Is.LessThan(.01f));
             Assert.That(mission.ExitTarget.GetComponentsInChildren<Collider>().Length, Is.GreaterThan(0));
             var dock = mission.Destination.GetComponent<BoxCollider>();
             Assert.That(dock.size, Is.EqualTo(new Vector3(7.4f, .1f, 10.9f)));
