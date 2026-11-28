@@ -604,6 +604,13 @@ namespace EchoProtocol.Networking
 
         internal void RefreshAfterSnapshotRestore() => ApplyReplicatedStateImmediate();
 
+        internal void RestoreJammerReference(NetworkId jammerId)
+        {
+            if (!Object.HasStateAuthority) return;
+            ActiveJammerId = jammerId;
+            ApplyReplicatedStateImmediate();
+        }
+
         private void ApplyReplicatedStateImmediate()
         {
             ApplyReplicatedState();

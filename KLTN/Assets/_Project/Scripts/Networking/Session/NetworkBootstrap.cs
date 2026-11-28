@@ -764,6 +764,15 @@ namespace EchoProtocol.Networking
 
         public Task ShutdownRunnerAsync() => ShutdownAsync(returnToLobby: true);
 
+        internal Task LeaveSalvageCheckpointRecoveryAsync(EchoProtocol.Salvage.SalvageRunState run)
+        {
+            if (run == null || run.Object == null || !run.Object.IsValid || run.Runner != Runner
+                || !run.CloudRecoveryRequired || IsHostMigrationReconciliationPending || IsReconnecting)
+                throw new InvalidOperationException("The checkpoint recovery session is no longer active.");
+
+            return ShutdownAsync(false, EchoProtocol.Core.GameConstants.SceneMainMenu, abortFailedLoading: true);
+        }
+
         public Task AbortFailedMatchLoadingAsync(NetworkRunner expectedRunner, string attemptId)
         {
             var loading = MatchLoadingCoordinator.Instance;
@@ -3212,6 +3221,22 @@ namespace EchoProtocol.Networking
             }
             if (migrationRunner.IsServer)
             {
+                var salvageRun = EchoProtocol.Salvage.SalvageRunState.Instance;
+                if (EchoProtocol.Salvage.SalvageSite.IsActive && salvageRun != null && salvageRun.Runner == migrationRunner)
+                {
+                    salvageRun.RebindMigratedEnemies(restoredObjects);
+                    foreach (var restored in restoredObjects.Values)
+                    {
+                        if (restored == null || !restored.IsValid) continue;
+                        if (restored.TryGetComponent<NetworkSlidingDoor>(out var door) && door.ActiveJammerId.IsValid)
+                            door.RestoreJammerReference(restoredObjects.TryGetValue(door.ActiveJammerId, out var jammer)
+                                ? jammer.Id : default);
+                        if (restored.TryGetComponent<NetworkDoorJammer>(out var device) && device.DoorId.IsValid)
+                            device.RestoreDoorReference(restoredObjects.TryGetValue(device.DoorId, out var targetDoor)
+                                ? targetDoor.Id : default);
+                    }
+                }
+
                 var playerSpawner =
                     FindAnyObjectByType<PlayerSpawner>();
 
@@ -3445,8 +3470,12 @@ namespace EchoProtocol.Networking
         }
         void INetworkRunnerCallbacks.OnSceneLoadStart(NetworkRunner runner)
         {
-            if (Runner == runner) IsSceneLoading = true;
-            ResultSession.Capture(NetworkMatchState.Instance);
+            if (Runner == runner)
+            {
+                IsSceneLoading = true;
+                if (SalvageRunFinished) ResultSession.CaptureSalvage(EchoProtocol.Salvage.SalvageRunState.Instance, beginFade: true);
+                else ResultSession.Capture(NetworkMatchState.Instance);
+            }
             RuntimeLog.Log(
                 RuntimeLogCategory.NetworkSession,
                 "[NetworkSession] Network scene load started.");

@@ -152,6 +152,14 @@ public sealed class LeaderboardServiceTests
         Assert.Equal(30, Assert.Single(team.Items).ReachedLevel);
     }
 
+    [Fact]public async Task DailyLeaderboardRetainsRunsAfterRewardCap()
+    {
+        await using var harness=await Harness.CreateAsync();var user=await harness.AddUserAsync("Endless");
+        await harness.AddSalvageResultAsync(1200,20,false,user);
+        var record=await harness.Db.MatchResults.SingleAsync();record.SalvageCompletedDays=0;await harness.Db.SaveChangesAsync();
+        var page=await harness.Service.GetAsync(LeaderboardMode.SOLO,MatchContentCatalog.SalvageMap,"NORMAL",1,10,default);
+        Assert.Equal(20,Assert.Single(page.Items).ReachedLevel);
+    }
     private sealed class Harness : IAsyncDisposable
     {
         private readonly SqliteConnection _connection;
@@ -212,7 +220,7 @@ public sealed class LeaderboardServiceTests
             var result = await Db.MatchResults.Include(item => item.Players).Include(item => item.Match)
                 .OrderByDescending(item => item.EndedAtUtc).FirstAsync();
             result.Match.MatchDataPolicy = RemoteFixedBalanceContract.TestOnly;
-            result.Match.RewardPolicyVersion = SalvageRewardPolicy.PolicyVersion;
+            result.Match.RewardPolicyVersion = SalvageDailyRewardPolicy.PolicyVersion;
             result.SalvageReachedLevel = level;
             result.SalvageCompletedDays = 3;
             result.SalvageUsedDebugCheats = debug;

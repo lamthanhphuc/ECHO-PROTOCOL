@@ -124,13 +124,14 @@ namespace EchoProtocol.Networking.Authority
                 $"/api/matches/{matchId:D}/lease", new EmptyMatchAuthorityRequest());
 
         public Task<ApiResult<ApiResponse<MatchAuthorityDto>>> StartAsync(
-            Guid matchId, string mapId, string difficulty) =>
+            Guid matchId, string mapId, string difficulty, bool supportsSalvageDaily = false) =>
             PostAsync<StartMatchAuthorityRequest, MatchAuthorityDto>(
                 $"/api/matches/{matchId:D}/start",
                 new StartMatchAuthorityRequest
                 {
                     mapId = mapId,
-                    difficulty = difficulty
+                    difficulty = difficulty,
+                    supportsSalvageDaily = supportsSalvageDaily
                 });
 
         public Task<ApiResult<ApiResponse<MatchAuthorityDto>>> StartV2Async(
@@ -178,7 +179,7 @@ namespace EchoProtocol.Networking.Authority
                     $"/api/matches/{matchId:D}/result",new SalvageSubmitMatchResultRequestDto{
                         usedDebugCheats=request.usedDebugCheats,evidenceVersion=request.evidenceVersion,
                         salvageCompletedLevels=request.salvageCompletedLevels,salvageCompletedDays=request.salvageCompletedDays,
-                        outcome=request.outcome,objectiveCompletion=request.objectiveCompletion,players=request.players});
+                        salvageRunFailed=request.salvageRunFailed,outcome=request.outcome,objectiveCompletion=request.objectiveCompletion,players=request.players});
             if (request.evidenceVersion == 0 && !request.usedDebugCheats)
                 return PutAsync<LegacySubmitMatchResultRequestDto, MatchResultResponseDto>(
                     $"/api/matches/{matchId:D}/result",
@@ -213,12 +214,15 @@ namespace EchoProtocol.Networking.Authority
         [Serializable] public sealed class SalvageCloudState {public string stateJson,matchId;public bool failed;public int recovered;}
         [Serializable] private sealed class SalvageCloudUpload
         {public string matchId,stateJson;public long revision;public bool failed;public SalvageSubmitMatchResultRequestDto result;}
-        public Task<ApiResult<ApiResponse<SalvageCloudState>>> GetSalvageCheckpointAsync()=>GetAsync<SalvageCloudState>("/api/salvage/checkpoints/latest");
+        [Serializable] private sealed class RetireSalvageRequest {public string matchId;}
+        public Task<ApiResult<ApiResponse<SalvageCloudState>>> RetireSalvageCheckpointAsync(Guid id)=>PostAsync<RetireSalvageRequest,SalvageCloudState>("/api/salvage/checkpoints/retire",new RetireSalvageRequest{matchId=id.ToString("D")});
+        public Task<ApiResult<ApiResponse<SalvageCloudState>>> GetSalvageCheckpointForResultAsync(Guid id)=>GetAsync<SalvageCloudState>($"/api/salvage/checkpoints/{id:D}");
+        public Task<ApiResult<ApiResponse<SalvageCloudState>>> GetSalvageCheckpointAsync()=>GetAsync<SalvageCloudState>("/api/salvage/checkpoints/latest?daily=true");
         public Task<ApiResult<ApiResponse<SalvageCloudState>>> RecoverSalvageRewardsAsync()=>PostAsync<object,SalvageCloudState>("/api/salvage/checkpoints/recover",new object());
         public Task<ApiResult<ApiResponse<SalvageCloudState>>> SaveSalvageCheckpointAsync(Guid matchId,string json,long revision,bool failed,SubmitMatchResultRequestDto r)
             =>PutAsync<SalvageCloudUpload,SalvageCloudState>("/api/salvage/checkpoints",new SalvageCloudUpload {matchId=matchId.ToString("D"),stateJson=json,revision=revision,failed=failed,
                 result=new SalvageSubmitMatchResultRequestDto {evidenceVersion=r.evidenceVersion,usedDebugCheats=r.usedDebugCheats,
-                salvageCompletedDays=r.salvageCompletedDays,salvageCompletedLevels=r.salvageCompletedLevels,outcome=r.outcome,objectiveCompletion=r.objectiveCompletion,players=r.players}});
+                salvageCompletedDays=r.salvageCompletedDays,salvageCompletedLevels=r.salvageCompletedLevels,salvageRunFailed=failed,outcome=r.outcome,objectiveCompletion=r.objectiveCompletion,players=r.players}});
         private Task<ApiResult<ApiResponse<TResponse>>> GetAsync<TResponse>(string endpoint)
         {
             var completion = new TaskCompletionSource<ApiResult<ApiResponse<TResponse>>>();

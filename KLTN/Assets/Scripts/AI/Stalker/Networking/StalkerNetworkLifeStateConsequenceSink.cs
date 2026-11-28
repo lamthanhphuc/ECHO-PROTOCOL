@@ -14,17 +14,20 @@ namespace EchoProtocol.AI.Stalker.Networking
         private readonly FusionPlayerIdentityRegistry _identityRegistry;
         private readonly Action<StalkerDownedPlayerFact> _onPlayerDowned;
         private readonly Action<PlayerId> _onHitApplied;
+        private readonly Transform _attackOrigin;
 
         public StalkerNetworkLifeStateConsequenceSink(
             NetworkRunner runner,
             FusionPlayerIdentityRegistry identityRegistry,
             Action<StalkerDownedPlayerFact> onPlayerDowned = null,
-            Action<PlayerId> onHitApplied = null)
+            Action<PlayerId> onHitApplied = null,
+            Transform attackOrigin = null)
         {
             _runner = runner;
             _identityRegistry = identityRegistry;
             _onPlayerDowned = onPlayerDowned;
             _onHitApplied = onHitApplied;
+            _attackOrigin = attackOrigin;
         }
 
         public bool TryApplyStalkerHit(
@@ -77,8 +80,10 @@ namespace EchoProtocol.AI.Stalker.Networking
                 return false;
             }
 
-            bool consequenceApplied =
-                lifeState.TryApplyMonsterDown(
+            var run = EchoProtocol.Salvage.SalvageRunState.Instance;
+            bool consequenceApplied = EchoProtocol.Salvage.SalvageSite.IsActive
+                ? run != null && _attackOrigin != null && run.TryEnemyHit(lifeState, _attackOrigin.position)
+                : lifeState.TryApplyMonsterDown(
                     "STALKER",
                     authoritativeHitPosition);
 

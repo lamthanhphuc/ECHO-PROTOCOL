@@ -8,7 +8,8 @@ namespace EchoProtocol.Salvage
     public sealed class SalvagePhysicsInput : MonoBehaviour
     {
         private bool _mouseGrip;
-        private float _adjustAt;
+        private float _adjustAt, _tabAt;
+        private bool _tabWasOpen;
         private void Update()
         {
             var run=SalvageRunState.Instance;
@@ -16,12 +17,19 @@ namespace EchoProtocol.Salvage
             int seat=run.Seat(run.Runner.LocalPlayer);var player=run.Player(seat);if(seat<0||player==null)return;
             var mouse=Mouse.current;var keyboard=Keyboard.current;int held=run.PhysicsHeldIndex(seat);
             if(PlayerInteractionControlLock.IsGameplayInputBlocked(player.gameObject))
-            {if(held>=0)run.Request(SalvageCommand.Release);_mouseGrip=false;return;}
+            {if(held>=0)run.Request(SalvageCommand.Release);if(_tabAt>0 && keyboard!=null&&!keyboard.tabKey.isPressed)run.Request(SalvageCommand.Scanner,0);_mouseGrip=false;return;}
+            if(keyboard!=null && keyboard.tabKey.wasPressedThisFrame)
+            {
+                _tabAt=Time.unscaledTime;_tabWasOpen=run.Crew[seat].ScannerOpen;
+                run.Request(SalvageCommand.Scanner,_tabWasOpen?0:1);
+            }
+            if(keyboard!=null && keyboard.tabKey.wasReleasedThisFrame && Time.unscaledTime-_tabAt>=.25f)
+                run.Request(SalvageCommand.Scanner,0);
+            if(run.Crew[seat].ScannerOpen)return;
             if(mouse!=null&&_mouseGrip&&!mouse.leftButton.isPressed)
             {run.Request(SalvageCommand.Release);_mouseGrip=false;}
             if(held>=0)
             {
-                if(keyboard!=null&&keyboard.eKey.wasPressedThisFrame)run.Request(SalvageCommand.Pocket);
                 if(mouse!=null&&Time.unscaledTime>=_adjustAt&&Mathf.Abs(mouse.scroll.ReadValue().y)>.01f)
                 {
                     int step=mouse.scroll.ReadValue().y>0?1:-1;bool rotate=mouse.rightButton.isPressed;
@@ -29,16 +37,21 @@ namespace EchoProtocol.Salvage
                     run.AdjustGrip(run.Crew[seat].GripDistance+(rotate?0:step*.2f),rotate&&!pitch?step:0,rotate&&pitch?step:0);_adjustAt=Time.unscaledTime+.1f;
                 }
             }
-            else if(mouse!=null&&mouse.leftButton.wasPressedThisFrame&&!(run.Crew[seat].Selected==4&&run.Crew[seat].Tool!=0))
+            else if (mouse != null && mouse.leftButton.wasPressedThisFrame && AimedGripCargo() is { } scrap)
             {
-                var camera=SalvagePresentation.ViewCamera;
-                if(camera!=null&&Physics.Raycast(camera.transform.position,camera.transform.forward,out var hit,3.5f,~0,QueryTriggerInteraction.Ignore))
-                {
-                    var scrap=hit.collider.GetComponentInParent<SalvageScrap>();
-                    if(scrap!=null&&scrap.IsAvailableInWorld){run.Request(SalvageCommand.Grab,scrap.Index,scrap.Serial);_mouseGrip=true;}
-                }
+                run.Request(SalvageCommand.Grab, scrap.Index, scrap.Serial);
+                _mouseGrip = true;
             }
             else if(mouse!=null&&!mouse.leftButton.isPressed)_mouseGrip=false;
+        }
+
+        internal static SalvageScrap AimedGripCargo()
+        {
+            var camera = SalvagePresentation.ViewCamera;
+            if (camera == null || !Physics.Raycast(camera.transform.position, camera.transform.forward, out var hit, 3.5f,
+                    ~0, QueryTriggerInteraction.Ignore)) return null;
+            var scrap = hit.collider.GetComponentInParent<SalvageScrap>();
+            return scrap != null && scrap.CanGrip ? scrap : null;
         }
     }
 }

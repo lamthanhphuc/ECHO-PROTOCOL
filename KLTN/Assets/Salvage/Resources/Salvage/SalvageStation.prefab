@@ -669,6 +669,7 @@ GameObject:
   - component: {fileID: 8017260601660424306}
   - component: {fileID: 3702399491607255388}
   - component: {fileID: 4096016223624613231}
+  - component: {fileID: 1778519131928367881}
   m_Layer: 0
   m_Name: SalvageStation
   m_TagString: Untagged
@@ -707,9 +708,10 @@ MonoBehaviour:
   SortKey: 3388735822
   SendPriority: 1
   EnableInterpolation: 1
-  Flags: 262146
+  Flags: 262402
   NestedObjects: []
   NetworkedBehaviours:
+  - {fileID: 1778519131928367881}
   - {fileID: 3702399491607255388}
   ForceRemoteRenderTimeframe: 0
 --- !u!114 &3702399491607255388
@@ -754,6 +756,46 @@ BoxCollider:
   serializedVersion: 3
   m_Size: {x: 2.0772882, y: 3.1414566, z: 1.8629569}
   m_Center: {x: 0, y: 0, z: 0}
+--- !u!114 &1778519131928367881
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5819168983215396068}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 158639473, guid: e725a070cec140c4caffb81624c8c787, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Fusion.Runtime.dll::Fusion.NetworkTransform
+  _stateAuthorityChangeErrorCorrectionDelta: 0
+  SyncScale: 0
+  SyncParent: 0
+  _autoAOIOverride: 1
+  ConfigFlags: 0
+  PhysicsSettings:
+    ForecastEnabled: 1
+    DebugPhysics: 0
+    GravityForecast: 2
+    MaxExtrapolationTime: 0.15
+    MinLinearDetectedError: 0.02
+    MinAngularDetectedError: 3
+    MaxLinearError: 0
+    MaxAngularError: 0
+    LowCorrectionProgressThreshold: 0.015
+    HighErrorSimilarityThreshold: 1
+    MaxErrorTotalTime: 0.5
+    MaxRemoteSleepIgnoreTime: 0.5
+    ErrorCorrectionType: 0
+    LinearVelCorrectionMul: 1
+    AngularVelCorrectionMul: 1
+    PositionCorrectionLerp: 0.15
+    RotationCorrectionLerp: 0.15
+    Spring: 75
+    Damper: 2
+    MinImpactfulCollisionAlignment: 0.3
+    ImpactStartCorrectionTime: 0.1
+    ImpactCorrectionTimeComplete: 0.3
 --- !u!1 &5827707510408342133
 GameObject:
   m_ObjectHideFlags: 0

@@ -515,6 +515,7 @@ namespace EchoProtocol.Networking
                 int seat = salvage.Seat(Runner.LocalPlayer);
                 if (seat >= 0 && (salvage.PhysicsHeldIndex(seat)>=0 || salvage.HeldIndex(seat, salvage.Crew[seat].Selected) >= 0))
                 { salvage.Request(EchoProtocol.Salvage.SalvageCommand.Drop); return true; }
+                if (!EchoProtocol.Salvage.SalvageRunState.IsEquipmentSelected(gameObject)) return false;
             }
             if (!Object.HasInputAuthority) return false;
             var hunt = AlienHuntMission.Instance;
@@ -691,7 +692,12 @@ namespace EchoProtocol.Networking
 
         public bool RequestUseTeamTool()
         {
+            var salvageScanner=GetComponent<EchoProtocol.Tools.Scanner.NetworkFieldScanner>();
+            if(EchoProtocol.Salvage.SalvageSite.IsActive && salvageScanner!=null && salvageScanner.IsScannerEquipped())
+                return _toolInputArmed && salvageScanner.CanUseScannerLocally() && salvageScanner.RequestScan();
             if (!EchoProtocol.Salvage.SalvageRunState.AllowsToolUse(gameObject)) return false;
+            if (EchoProtocol.Salvage.SalvageSite.IsActive && EchoProtocol.Salvage.SalvagePhysicsInput.AimedGripCargo() != null)
+                return false;
             if (!_toolInputArmed || UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == "Lobby"
                 || PlayerInteractionControlLock.IsGameplayInputBlocked(gameObject)) return false;
             if (NetworkPlayerFlashlight.IsResonating(gameObject)) return false;
@@ -1275,6 +1281,13 @@ namespace EchoProtocol.Networking
                 out pickupId);
         }
 
+        public bool RestoreSalvageStoredTool(int toolId,int uses,Vector3 position,Quaternion rotation)
+        {
+            var run=EchoProtocol.Salvage.SalvageRunState.Instance;
+            return EchoProtocol.Salvage.SalvageSite.IsActive && Object!=null && Object.IsValid && Object.HasStateAuthority
+                && run!=null && run.Site.Contains(position) && toolId is >=2 and <=4
+                && TrySpawnDroppedTeamToolAuthoritative(toolId,uses,position,rotation,out _);
+        }
         private bool TrySpawnDroppedTeamToolAuthoritative(
             int toolId,
             int remainingUses,

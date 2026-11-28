@@ -43,8 +43,8 @@ MonoBehaviour:
     endEuler: {x: 8.362478, y: 101.48201, z: 0.0000008629487}
     duration: 6
     subtitle: "\u0110\u01B0a h\xE0ng v\u1EC1 c\u0103n c\u1EE9 v\xE0 b\xE1n t\u1EA1i
-      terminal \u0111\u1EC3 \u0111\u1EA1t m\u1EE5c ti\xEAu."
-    subtitleEnglish: Bring salvage back and sell it at the terminal to meet the
+      terminal \u0111\u1EC3 \u0111\u1EA1t m\u1EE5c ti\xEAu ng\xE0y."
+    subtitleEnglish: Bring salvage back and sell it at the terminal to meet the daily
       target.
     audioKey: security_terminal/terminal_boot
     audioOverride: {fileID: 0}

@@ -50,11 +50,12 @@ public sealed class RewardService : IRewardService
             await _db.Entry(result).Reference(item => item.Match).LoadAsync(cancellationToken);
             await _db.Entry(result.Match).Collection(item => item.Players).LoadAsync(cancellationToken);
 
+            if(MatchContentCatalog.IsSalvage(result.Match.MapId))await _db.SalvageCheckpoints.Where(x=>x.MatchId==matchId).LoadAsync(cancellationToken);
             bool salvage=MatchContentCatalog.IsSalvage(result.Match.MapId);
-            if(salvage && (result.Match.RewardPolicyVersion!=SalvageRewardPolicy.PolicyVersion
-                || result.Match.ProgressionPolicyVersion!=SalvageProgressionPolicy.PolicyVersion
+            if(salvage && (result.Match.RewardPolicyVersion is not (SalvageRewardPolicy.PolicyVersion or SalvageDailyRewardPolicy.PolicyVersion)
+                || result.Match.ProgressionPolicyVersion != (result.Match.RewardPolicyVersion==SalvageDailyRewardPolicy.PolicyVersion?SalvageDailyProgressionPolicy.PolicyVersion:SalvageProgressionPolicy.PolicyVersion)
                 || result.SalvageCompletedLevels is null || result.SalvageCompletedDays is null
-                || !SalvageRewardPolicy.ValidEvidence(result.SalvageCompletedLevels.Value,result.SalvageCompletedDays.Value)
+                || !(result.Match.RewardPolicyVersion==SalvageDailyRewardPolicy.PolicyVersion?SalvageDailyRewardPolicy.ValidEvidence(result.SalvageCompletedLevels.Value,result.SalvageCompletedDays.Value):SalvageRewardPolicy.ValidEvidence(result.SalvageCompletedLevels.Value,result.SalvageCompletedDays.Value))
                 || result.EvidenceVersion!=2 || result.Players.Any(p=>p.EvidenceComplete!=true)))
                 return Failure("Missing approved Salvage reward evidence",ErrorCodes.RewardPolicyInvalid);
 
@@ -80,8 +81,8 @@ public sealed class RewardService : IRewardService
             IProgressionService progressionService = _progressionService;
             if(salvage)
             {
-                policy=new SalvageRewardPolicy();
-                progressionService=new ProgressionService(new SalvageProgressionPolicy());
+                policy=result.Match.RewardPolicyVersion==SalvageDailyRewardPolicy.PolicyVersion?new SalvageDailyRewardPolicy():new SalvageRewardPolicy();
+                progressionService=new ProgressionService(result.Match.RewardPolicyVersion==SalvageDailyRewardPolicy.PolicyVersion?new SalvageDailyProgressionPolicy():new SalvageProgressionPolicy());
             }
             if (!testOnly && !salvage)
             {
@@ -525,7 +526,7 @@ public sealed class RewardService : IRewardService
         }, "Match rewards already processed");
     }
 
-    private static RewardMatchSnapshot CreateSnapshot(MatchResult result) => new(
+    private RewardMatchSnapshot CreateSnapshot(MatchResult result) => new(
         result.MatchId,
         result.Outcome,
         result.ObjectiveCompletion,
@@ -541,8 +542,15 @@ public sealed class RewardService : IRewardService
             item.ObjectiveActions,
             item.RescueActions,
             item.EvidenceComplete,
-            ParticipationSeconds(result, item.UserId))).ToArray(), result.Match.MapId, result.Match.Difficulty, result.SalvageCompletedLevels, result.SalvageCompletedDays, result.SalvageUsedDebugCheats==true);
+            ParticipationSeconds(result, item.UserId))).ToArray(), result.Match.MapId, result.Match.Difficulty, result.SalvageCompletedLevels, result.SalvageCompletedDays, result.SalvageUsedDebugCheats==true, ReadSalvageRewardStart(result.MatchId));
 
+    private int ReadSalvageRewardStart(Guid id)
+    {
+        var json=_db.SalvageCheckpoints.Local.FirstOrDefault(x=>x.MatchId==id)?.StateJson;
+        if(string.IsNullOrEmpty(json))return 0;
+        using var document=System.Text.Json.JsonDocument.Parse(json);
+        return document.RootElement.TryGetProperty("rewardStartDays",out var start)?Math.Max(0,start.GetInt32()):0;
+    }
     private static int ParticipationSeconds(MatchResult result, Guid userId)
     {
         var binding = result.Match.Players.SingleOrDefault(player => player.UserId == userId);

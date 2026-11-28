@@ -247,7 +247,15 @@ public sealed class PlayerHeldItemView : MonoBehaviour
 
     private InventoryItemDefinition ResolveDesiredHeldItem()
     {
+        var salvage = EchoProtocol.Salvage.SalvageRunState.Instance;
+        if(EchoProtocol.Salvage.SalvageSite.IsActive && salvage!=null && salvage.Object!=null && salvage.Object.IsValid && lobbyState!=null && lobbyState.Object!=null && lobbyState.Object.IsValid)
+        {
+            int seat=salvage.Seat(lobbyState.Object.InputAuthority);
+            if(seat>=0 && salvage.Crew[seat].ScannerOpen && (!lobbyState.TryGetComponent<NetworkPlayerMovement>(out var scannerMovement)||!scannerMovement.IsHidden))
+                return Resources.Load<InventoryItemDefinition>("SO_FieldScanner_ItemDefinition");
+        }
         if (EchoProtocol.Salvage.SalvageRunState.HasSelectedCargo(gameObject)) return null;
+        if (!EchoProtocol.Salvage.SalvageRunState.IsEquipmentSelected(gameObject)) return null;
         if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == "Lobby") return null;
         if ((EchoProtocol.MatchFlow.Zone3FuelCell.FindCarried(gameObject) != null || EchoProtocol.Networking.AlienHuntMission.IsCarrying(gameObject))) return null;
         if (IsPushing())

@@ -2505,7 +2505,7 @@ namespace EchoProtocol.Networking.Authority
                 requestedScenarioResolutionMode == ScenarioResolutionMode.Adaptive;
             var result = !salvage && (useRemoteFixed || HasAutomaticBalance || automaticAdaptive)
                 ? await _api.StartV2Async(matchId, mapId, difficulty, automaticAdaptive)
-                : await _api.StartAsync(matchId, mapId, difficulty);
+                : await _api.StartAsync(matchId, mapId, difficulty, supportsSalvageDaily: salvage);
 
             if (!IsSuccessful(result))
             {
@@ -2513,6 +2513,11 @@ namespace EchoProtocol.Networking.Authority
                 Debug.LogWarning($"[MatchAuthority] Backend start rejected: {error}");
                 return (false, error);
             }
+
+            if (salvage && result.Data.data.rewardPolicyVersion != "SALVAGE_DAILY_V2")
+                return (false, EchoProtocol.Settings.GameLanguage.Choose(
+                    "Máy chủ chưa hỗ trợ chuyến Thu hồi theo ngày.",
+                    "The server does not yet support daily Salvage runs."));
 
             _remoteFixedBalance = null;
             if (result.Data.data.balanceSource == "REMOTE_FIXED")
@@ -3425,6 +3430,7 @@ namespace EchoProtocol.Networking.Authority
                 }
                 request=new SubmitMatchResultRequestDto{salvageEvidence=true,salvageCompletedLevels=salvage.CompletedRewardLevels,
                     salvageCompletedDays=salvage.CompletedRewardDays,usedDebugCheats=salvage.AccountRewardsDisabled,
+                    salvageRunFailed=salvage.Phase == EchoProtocol.Salvage.SalvagePhase.Failed,
                     outcome=_pendingBackendOutcome,objectiveCompletion=_pendingObjectiveCompletion,evidenceVersion=2,players=roster.ToArray()};
                 return roster.Count>0;
             }

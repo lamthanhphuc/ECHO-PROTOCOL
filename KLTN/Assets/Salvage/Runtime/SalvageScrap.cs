@@ -15,7 +15,7 @@ namespace EchoProtocol.Salvage
         [Networked] public NetworkBool PhysicsHandled { get; set; }
         private bool _showedGrip;
         private SalvageValuePopup _valuePopup;
-        private SalvageGripVfx _gripVfx;
+        private readonly SalvageGripVfx[] _gripEffects = new SalvageGripVfx[SalvageLedger.CrewCapacity];
         private Rigidbody _body;
         private Collider _collider;
         private GameObject _visual;
@@ -29,8 +29,8 @@ namespace EchoProtocol.Salvage
         private Quaternion _fuelLocalRotation;
         private int _heldToolId;
         private float _pocketGripToCenter;
-        private Collider[] _ignoredPlayerColliders;
-        private int _physicsOwner=-1;
+        private readonly System.Collections.Generic.List<Collider> _ignoredPlayerColliders = new();
+        private int _ignoredGripMask;
         public Bounds WorldBounds => _collider!=null&&_collider.enabled?_collider.bounds:new Bounds(transform.position,Vector3.one*.1f);
         public Vector3 BodyVelocity=>_body!=null&&!_body.isKinematic?_body.linearVelocity:Vector3.zero;
         private float _restingContactTime=-100;
@@ -45,49 +45,51 @@ namespace EchoProtocol.Salvage
         private float _nextPose, _nextImpact, _nextNoise, _spawnGrace;
         public int TargetId => Serial;
         public Vector3 WorldPosition => transform.position;
-        public bool IsAvailableInWorld => TryCargo(out var c) && c.Definition!=SalvageLedger.CartDefinition && (c.State == SalvageCargoState.World||c.State==SalvageCargoState.Stored);
+        public bool IsAvailableInWorld => TryCargo(out var c) && (c.State is SalvageCargoState.World or SalvageCargoState.Stored);
+        public bool CanPocket => TryCargo(out var c) && SalvageLedger.Types[c.Definition].Pocketable
+            && c.State is SalvageCargoState.World or SalvageCargoState.Stored;
+        public bool CanGrip => TryCargo(out var c) && !SalvageLedger.Types[c.Definition].Pocketable
+            && c.State is SalvageCargoState.World or SalvageCargoState.Stored or SalvageCargoState.PhysicsHeld;
         public override string InteractionPrompt => TryCargo(out var c)
-            ? $"{SalvageLedger.Types[c.Definition].DisplayName} • $ {c.Value:N0} • {SalvageLedger.Types[c.Definition].Weight:0.#} kg • " +
-                (SalvageLedger.Types[c.Definition].Pocketable
-                    ? EchoProtocol.Settings.GameLanguage.Choose("Nhặt / cất túi", "Pick up / stow")
-                    : EchoProtocol.Settings.GameLanguage.Choose("Kéo / cầm", "Grab / drag"))
+            ? $"{SalvageLedger.Types[c.Definition].DisplayName} • {SalvageLedger.Types[c.Definition].Weight:0.#} kg"
             : EchoProtocol.Settings.GameLanguage.Choose("Vật phẩm thu hồi", "Salvage Cargo");
         public override bool EmitsRuntimeInteractionNoise => false;
 
         public override void Spawned()
         {
             _body = GetComponent<Rigidbody>(); _collider = GetComponent<Collider>(); _spawnGrace = Time.time + 2;
-            _nextNoise = Time.time + 8; Register();
+            _nextNoise = Time.time + 8;
+            if (TryCargo(out _)) Register();
         }
+        private SalvageRunState _registeredRun;
+        private int _registeredIndex;
+
         private void Register()
         {
             var run = SalvageRunState.Instance;
-            if (run != null && run.Object != null && run.Object.IsValid && run.Runner == Runner) run.WorldItems[Index] = this;
+            if (run == _registeredRun && run.WorldItems.TryGetValue(_registeredIndex, out var current) && current == this) return;
+            _registeredRun = run;
+            _registeredIndex = Index;
+            run.WorldItems[_registeredIndex] = this;
         }
         public override void Despawned(NetworkRunner runner, bool hasState)
         {
             ClearHeldDisplay();
-            var run = SalvageRunState.Instance;
-            if (run != null && run.WorldItems.TryGetValue(Index, out var current) && current == this) run.WorldItems.Remove(Index);
+            if (_registeredRun != null && _registeredRun.WorldItems.TryGetValue(_registeredIndex, out var current) && current == this)
+                _registeredRun.WorldItems.Remove(_registeredIndex);
+            _registeredRun = null;
         }
         private bool TryCargo(out SalvageCargo cargo)
         {
             cargo = default; var run = SalvageRunState.Instance;
-            if (run == null || run.Object == null || !run.Object.IsValid || Index < 0 || Index >= run.Items.Length) return false;
+            if (Object == null || !Object.IsValid || run == null || run.Object == null || !run.Object.IsValid
+                || run.Runner != Runner || Index < 0 || Index >= run.Items.Length) return false;
             cargo = run.Cargo(Index); return cargo.Serial == Serial && cargo.Definition >= 0 && cargo.Definition < SalvageLedger.Types.Length;
         }
         protected override InteractionValidationResult ValidateCurrentState(in InteractionContext context)
-            => IsAvailableInWorld ? InteractionValidationResult.Accepted : InteractionValidationResult.InvalidTargetState;
+            => CanPocket ? InteractionValidationResult.Accepted : InteractionValidationResult.InvalidTargetState;
         public bool TryPresentationCargo(out SalvageCargo cargo)=>TryCargo(out cargo);
-        public Vector3 GripPoint
-        {
-            get
-            {
-                var run=SalvageRunState.Instance;
-                return TryCargo(out var cargo)&&cargo.State==SalvageCargoState.PhysicsHeld&&cargo.Owner>=0&&cargo.Owner<4
-                    ?transform.TransformPoint(run.Crew[cargo.Owner].GripLocalPoint):WorldBounds.center;
-            }
-        }
+        public Vector3 GripPointFor(int seat) => transform.TransformPoint(SalvageRunState.Instance.Crew[seat].GripLocalPoint);
         protected override void ExecuteInteraction(in InteractionContext context)
             => SalvageRunState.Instance?.Pickup(context.Player, Index, Serial);
 
@@ -104,6 +106,7 @@ namespace EchoProtocol.Salvage
         public override void Render()
         {
             if (!TryCargo(out var c)) return;
+            Register();
             ApplyState(c);
             var run = SalvageRunState.Instance;
             if(c.State==SalvageCargoState.PhysicsHeld&&!_showedGrip)
@@ -111,10 +114,14 @@ namespace EchoProtocol.Salvage
                 if(c.Definition!=SalvageLedger.CartDefinition)ShowCargoValue(c.Value,0);
             }
             _showedGrip=c.State==SalvageCargoState.PhysicsHeld;
-            if(_showedGrip&&_gripVfx==null)
+            for (int seat = 0; seat < _gripEffects.Length; seat++)
             {
+                if (!c.IsGrippedBy(seat) || _gripEffects[seat] != null) continue;
                 var prefab=Resources.Load<SalvageGripVfx>("Salvage/Fx/SalvageGripVfx");
-                if(prefab!=null){_gripVfx=Instantiate(prefab);_gripVfx.Bind(this);}
+                if (prefab == null) break;
+                var effect = Instantiate(prefab);
+                effect.Bind(this, seat);
+                _gripEffects[seat] = effect;
             }
             if (c.State == SalvageCargoState.Held) ApplyHeldPose(c);
             else ClearHeldDisplay();
@@ -125,7 +132,9 @@ namespace EchoProtocol.Salvage
                     transform.rotation=Quaternion.Slerp(transform.rotation,rotation,20*Time.deltaTime);
             }
             if (Object.HasStateAuthority && SalvageLedger.Types[c.Definition].Noisy
-                && (c.State == SalvageCargoState.Held || c.State == SalvageCargoState.World || c.State==SalvageCargoState.PhysicsHeld) && Time.time >= _nextNoise)
+                && (c.State == SalvageCargoState.World
+                    || c.Owner >= 0 && c.State is (SalvageCargoState.Held or SalvageCargoState.PhysicsHeld))
+                && Time.time >= _nextNoise)
             {
                 _nextNoise = Time.time + 8;
                 var actor = c.State == SalvageCargoState.Held || c.State==SalvageCargoState.PhysicsHeld ? run.Crew[c.Owner].Actor : Runner.LocalPlayer;
@@ -152,7 +161,12 @@ namespace EchoProtocol.Salvage
             var camera=run.Site.GameplayCamera.GetComponent<Camera>();
             return camera!=null?camera.ViewportToWorldPoint(new Vector3(.78f,.2f,.45f))-Vector3.up*_pocketGripToCenter:fallback;
         }
-        private void OnDisable() { ClearHeldDisplay();IgnoreOwner(-1);if(_gripVfx!=null)Destroy(_gripVfx.gameObject); }
+        private void OnDisable()
+        {
+            ClearHeldDisplay();
+            IgnoreGrippers(0);
+            foreach (var effect in _gripEffects) if (effect != null) Destroy(effect.gameObject);
+        }
         private void ClearHeldDisplay()
         {
             if (_heldVisual != null) Destroy(_heldVisual);
@@ -161,13 +175,14 @@ namespace EchoProtocol.Salvage
         private void ApplyHeldPose(SalvageCargo cargo)
         {
             var run = SalvageRunState.Instance; var owner = run.Player(cargo.Owner);
-            if (owner == null || run.PhysicsHeldIndex(cargo.Owner)>=0 || run.HeldIndex(cargo.Owner, run.Crew[cargo.Owner].Selected) != Index)
+            if (owner == null || run.PhysicsHeldIndex(cargo.Owner)>=0 || run.Crew[cargo.Owner].ScannerOpen || run.HeldIndex(cargo.Owner, run.Crew[cargo.Owner].Selected) != Index
+                || owner.TryGetComponent<NetworkPlayerMovement>(out var movement) && movement.IsHidden)
             { ClearHeldDisplay(); return; }
             var anchor = PlayerHeldItemAnchor.ResolveRightHandAnchor(owner.gameObject);
             if (_heldVisual == null || _heldOwner != owner.transform)
             {
                 ClearHeldDisplay(); _heldOwner = owner.transform;
-                _heldToolId = SourceVisual == "SurveyScanner" ? 1 : SourceVisual == "Resonator" ? 6 : 0;
+                _heldToolId = SourceVisual == "SurveyScanner" ? 1 : SourceVisual == "NoiseMaker" ? 6 : 0;
                 if (_heldToolId != 0)
                 {
                     _heldToolView = owner.GetComponentInChildren<NetworkTeamToolHeldView>(true);
@@ -246,8 +261,8 @@ namespace EchoProtocol.Salvage
                 if(c.Definition==SalvageLedger.CartDefinition)
                 {
                     _visual=Instantiate(Resources.Load<GameObject>("Salvage/World/TransportCart"),transform);
-                    ((BoxCollider)_collider).center=new Vector3(0,.18f,0);
-                    ((BoxCollider)_collider).size=new Vector3(1.1f,.36f,1.5f);
+                    ((BoxCollider)_collider).center=new Vector3(0,.252f,0);
+                    ((BoxCollider)_collider).size=new Vector3(1.54f,.504f,2.1f);
                     _body.constraints=RigidbodyConstraints.FreezeRotationX|RigidbodyConstraints.FreezeRotationZ;
                 }
                 if (c.Definition!=SalvageLedger.CartDefinition && site != null && site.ScrapVisuals != null && c.Definition < site.ScrapVisuals.Length && site.ScrapVisuals[c.Definition] != null)
@@ -287,7 +302,7 @@ namespace EchoProtocol.Salvage
             else if(ReadyForDelivery||_lastState==SalvageCargoState.Held)_storedSettled=true;
             _body.isKinematic = !world || c.State==SalvageCargoState.Stored&&_storedSettled || !Object.HasStateAuthority;
             _body.mass=Mathf.Clamp(SalvageLedger.Types[c.Definition].Weight,.5f,40);
-            IgnoreOwner(c.State==SalvageCargoState.PhysicsHeld?c.Owner:-1);
+            if (Object.HasStateAuthority) IgnoreGrippers(c.State == SalvageCargoState.PhysicsHeld ? c.GripMask : 0);
             if (_lastState != c.State)
             {
                 if (world)
@@ -296,7 +311,11 @@ namespace EchoProtocol.Salvage
                     var rotation=SalvageRunState.Instance.Items[Index].Rotation;
                     if(rotation.x*rotation.x+rotation.y*rotation.y+rotation.z*rotation.z+rotation.w*rotation.w>.1f)transform.rotation=rotation;
                     if (Object.HasStateAuthority&&!_body.isKinematic && (_lastState==SalvageCargoState.Held||_lastState==SalvageCargoState.Empty))
-                    { _body.linearVelocity = Vector3.zero; _body.angularVelocity = Vector3.zero; _body.WakeUp(); }
+                    {
+                        _body.linearVelocity = SalvageRunState.Instance.Items[Index].Velocity;
+                        _body.angularVelocity = Vector3.zero;
+                        _body.WakeUp();
+                    }
                     _spawnGrace = Time.time + .15f;
                 }
                 _lastState = c.State;
@@ -322,43 +341,65 @@ namespace EchoProtocol.Salvage
         }
         public void ShowCargoValue(int value,int loss)
         {
-            if(loss>0&&_gripVfx!=null)_gripVfx.Impact();
+            if (loss > 0)
+                foreach (var effect in _gripEffects) if (effect != null) effect.Impact();
             if(_valuePopup!=null)_valuePopup.Refresh(value,loss);
             else _valuePopup=SalvageValuePopup.Show(WorldBounds.center+Vector3.up*(WorldBounds.extents.y+.15f),value,loss,transform,Serial);
         }
         [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
         private void RPC_Resonance(Vector3 position) => SalvagePresentation.Cue(8, position, SalvageCargoMaterial.Metal);
-        private void IgnoreOwner(int seat)
+        private void IgnoreGrippers(int mask)
         {
-            if(seat==_physicsOwner)return;
-            if(_ignoredPlayerColliders!=null&&_collider!=null)
-                foreach(var c in _ignoredPlayerColliders)if(c!=null)Physics.IgnoreCollision(_collider,c,false);
-            _physicsOwner=seat;_ignoredPlayerColliders=null;
-            var run=SalvageRunState.Instance;var owner=run!=null&&seat>=0?run.Player(seat):null;
-            if(owner==null||_collider==null)return;
-            _ignoredPlayerColliders=owner.GetComponentsInChildren<Collider>(true);
-            foreach(var c in _ignoredPlayerColliders)if(c!=null)Physics.IgnoreCollision(_collider,c,true);
+            if (mask == _ignoredGripMask || _collider == null) return;
+            foreach (var collider in _ignoredPlayerColliders)
+                if (collider != null) Physics.IgnoreCollision(_collider, collider, false);
+            _ignoredPlayerColliders.Clear();
+            _ignoredGripMask = mask;
+            for (int seat = 0; seat < SalvageLedger.CrewCapacity; seat++)
+            {
+                if ((mask & (1 << seat)) == 0) continue;
+                var owner = SalvageRunState.Instance?.Player(seat);
+                if (owner == null) continue;
+                foreach (var collider in owner.GetComponentsInChildren<Collider>(true))
+                {
+                    Physics.IgnoreCollision(_collider, collider, true);
+                    _ignoredPlayerColliders.Add(collider);
+                }
+            }
         }
         private void FixedUpdate()
         {
             if(Object==null||!Object.IsValid||!Object.HasStateAuthority||_body==null||_body.isKinematic
                 ||!TryCargo(out var c)||c.State!=SalvageCargoState.PhysicsHeld)return;
-            var run=SalvageRunState.Instance;var player=run.Player(c.Owner);
-            var life=player!=null?player.GetComponent<NetworkPlayerLifeState>():null;
-            if(player==null||life==null||!life.CanInitiateAction||player.GetComponent<LobbyPlayerState>().Disconnected
-                ||player.GetComponent<NetworkPlayerMovement>().CurrentHideSpotId!=0)
-            {run.ReleaseGrip(c.Owner);return;}
-            var look=SalvageRunState.GripLook(player);var eye=SalvageRunState.GripEye(player);
-            var crew=run.Crew[c.Owner];var target=eye+look*Vector3.forward*Mathf.Clamp(crew.GripDistance,1.1f,2.8f);
-            if(Vector3.Distance(eye,_body.worldCenterOfMass)>4.5f){run.ReleaseGrip(c.Owner);return;}
-            // Real dynamic-body spring: walls stop the body. No teleport/parenting while physically held.
-            float strength=SalvageRunState.PowerMultiplier(player.gameObject,SalvagePower.Strength);
-            Vector3 acceleration=(target-transform.TransformPoint(crew.GripLocalPoint))*45*strength-_body.linearVelocity*(12*Mathf.Sqrt(strength))-Physics.gravity;
-            if(c.Definition==SalvageLedger.CartDefinition){acceleration.y=0;acceleration.x*=.5f;acceleration.z*=.5f;}
-            _body.AddForce(Vector3.ClampMagnitude(acceleration,55*strength),ForceMode.Acceleration);
-            var delta=look*crew.GripRotation*Quaternion.Inverse(_body.rotation);
-            delta.ToAngleAxis(out float angle,out var axis);if(angle>180)angle-=360;
-            if(float.IsFinite(axis.x))_body.AddTorque(Vector3.ClampMagnitude(axis*(angle*Mathf.Deg2Rad*18)-_body.angularVelocity*7,35),ForceMode.Acceleration);
+            var run = SalvageRunState.Instance;
+            if (NetworkBootstrap.IsHostMigrationReconciliationPending || !run.LocalMapReady) return;
+            float capacity = 0;
+            Vector3 pull = Vector3.zero, angularPull = Vector3.zero;
+            for (int seat = 0; seat < SalvageLedger.CrewCapacity; seat++)
+            {
+                if (!c.IsGrippedBy(seat)) continue;
+                var player = run.Player(seat);
+                if (player == null || !player.TryGetComponent<NetworkPlayerLifeState>(out var life) || !life.CanInitiateAction
+                    || player.GetComponent<LobbyPlayerState>().Disconnected || player.GetComponent<NetworkPlayerMovement>().IsHidden)
+                { run.ReleaseGrip(seat); continue; }
+                Vector3 eye = SalvageRunState.GripEye(player), contact = GripPointFor(seat);
+                if (Vector3.Distance(eye, contact) > 4.5f) { run.ReleaseGrip(seat); continue; }
+                var crew = run.Crew[seat];
+                var look = SalvageRunState.GripLook(player);
+                float strength = SalvageRunState.LiftCapacity(crew.StrengthRank);
+                capacity += strength;
+                pull += (eye + look * Vector3.forward * crew.GripDistance - contact) * strength;
+                var delta = look * crew.GripRotation * Quaternion.Inverse(_body.rotation);
+                delta.ToAngleAxis(out float angle, out var axis);
+                if (angle > 180) angle -= 360;
+                if (float.IsFinite(axis.x)) angularPull += axis * (angle * Mathf.Deg2Rad * strength);
+            }
+            if (capacity < SalvageLedger.Types[c.Definition].Weight) return;
+            Vector3 acceleration = pull * (45 / capacity) - _body.linearVelocity * 12 - Physics.gravity;
+            if (c.Definition == SalvageLedger.CartDefinition)
+                acceleration = Vector3.ProjectOnPlane(acceleration, Vector3.up) * .5f;
+            _body.AddForce(Vector3.ClampMagnitude(acceleration, 55), ForceMode.Acceleration);
+            _body.AddTorque(Vector3.ClampMagnitude(angularPull * (18 / capacity) - _body.angularVelocity * 7, 35), ForceMode.Acceleration);
             _body.linearVelocity=Vector3.ClampMagnitude(_body.linearVelocity,7);_body.angularVelocity=Vector3.ClampMagnitude(_body.angularVelocity,7);
         }
     }

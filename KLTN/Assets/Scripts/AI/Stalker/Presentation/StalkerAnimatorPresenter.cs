@@ -682,11 +682,15 @@ namespace EchoProtocol.AI.Stalker.Presentation
             var enteringDetect =
                 presentation.SemanticState == StalkerState.DETECT
                 && (semanticChanged || detectTargetChanged);
+            bool salvagePunchTransition = EchoProtocol.Salvage.SalvageSite.IsActive && actionChanged
+                && (_presentedAction == StalkerPresentationAction.DoorPunch
+                    || presentation.PresentationAction == StalkerPresentationAction.DoorPunch);
 
             if (immediate
                 || !_hasPresented
                 || forceRefresh
-                || enteringDetect)
+                || enteringDetect
+                || salvagePunchTransition)
             {
                 animator.Play(
                     targetHash,

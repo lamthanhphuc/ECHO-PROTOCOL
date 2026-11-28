@@ -16,11 +16,16 @@ namespace EchoProtocol.Salvage
         private Text _mission, _journalText, _resultText;
         private RectTransform _result, _aim, _recovery;
         private Text _recoveryText;
-        private Button _freshRecovery;
+        private Button _retryRecovery, _freshRecovery;
+        private bool _leavingRecovery;
         private Image _aimDot;
         private RectTransform _missionRoot, _journal;
         private Text _countdown, _title, _summary, _feedback, _pageLabel;
         private RectTransform _terminal, _rows, _countdownRoot;
+        private RectTransform _dayNotice;
+        private Text _dayNoticeText;
+        private int _announcedReturnDay, _announcedTargetDay;
+        private float _dayNoticeUntil;
         private Button _departure, _sellAll, _endRun, _previous, _next;
         private Font _font;
         private PlayerInteractionControlLock _inputLock;
@@ -42,8 +47,8 @@ namespace EchoProtocol.Salvage
             _recovery=Panel("SalvageRecovery",transform,new Vector2(.5f,.5f),Vector2.zero,new Vector2(650,330));_recovery.pivot=Vector2.one*.5f;
             BindLocalizedLabel(Label(_recovery,"Title",new Vector2(24,-18),new Vector2(600,40),22), "KHÔI PHỤC CHUYẾN THU HỒI", "RECOVER SALVAGE RUN");
             _recoveryText=Label(_recovery,"Status",new Vector2(24,-72),new Vector2(600,105),17);
-            LocalizedButton(_recovery, "THỬ KHÔI PHỤC LẠI", "RETRY RECOVERY",24,210,280,()=>SalvageRunState.Instance?.InitializeSavedRun());
-            LocalizedButton(_recovery, "VỀ PHÒNG CHỜ", "RETURN TO LOBBY",346,210,280,()=>{_ = NetworkBootstrap.Instance.ShutdownRunnerAsync();});
+            _retryRecovery=LocalizedButton(_recovery, "THỬ KHÔI PHỤC LẠI", "RETRY RECOVERY",24,210,280,()=>SalvageRunState.Instance?.InitializeSavedRun());
+            LocalizedButton(_recovery, "VỀ MENU CHÍNH", "RETURN TO MAIN MENU",346,210,280,LeaveCheckpointRecovery);
             _freshRecovery=LocalizedButton(_recovery, "GIỮ BẢN LƯU CŨ · TẠO CHUYẾN MỚI", "KEEP OLD SAVE · START NEW RUN",24,268,602,()=>SalvageRunState.Instance?.StartFreshCloudRunConfirmed());
             _recovery.gameObject.SetActive(false);
 
@@ -59,6 +64,12 @@ namespace EchoProtocol.Salvage
             _countdown = Label(_countdownRoot, "Time", Vector2.zero, new Vector2(128,40), 26);
             _countdown.alignment = TextAnchor.MiddleCenter;
             _countdownRoot.gameObject.SetActive(false);
+            _dayNotice = Panel("SalvageDayNotice", transform, new Vector2(.5f,1f),
+                new Vector2(0f,-76f), new Vector2(440f,52f));
+            _dayNotice.GetComponent<Image>().raycastTarget = false;
+            _dayNoticeText = Label(_dayNotice,"Status",Vector2.zero,new Vector2(440f,52f),18);
+            _dayNoticeText.alignment = TextAnchor.MiddleCenter;
+            _dayNotice.gameObject.SetActive(false);
             _missionRoot = Panel("SalvageMission", transform, new Vector2(0,1), new Vector2(24,-24), new Vector2(360,112));
             _mission = Label(_missionRoot,"Mission",new Vector2(14,-10),new Vector2(332,96),16);
             _journal = Panel("SalvageJournal",transform,new Vector2(.5f,.5f),Vector2.zero,new Vector2(650,420));
@@ -71,7 +82,7 @@ namespace EchoProtocol.Salvage
             BindLocalizedLabel(Label(_result,"Title",new Vector2(24,-20),new Vector2(600,40),22), "KẾT QUẢ CHUYẾN THU HỒI", "SALVAGE RUN RESULTS");
             _resultText=Label(_result,"Details",new Vector2(24,-80),new Vector2(600,170),18);
             LocalizedButton(_result, "XEM CĂN CỨ", "VIEW BASE",24,270,220,CloseTerminal);
-            LocalizedButton(_result, "RỜI CHUYẾN", "LEAVE RUN",406,270,220,DepartOrReturn);_result.gameObject.SetActive(false);
+            LocalizedButton(_result, "XEM KẾT QUẢ", "VIEW RESULTS",406,270,220,DepartOrReturn);_result.gameObject.SetActive(false);
             _terminal = Panel("SalvageTerminal", transform, new Vector2(.5f,.5f), Vector2.zero, new Vector2(860,630));
             _terminal.pivot = new Vector2(.5f,.5f);
             _title = Label(_terminal, "Title", new Vector2(24,-14), new Vector2(700,42), 20);
@@ -85,7 +96,7 @@ namespace EchoProtocol.Salvage
             _next = Button(_terminal, "›", 310, 508, 50, () => { _page++; RefreshTerminal(); });
             _sellAll = LocalizedButton(_terminal, "BÁN TẤT CẢ", "SELL ALL", 380, 508, 180, ConfirmSellAll);
             _departure = LocalizedButton(_terminal, "KHỞI HÀNH", "DEPART", 24, 570, 200, DepartOrReturn);
-            _endRun = LocalizedButton(_terminal, "BỎ PHIẾU DỪNG CHUYẾN", "VOTE TO END RUN", 238, 570, 276, () => _run?.Request(SalvageCommand.VoteEnd));
+            _endRun = LocalizedButton(_terminal, "BỎ PHIẾU KẾT THÚC", "VOTE TO END RUN", 238, 570, 276, ConfirmEndRun);
             LocalizedButton(_terminal, "ĐÓNG", "CLOSE", 674, 570, 160, CloseTerminal);
             _feedback = Label(_terminal, "Feedback", new Vector2(570,-512), new Vector2(260,45), 13);
             _feedback.color = HUDPresentationStyle.Warning; _terminal.gameObject.SetActive(false);
@@ -104,14 +115,31 @@ namespace EchoProtocol.Salvage
             if (_run != SalvageRunState.Instance)
             {
                 if (_run != null) _run.LocalFeedback -= Feedback;
+                _dayNotice.gameObject.SetActive(false);
+                _dayNoticeUntil = 0f;
+                _announcedReturnDay = _announcedTargetDay = 0;
+                _lastPhase = -1;
                 _run = SalvageRunState.Instance;
                 if (_run != null) _run.LocalFeedback += Feedback;
             }
             if (_run == null || _run.Object == null || !_run.Object.IsValid) return;
-            bool recovering=_run.CloudLoading||_run.CloudRecoveryRequired;
-            _recovery.gameObject.SetActive(recovering);_freshRecovery.gameObject.SetActive(_run.CanStartFreshCloudRun&&!_run.CloudLoading);
-            if(recovering){_recoveryText.text=_run.CloudLoading?Choose("Đang tải bản lưu được xác nhận…", "Loading the verified save…")
-                : _run.CheckpointStatus + Choose("\nBản lưu trên máy vẫn được giữ nguyên.", "\nYour local save is still intact.");Cursor.lockState=CursorLockMode.None;Cursor.visible=true;return;}
+            bool recovering = _run.CloudRecoveryRequired;
+            if (!recovering && _recovery.gameObject.activeSelf) _inputLock.Release();
+            _recovery.gameObject.SetActive(recovering);
+            if (recovering)
+            {
+                if (!_inputLock.IsLocked && _run.Runner.TryGetPlayerObject(_run.Runner.LocalPlayer, out var recoveryPlayer))
+                    _inputLock.Acquire(recoveryPlayer.gameObject);
+                bool canRetry = _run.CanRetryCloudRecovery && !_leavingRecovery;
+                _retryRecovery.gameObject.SetActive(canRetry);
+                _freshRecovery.gameObject.SetActive(canRetry && _run.CanStartFreshCloudRun);
+                _recoveryText.text = _run.CloudLoading
+                    ? Choose("Đang tải bản lưu…", "Loading the save…")
+                    : _run.Object.HasStateAuthority
+                        ? _run.CheckpointStatus
+                        : Choose("Đang chờ chủ phòng khôi phục chuyến đã lưu.", "Waiting for the host to recover the saved run.");
+                return;
+            }
             int seat = _run.Seat(_run.Runner.LocalPlayer); if (seat < 0) return;
             if ((_terminal.gameObject.activeSelf || _journal.gameObject.activeSelf || _result.gameObject.activeSelf) && _inputLock.ShouldAutoRelease()) { CloseTerminal(); return; }
             var keyboard = Keyboard.current;
@@ -140,31 +168,31 @@ namespace EchoProtocol.Salvage
             _aim.gameObject.SetActive(aimVisible);
             _aimDot.color=_run.PhysicsHeldIndex(seat)>=0?new Color(.3f,1,.6f):HUDPresentationStyle.Ink;
             _missionRoot.gameObject.SetActive(!_terminal.gameObject.activeSelf && !_journal.gameObject.activeSelf && !_result.gameObject.activeSelf);
-            _mission.text = Choose($"THU HỒI • Cấp {_run.Cycle} • Ngày {_run.Day}/3\nTiền phải kiếm: {_run.SoldThisCycle:N0}/{_run.Quota:N0}\n$ {_run.Funds:N0}  •  [J] Chi tiết",
-                $"SALVAGE • Level {_run.Cycle} • Day {_run.Day}/3\nSales target: {_run.SoldThisCycle:N0}/{_run.Quota:N0}\n$ {_run.Funds:N0}  •  [J] Details");
+            _mission.text = Choose($"THU HỒI • Ngày {_run.Cycle}\nTiền phải kiếm: {_run.SoldThisCycle:N0}/{_run.Quota:N0}\n$ {_run.Funds:N0}  •  [J] Chi tiết",
+                $"SALVAGE • Day {_run.Cycle}\nSales target: {_run.SoldThisCycle:N0}/{_run.Quota:N0}\n$ {_run.Funds:N0}  •  [J] Details");
             int local = _run.Seat(_run.Runner.LocalPlayer);
             _journalText.text = Choose(
-                $"Cấp {_run.Cycle} — Ngày {_run.Day}/3\nTiền phải kiếm: {_run.SoldThisCycle:N0}/{_run.Quota:N0}\n$ {_run.Funds:N0}\n\nĐưa hàng về căn cứ và bán trước khi hết ngày 3.\nĐạt mục tiêu để sang cấp tiếp theo.\n\nNgày vừa qua: mang về $ {_run.LastDayRecovered:N0} • mất $ {_run.LastDayLost:N0}\nĐang mang: {_run.Weight(local):0.#} kg.",
-                $"Level {_run.Cycle} — Day {_run.Day}/3\nSales target: {_run.SoldThisCycle:N0}/{_run.Quota:N0}\n$ {_run.Funds:N0}\n\nBring cargo back to base and sell it before Day 3 ends.\nMeet the sales target to advance to the next level.\n\nLast day: recovered $ {_run.LastDayRecovered:N0} • lost $ {_run.LastDayLost:N0}\nCarrying: {_run.Weight(local):0.#} kg.")
+                $"Ngày {_run.Cycle}\nTiền phải kiếm: {_run.SoldThisCycle:N0}/{_run.Quota:N0}\n$ {_run.Funds:N0}\n\nĐưa hàng về căn cứ và bán đủ mục tiêu mỗi ngày.\nĐạt mục tiêu để sang ngày tiếp theo.\n\nNgày vừa qua: mang về $ {_run.LastDayRecovered:N0} • mất $ {_run.LastDayLost:N0}\nĐang mang: {_run.Weight(local):0.#} kg.",
+                $"Day {_run.Cycle}\nSales target: {_run.SoldThisCycle:N0}/{_run.Quota:N0}\n$ {_run.Funds:N0}\n\nBring cargo back to base and meet today’s sales target.\nMeet the sales target to advance to the next day.\n\nLast day: recovered $ {_run.LastDayRecovered:N0} • lost $ {_run.LastDayLost:N0}\nCarrying: {_run.Weight(local):0.#} kg.")
                 + "\n" + _run.CheckpointStatus;
             bool finished=_run.Phase==SalvagePhase.Ended||_run.Phase==SalvagePhase.Failed;
             if(finished)
             {
-                var account=EchoProtocol.Networking.Authority.MatchAuthorityRuntime.Instance;
-                var reward=account!=null?account.LastLocalReward:null;
-                _resultText.text=(_run.Phase == SalvagePhase.Failed ? Choose("CHƯA ĐẠT MỤC TIÊU", "SALES TARGET MISSED") : Choose("ĐÃ DỪNG CHUYẾN", "RUN ENDED")) +
-                    Choose($"\nCấp {_run.Cycle} • Đã bán $ {_run.TotalSold:N0}\n\n",
-                        $"\nLevel {_run.Cycle} • Total sales $ {_run.TotalSold:N0}\n\n") +
-                    (reward != null ? Choose($"Đã nhận: +{reward.currencyAmount:N0} tín dụng • +{reward.experiencePointsAwarded:N0} kinh nghiệm",
-                        $"Rewards: +{reward.currencyAmount:N0} Credits • +{reward.experiencePointsAwarded:N0} XP") :
-                    _run.AccountRewardsDisabled ? Choose("Chuyến này không đủ điều kiện nhận thưởng.", "This run is not eligible for rewards.") :
-                    account != null && account.IsResultPermanentlyRejected(account.MatchId.ToString()) ?
-                        Choose("Chưa thể lưu kết quả. Vui lòng kiểm tra hồ sơ trận.", "Result could not be saved. Check the match record.") :
-                        Choose("Đang lưu kết quả và xác nhận thưởng…", "Saving the result and confirming rewards…"));
+                string title = _run.Phase == SalvagePhase.Ended ? Choose("ĐÃ DỪNG CHUYẾN", "RUN ENDED")
+                    : !_run.DayCompleted ? Choose("ĐỘI KHÔNG THỂ TIẾP TỤC", "TEAM UNABLE TO CONTINUE")
+                    : Choose("CHƯA ĐẠT MỤC TIÊU", "SALES TARGET MISSED");
+                _resultText.text = title + Choose(
+                    $"\nNgày {_run.Cycle} • Đã bán $ {_run.TotalSold:N0}",
+                    $"\nDay {_run.Cycle} • Total sales $ {_run.TotalSold:N0}");
             }
-            int seconds = Mathf.CeilToInt(_run.SecondsRemaining);
-            _countdownRoot.gameObject.SetActive(_run.Phase == SalvagePhase.InDay);
-            _countdown.text = $"{seconds/60:00}:{seconds%60:00}";
+            UpdateDayNotice();
+            int seconds = Mathf.CeilToInt(_run.Phase==SalvagePhase.DaySummary?_run.SettlementSecondsRemaining:_run.SecondsRemaining);
+            _countdownRoot.gameObject.SetActive(_run.Phase == SalvagePhase.InDay || _run.Phase==SalvagePhase.DaySummary && _run.SoldThisCycle<_run.Quota);
+            bool settling=_run.Phase==SalvagePhase.DaySummary;
+            _countdownRoot.sizeDelta=new Vector2(settling?420:128,40);
+            _countdown.rectTransform.sizeDelta=new Vector2(settling?420:128,40);
+            _countdown.fontSize=settling?22:26;
+            _countdown.text = (settling?Choose("THỜI GIAN BÁN HÀNG • ","SELLING TIME • "):"")+$"{seconds/60:00}:{seconds%60:00}";
             if (_lastPhase != _run.PhaseCode)
             {
                 _lastPhase = _run.PhaseCode;
@@ -174,6 +202,32 @@ namespace EchoProtocol.Salvage
             int votes = 0; for (int i = 0; i < 4; i++) if (_run.Crew[i].EndVote != 0) votes |= 1 << i;
             if (_terminal.gameObject.activeSelf && (_lastRevision != _run.Revision || _lastVotes != votes)) RefreshTerminal();
             if (_feedback != null && Time.unscaledTime > _feedbackUntil) _feedback.text = "";
+        }
+
+        private void UpdateDayNotice()
+        {
+            int day = _run.Cycle;
+            if (_run.Phase == SalvagePhase.DaySummary && _lastPhase >= 0)
+            {
+                bool met = _run.Quota > 0 && _run.SoldThisCycle >= _run.Quota;
+                if (met && _announcedTargetDay != day)
+                {
+                    _announcedReturnDay = _announcedTargetDay = day;
+                    _dayNoticeText.text = Choose(
+                        $"Đã đạt mục tiêu ngày {day} • $ {_run.SoldThisCycle:N0} / {_run.Quota:N0}",
+                        $"Day {day} target met • $ {_run.SoldThisCycle:N0} / {_run.Quota:N0}");
+                    _dayNoticeUntil = Time.unscaledTime + 2f;
+                }
+                else if (_announcedReturnDay != day)
+                {
+                    _announcedReturnDay = day;
+                    _dayNoticeText.text = Choose(
+                        $"Ngày {day} đã kết thúc • Mang về $ {_run.LastDayRecovered:N0}",
+                        $"Day {day} complete • $ {_run.LastDayRecovered:N0} recovered");
+                    _dayNoticeUntil = Time.unscaledTime + 2f;
+                }
+            }
+            _dayNotice.gameObject.SetActive(!_run.IsFinished && Time.unscaledTime < _dayNoticeUntil);
         }
         public void OpenJournal()
         {
@@ -195,6 +249,15 @@ namespace EchoProtocol.Salvage
             _tab = 0; _page = 0; RefreshTerminal();
         }
         public void CloseTerminal() { if (_terminal != null) _terminal.gameObject.SetActive(false); if (_journal != null) _journal.gameObject.SetActive(false); if(_result!=null)_result.gameObject.SetActive(false); _inputLock?.Release(); }
+
+        private async void LeaveCheckpointRecovery()
+        {
+            if (_leavingRecovery || NetworkBootstrap.Instance == null) return;
+            _leavingRecovery = true;
+            try { await NetworkBootstrap.Instance.LeaveSalvageCheckpointRecoveryAsync(_run); }
+            catch (System.Exception error) { Debug.LogWarning("[Salvage] Could not exit checkpoint recovery: " + error.Message); }
+            finally { _leavingRecovery = false; }
+        }
         private void Feedback(string message)
         {
             _feedbackMessage = message;
@@ -214,9 +277,18 @@ namespace EchoProtocol.Salvage
         private void DepartOrReturn()
         {
             if (_run == null) return;
-            if (_run.Phase == SalvagePhase.Failed || _run.Phase == SalvagePhase.Ended)
-            { CloseTerminal(); _ = NetworkBootstrap.Instance.ShutdownRunnerAsync(); return; }
+            if (_run.IsFinished)
+            {
+                _run.Request(SalvageCommand.ViewResult);
+                return;
+            }
             _run.Request(_run.Phase == SalvagePhase.InDay ? SalvageCommand.Return : SalvageCommand.Depart);
+        }
+        private void ConfirmEndRun()
+        {
+            EchoProtocol.UI.GameUIFeedback.Instance.Confirm(Choose("KẾT THÚC CHUYẾN?","END THIS RUN?"),
+                ()=>Choose("Kết thúc sẽ bỏ tiến độ chuyến này. Chuyến mới bắt đầu từ ngày 1. Nếu muốn chơi tiếp sau, hãy rời phòng qua menu khi chưa thua.","Ending discards this run’s progress. A new run starts at Day 1. To continue later, leave through the menu before losing."),
+                ()=>_run?.Request(SalvageCommand.VoteEnd),Choose("KẾT THÚC","END RUN"));
         }
         private void ConfirmSellAll()
         {
@@ -259,11 +331,11 @@ namespace EchoProtocol.Salvage
             bool voted = localSeat >= 0 && _run.Crew[localSeat].EndVote != 0;
             _lastVotes = 0; for (int i = 0; i < 4; i++) if (_run.Crew[i].EndVote != 0) _lastVotes |= 1 << i;
             _endRun.interactable = !ended && _run.Phase != SalvagePhase.InDay && !voted;
-            _endRun.GetComponentInChildren<Text>().text = voted ? Choose("ĐÃ BỎ PHIẾU • CHỜ ĐỘI", "VOTED • WAITING FOR CREW") : Choose("BỎ PHIẾU DỪNG CHUYẾN", "VOTE TO END RUN");
+            _endRun.GetComponentInChildren<Text>().text = voted ? Choose("ĐÃ BỎ PHIẾU • CHỜ ĐỘI", "VOTED • WAITING FOR CREW") : Choose("BỎ PHIẾU KẾT THÚC", "VOTE TO END RUN");
             bool stored = false; for (int i = 0; i < _run.Items.Length; i++) stored |= _run.IsSaleEligible(i);
             _sellAll.interactable = _tab == 0 && stored && !ended;
             text.text = ended ? Choose("RỜI CHUYẾN", "LEAVE RUN") : _run.Phase == SalvagePhase.InDay ? Choose("KẾT THÚC NGÀY", "END DAY") : Choose("KHỞI HÀNH", "DEPART");
-            _departure.interactable = ended || _run.Phase == SalvagePhase.InDay || _run.Runner.IsServer;
+            _departure.interactable = true;
             if (_tab == 2)
             {
                 int bought=_run.PowerPurchasesToday(localSeat);
@@ -304,7 +376,7 @@ namespace EchoProtocol.Salvage
                     Choose("Hồi 100 máu", "Restores 100 health"),
                     Choose("Vận chuyển • nhận cạnh máy", "Transport • delivered next to the terminal")
                 };
-                for (int i = 0; i < details.Length; i++)
+                for (int i = 1; i < details.Length; i++)
                 {
                     int tool = i + 1;
                     int stock = _run.EquipmentRemaining(tool);
@@ -315,9 +387,9 @@ namespace EchoProtocol.Salvage
                         : stock <= 0 ? tool == 6 ? Choose("ĐÃ MUA XE", "CART PURCHASED") : Choose("HẾT HÀNG", "SOLD OUT")
                         : localSeat < 0 ? Choose("CHỜ NGƯỜI CHƠI", "WAITING FOR PLAYER")
                         : tool != 6 && occupied ? Choose("Ô ĐÃ ĐẦY", "SLOT FULL") : PurchaseLabel(price);
-                    string remaining = tool == 6 ? Choose($"Còn {stock} xe ở cấp này", $"Carts left this level: {stock}")
+                    string remaining = tool == 6 ? Choose($"Còn {stock} xe hôm nay", $"Carts left today: {stock}")
                         : Choose($"Còn {stock} món hôm nay", $"Stock left today: {stock}");
-                    AddRow(i, $"{EquipmentName(tool)}\n{details[i]}   •   {remaining}", reason, () => _run.Request(SalvageCommand.Buy,tool),
+                    AddRow(i-1, $"{EquipmentName(tool)}\n{details[i]}   •   {remaining}", reason, () => _run.Request(SalvageCommand.Buy,tool),
                         _run.Phase != SalvagePhase.InDay && !ended && _run.Funds >= price && localSeat >= 0 && stock > 0 && (tool == 6 || !occupied));
                 }
                 int carried = localSeat < 0 ? 0 : _run.Crew[localSeat].Tool;
@@ -373,7 +445,7 @@ namespace EchoProtocol.Salvage
             {
                 var iconRoot=Rect("Icon",root,new Vector2(0,1),new Vector2(10,-7),new Vector2(28,28));
                 var icon=iconRoot.gameObject.AddComponent<HUDPurgeIcon>();icon.raycastTarget=false;icon.color=HUDPresentationStyle.Ink;
-                icon.Kind=_tab==1?new[]{PurgeIcon.Scanner,PurgeIcon.NoiseMaker,PurgeIcon.Medkit,PurgeIcon.DoorJammer,PurgeIcon.Medkit,PurgeIcon.Cart}[row]
+                icon.Kind=_tab==1?new[]{PurgeIcon.NoiseMaker,PurgeIcon.Medkit,PurgeIcon.DoorJammer,PurgeIcon.Medkit,PurgeIcon.Cart}[row]
                     :new[]{PurgeIcon.Stamina,PurgeIcon.Health,PurgeIcon.Stamina,PurgeIcon.Stamina,PurgeIcon.Interact}[row];
             }
             int split=description.IndexOf('\n');

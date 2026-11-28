@@ -870,7 +870,7 @@ namespace EchoProtocol.UI.MainMenu
                 _ => L("Khám phá", "Expedition")
             };
             if (_gameModeLabel != null) _gameModeLabel.text = L("CHẾ ĐỘ", "MODE") + "  < " + gameMode + " >";
-            SetLabel(_panel.Find("TimeHeading"), IsSalvage ? L("CẤP ĐẠT ĐƯỢC", "LEVEL REACHED")
+            SetLabel(_panel.Find("TimeHeading"), IsSalvage ? L("NGÀY HOÀN THÀNH", "DAYS COMPLETED")
                 : L("THỜI GIAN (PHÚT.GIÂY)", "TIME (MIN.SEC)"));
             SetLabel(_panel.Find("EvidenceAnnotation"), IsSalvage ? string.Empty
                 : L("CHỈ NGƯỜI NHANH NHẤT\nĐỂ LẠI DẤU VẾT...", "ONLY THE FASTEST\nLEAVE A TRACE..."));

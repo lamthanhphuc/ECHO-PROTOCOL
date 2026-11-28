@@ -38,7 +38,7 @@ namespace EchoProtocol.UI.Result
         internal static ResultEndingPresentation Create(
             RectTransform parent, ResultSnapshot result, Font font, Action skip)
         {
-            if (result == null || result.SceneName == LobbyMapCatalog.SalvageScene
+            if (result == null || result.IsSalvage || result.SceneName == LobbyMapCatalog.SalvageScene
                 || !LobbyMapCatalog.IsGameplayScene(result.SceneName)) return null;
             var root = Rect("Mission Ending", parent, Vector2.zero, Vector2.one);
             var ending = root.gameObject.AddComponent<ResultEndingPresentation>();
@@ -239,6 +239,14 @@ namespace EchoProtocol.UI.Result
 
         internal static string EndingCaption(ResultSnapshot result)
         {
+            if (result.IsSalvage)
+            {
+                if (result.SalvageStoppedByCrew) return GameLanguage.Choose(
+                    "Đội đã kết thúc chuyến thu hồi.", "The team concluded the salvage run.");
+                return result.SalvageCrewWiped ? GameLanguage.Choose(
+                    "Đội thu hồi không thể tiếp tục.", "The salvage team could not continue.") : GameLanguage.Choose(
+                    $"Chưa đạt mục tiêu ngày {result.SalvageLevel}.", $"Day {result.SalvageLevel} target was not met.");
+            }
             if (result.Outcome != NetworkMatchResult.Win)
                 return result.EndReason switch
                 {

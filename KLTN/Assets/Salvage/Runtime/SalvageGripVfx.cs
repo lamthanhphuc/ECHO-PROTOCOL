@@ -28,8 +28,9 @@ namespace EchoProtocol.Salvage
         private Renderer _nodeRenderer;
         private Vector3 _previousEnd,_motion;
         private int _owner=-1;
+        private bool _hasEnd;
         public float Tension=>_strain;
-        public void Bind(SalvageScrap item) { _item=item; }
+        public void Bind(SalvageScrap item, int seat) { _item=item; _owner=seat; }
         private void Awake()
         {
             _properties=new MaterialPropertyBlock();
@@ -71,11 +72,11 @@ namespace EchoProtocol.Salvage
         private void LateUpdate()
         {
             var run=SalvageRunState.Instance;
-            bool held=_item!=null&&_item.TryPresentationCargo(out var cargo)&&cargo.State==SalvageCargoState.PhysicsHeld
+            bool held=_item!=null&&_item.TryPresentationCargo(out var cargo)&&cargo.IsGrippedBy(_owner)
                 &&run!=null&&run.Object!=null&&run.Object.IsValid;
             if(!held){_visibility=Mathf.MoveTowards(_visibility,0,Time.unscaledDeltaTime*9);SetAlpha();_hum.volume*=Mathf.Clamp01(1-Time.unscaledDeltaTime*20);if(_visibility<=0)Destroy(gameObject);return;}
             _visibility=Mathf.MoveTowards(_visibility,1,Time.unscaledDeltaTime*10);
-            var c=run.Cargo(_item.Index);var player=run.Player(c.Owner);var camera=SalvagePresentation.ViewCamera;
+            var player=run.Player(_owner);var camera=SalvagePresentation.ViewCamera;
             if(player==null||camera==null){_hum.Stop();return;}
             bool local=player.HasInputAuthority;
             var hand=PlayerHeldItemAnchor.ResolveRightHandAnchor(player.gameObject);
@@ -86,12 +87,12 @@ namespace EchoProtocol.Salvage
                 if(screen.z<.15f||screen.z>1.2f||screen.x<.45f||screen.x>.95f||screen.y<.03f||screen.y>.5f)
                     start=camera.ViewportToWorldPoint(new Vector3(.78f,-.08f,.48f));
             }
-            Vector3 end=_item.GripPoint;
-            if(_owner!=c.Owner){_previousEnd=end;_motion=Vector3.zero;_owner=c.Owner;}
+            Vector3 end=_item.GripPointFor(_owner);
+            if(!_hasEnd){_previousEnd=end;_motion=Vector3.zero;_hasEnd=true;}
             float dt=Mathf.Clamp(Time.unscaledDeltaTime,.001f,.05f);
             _motion=Vector3.Lerp(_motion,Vector3.ClampMagnitude((end-_previousEnd)/dt,3),1-Mathf.Exp(-dt*8));_previousEnd=end;
-            Vector3 eye=SalvageRunState.GripEye(player),target=eye+SalvageRunState.GripLook(player)*Vector3.forward*run.Crew[c.Owner].GripDistance;
-            _strain=Mathf.Lerp(_strain,Mathf.Clamp01(Vector3.Distance(target,_item.WorldBounds.center)/.75f),1-Mathf.Exp(-dt*9));
+            Vector3 eye=SalvageRunState.GripEye(player),target=eye+SalvageRunState.GripLook(player)*Vector3.forward*run.Crew[_owner].GripDistance;
+            _strain=Mathf.Lerp(_strain,Mathf.Clamp01(Vector3.Distance(target,end)/.75f),1-Mathf.Exp(-dt*9));
             bool reduced=PlayerCameraSettings.ReduceMotion;
             Vector3 right=camera.transform.right,up=camera.transform.up;
             float impact=Mathf.Clamp01((_impactUntil-Time.unscaledTime)/.28f);

@@ -16,7 +16,7 @@ namespace EchoProtocol.Salvage
         public NetworkObject[] MainEnemyPrefabs, MinionPrefabs;
         public GameObject[] ScrapVisuals;
         public Vector3[] ScrapSizes;
-        public Vector3 ScrapSize(int definition)=>ScrapSizes!=null&&definition<ScrapSizes.Length?ScrapSizes[definition]:Vector3.one*.5f;
+        public Vector3 ScrapSize(int definition)=>definition==SalvageLedger.CartDefinition?new Vector3(1.54f,.93f,2.08f):ScrapSizes!=null&&definition<ScrapSizes.Length?ScrapSizes[definition]:Vector3.one*.5f;
         private Vector3 TransportSize(int definition)
         {
             var size=ScrapSize(definition);float[] axes={size.x,size.y,size.z};System.Array.Sort(axes);
@@ -37,9 +37,16 @@ namespace EchoProtocol.Salvage
         public bool CargoRouteClear(Vector3 from,int definition)
         {
             if(SalvageLedger.Types[definition].Pocketable||RandomMap==null)return true;
+            foreach(var socket in RandomMap.FixedBase.Sockets)
+            {
+                var destination=RandomMap.FixedBase.transform.TransformPoint(socket.Position-SalvageMapLayout.Direction(socket.Direction)*5);
+                if(CargoRouteTo(from,definition,destination))return true;
+            }
+            return false;
+        }
+        private bool CargoRouteTo(Vector3 from,int definition,Vector3 destination)
+        {
             var path=new UnityEngine.AI.NavMeshPath();
-            var socket=RandomMap.FixedBase.Sockets[0];
-            var destination=RandomMap.FixedBase.transform.TransformPoint(socket.Position-SalvageMapLayout.Direction(socket.Direction)*5);
             var size=TransportSize(definition);
             if(!RandomMap.CargoPath(from,destination,size,path))return false;
             var extents=new Vector3(Mathf.Min(size.x,size.z)*.5f+.1f,size.y*.5f,Mathf.Max(size.x,size.z)*.5f+.1f);

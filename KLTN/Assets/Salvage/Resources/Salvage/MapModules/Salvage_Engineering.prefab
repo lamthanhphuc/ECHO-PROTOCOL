@@ -21826,7 +21826,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &7511756057400031821
 Transform:
   m_ObjectHideFlags: 0
@@ -42911,7 +42911,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &8893405657676977829
 Transform:
   m_ObjectHideFlags: 0
@@ -55287,6 +55287,10 @@ MonoBehaviour:
   - {x: 14.999994, y: 0.2, z: -9}
   - {x: 14.999994, y: 0.2, z: 0}
   - {x: 14.999994, y: 0.2, z: 9}
+  - {x: 0.90999603, y: 0.2, z: -4.290001}
+  - {x: 0.90999603, y: 0.2, z: -3.0900009}
+  - {x: 6.2400055, y: 0.2, z: -4.290001}
+  - {x: 6.2400055, y: 0.2, z: -3.0900009}
 --- !u!1 &7860158299069773156
 GameObject:
   m_ObjectHideFlags: 0

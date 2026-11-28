@@ -23,3 +23,25 @@ public class SalvageRewardPolicyTests
   Assert.Equal(xp,new SalvageProgressionPolicy().Calculate(match).Single().ExperiencePoints);
  }
 }
+
+public class SalvageDailyRewardPolicyTests
+{
+ [Theory][InlineData(1,15,35)][InlineData(14,200,490)][InlineData(20,200,500)]
+ public void DailyRewardsRemainBounded(int days,int credits,int xp)
+ {
+  var player=new RewardPlayerSnapshot(Guid.NewGuid(),true,false,0,0,0,0,0,0,true,days*600);
+  var match=new RewardMatchSnapshot(Guid.NewGuid(),MatchOutcome.WIN,1,days*600,new[]{player},MatchContentCatalog.SalvageMap,"NORMAL",days,days,false);
+  Assert.Equal(credits,new SalvageDailyRewardPolicy().Calculate(match).Single().CurrencyAmount);
+  Assert.Equal(xp,new SalvageDailyProgressionPolicy().Calculate(match).Single().ExperiencePoints);
+ }
+ [Fact] public void OldLevelEvidenceIsNotAcceptedAsDailyEvidence()=>Assert.False(SalvageDailyRewardPolicy.ValidEvidence(2,6));
+
+ [Fact] public void SplittingSessionsCannotIncreaseCredits()
+ {
+  RewardMatchSnapshot Session(int start,int days)=>new(Guid.NewGuid(),MatchOutcome.WIN,1,days*600,
+   new[]{new RewardPlayerSnapshot(Guid.NewGuid(),true,false,0,0,0,0,0,0,true,days*600)},MatchContentCatalog.SalvageMap,"NORMAL",days,days,false,start);
+  var policy=new SalvageDailyRewardPolicy();
+  Assert.Equal(policy.Calculate(Session(0,14)).Single().CurrencyAmount,policy.Calculate(Session(0,13)).Single().CurrencyAmount+policy.Calculate(Session(13,1)).Single().CurrencyAmount);
+  Assert.Equal(0,policy.Calculate(Session(14,6)).Single().CurrencyAmount);
+ }
+}

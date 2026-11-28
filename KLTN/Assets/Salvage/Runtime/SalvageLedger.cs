@@ -10,9 +10,13 @@ namespace EchoProtocol.Salvage
     [Serializable]
     public struct SalvageCargo
     {
-        public int Serial, Definition, BaseValue, Integrity, Owner, Slot;
+        public int Serial, Definition, BaseValue, Integrity, Owner, Slot, GripMask;
         public SalvageCargoState State;
+        public bool Delivered;
         public int Value => Math.Max(0, BaseValue * Math.Clamp(Integrity, 0, 100) / 100);
+        public bool IsGrippedBy(int seat) => State == SalvageCargoState.PhysicsHeld
+            && seat >= 0 && seat < SalvageLedger.CrewCapacity && (GripMask & (1 << seat)) != 0;
+        public int GripperCount => (GripMask & 1) + ((GripMask >> 1) & 1) + ((GripMask >> 2) & 1) + ((GripMask >> 3) & 1);
     }
 
     public readonly struct SalvageScrapType
@@ -22,61 +26,62 @@ namespace EchoProtocol.Salvage
         public string DisplayName => GameLanguage.Choose(_vietnameseName ?? Name, Name);
         public readonly int MinValue, MaxValue;
         public readonly float Weight;
-        public readonly bool Heavy, Fragile, Noisy;
+        public readonly bool Fragile, Noisy;
         public readonly bool Pocketable;
         public readonly SalvageCargoMaterial Material;
         public SalvageScrapType(string name, string visual, int min, int max, float weight,
-            SalvageCargoMaterial material, bool heavy = false, bool fragile = false, bool noisy = false, bool pocketable = true, string vietnameseName = null)
+            SalvageCargoMaterial material, bool fragile = false, bool noisy = false, bool pocketable = true, string vietnameseName = null)
         { Name = name; _vietnameseName = vietnameseName; Visual = visual; MinValue = min; MaxValue = max; Weight = weight;
-          Material = material; Heavy = heavy; Fragile = fragile; Noisy = noisy; Pocketable = pocketable; }
+          Material = material; Fragile = fragile; Noisy = noisy; Pocketable = pocketable; }
     }
 
     // Owns only the new Run rules. Player, tools, input, voice and HUD stay in ECHO.
     public sealed class SalvageLedger
     {
-        public const int Capacity = 128, CrewCapacity = 4, ScrapSlots = 4, DaysPerCycle = 3;
+        public const int Capacity = 128, CrewCapacity = 4, ScrapSlots = 4, DaysPerCycle = 1;
         public const float DaySeconds = 600;
         public static readonly SalvageScrapType[] Types =
         {
-            new("Power Core", "FuelCell", 160, 240, 18, SalvageCargoMaterial.Metal, heavy:true, vietnameseName:"Lõi năng lượng"),
-            new("Industrial Battery", "FuelCell", 110, 170, 14, SalvageCargoMaterial.Metal, heavy:true, vietnameseName:"Ắc quy công nghiệp"),
+            new("Power Core", "FuelCell", 160, 240, 18, SalvageCargoMaterial.Metal, vietnameseName:"Lõi năng lượng"),
+            new("Industrial Battery", "FuelCell", 110, 170, 14, SalvageCargoMaterial.Metal, vietnameseName:"Ắc quy công nghiệp"),
             new("Research Scanner", "SurveyScanner", 45, 80, 3, SalvageCargoMaterial.Plastic, vietnameseName:"Máy quét nghiên cứu"),
             new("Communication Module", "Resonator", 35, 65, 2, SalvageCargoMaterial.Metal, vietnameseName:"Mô-đun liên lạc"),
             new("Medical Supplies", "UtilityCase", 35, 60, 2, SalvageCargoMaterial.Plastic, vietnameseName:"Vật tư y tế"),
             new("Security Actuator", "UtilityCase", 40, 75, 4, SalvageCargoMaterial.Metal, vietnameseName:"Bộ truyền động an ninh"),
             new("Biological Specimen", "AlienSpecimen", 90, 150, 6, SalvageCargoMaterial.Organic, fragile:true, vietnameseName:"Mẫu sinh vật"),
-            new("Industrial Canister", "FuelCanister", 75, 120, 10, SalvageCargoMaterial.Metal, heavy:true, vietnameseName:"Bình chứa công nghiệp"),
+            new("Industrial Canister", "FuelCanister", 75, 120, 10, SalvageCargoMaterial.Metal, vietnameseName:"Bình chứa công nghiệp"),
             new("Tissue Sample", "OrganicSample", 55, 100, 3, SalvageCargoMaterial.Organic, fragile:true, vietnameseName:"Mẫu mô"),
-            new("Unstable Resonator", "Resonator", 100, 160, 5, SalvageCargoMaterial.Metal, noisy:true, vietnameseName:"Bộ cộng hưởng bất ổn"),
+            new("Unstable Resonator", "NoiseMaker", 100, 160, 5, SalvageCargoMaterial.Metal, noisy:true, vietnameseName:"Bộ cộng hưởng bất ổn"),
             new("Survey Case", "UtilityCase", 50, 85, 5, SalvageCargoMaterial.Plastic, vietnameseName:"Vali khảo sát"),
-            new("Containment Device", "FuelCanister", 120, 190, 12, SalvageCargoMaterial.Metal, heavy:true, vietnameseName:"Thiết bị cách ly"),
+            new("Containment Device", "FuelCanister", 120, 190, 12, SalvageCargoMaterial.Metal, vietnameseName:"Thiết bị cách ly"),
             new("Fire Extinguisher", "FireExtinguisher", 30, 65, 4, SalvageCargoMaterial.Metal, vietnameseName:"Bình chữa cháy"),
             new("Security Camera", "SecurityCamera", 45, 85, 2, SalvageCargoMaterial.Metal, vietnameseName:"Camera an ninh"),
             new("Wall Light", "WallLight", 25, 50, 1, SalvageCargoMaterial.Plastic, vietnameseName:"Đèn tường"),
             new("Hanging Light", "HangingLight", 30, 60, 2, SalvageCargoMaterial.Metal, vietnameseName:"Đèn treo"),
-            new("Utility Cart", "UtilityCart", 100, 160, 18, SalvageCargoMaterial.Metal, pocketable:false, vietnameseName:"Xe đẩy dụng cụ"),
+            new("Utility Cart", "UtilityCart", 200, 300, 18, SalvageCargoMaterial.Metal, pocketable:false, vietnameseName:"Xe đẩy dụng cụ"),
             new("Waste Container", "WasteContainer", 60, 100, 12, SalvageCargoMaterial.Plastic, pocketable:false, vietnameseName:"Thùng rác"),
             new("Antique Clock", "AntiqueClock", 55, 100, 2, SalvageCargoMaterial.Metal, vietnameseName:"Đồng hồ cổ"),
             new("Table Lamp", "TableLamp", 35, 75, 2, SalvageCargoMaterial.Metal, fragile:true, vietnameseName:"Đèn bàn"),
             new("Ceramic Vase", "CeramicVase", 60, 110, 2, SalvageCargoMaterial.Plastic, fragile:true, vietnameseName:"Bình gốm"),
             new("Decorative Vase", "DecorativeVase", 50, 95, 2, SalvageCargoMaterial.Plastic, fragile:true, vietnameseName:"Bình trang trí"),
             new("Framed Painting", "FramedPainting", 45, 90, 2, SalvageCargoMaterial.Plastic, vietnameseName:"Tranh có khung"),
-            new("Recovery Chair", "RecoveryChair", 60, 100, 8, SalvageCargoMaterial.Metal, pocketable:false, vietnameseName:"Ghế"),
-            new("Hospital Bed", "HospitalBed", 130, 210, 30, SalvageCargoMaterial.Metal, pocketable:false, vietnameseName:"Giường bệnh"),
-            new("Bunk Bed", "BunkBed", 140, 230, 35, SalvageCargoMaterial.Metal, pocketable:false, vietnameseName:"Giường tầng"),
-            new("Storage Cabinet", "StorageCabinet", 100, 180, 25, SalvageCargoMaterial.Metal, pocketable:false, vietnameseName:"Tủ đựng đồ"),
-            new("Recovery Sofa", "RecoverySofa", 110, 190, 22, SalvageCargoMaterial.Plastic, pocketable:false, vietnameseName:"Ghế sofa"),
-            new("Utility Table", "UtilityTable", 75, 130, 15, SalvageCargoMaterial.Metal, pocketable:false, vietnameseName:"Bàn dụng cụ"),
-            new("Recovery Bench", "RecoveryBench", 85, 145, 16, SalvageCargoMaterial.Metal, pocketable:false, vietnameseName:"Ghế băng"),
-            new("Vehicle Relic", "VehicleRelic", 180, 280, 30, SalvageCargoMaterial.Metal, pocketable:false, vietnameseName:"Xe cũ"),
-            new("Boat Relic", "BoatRelic", 150, 240, 25, SalvageCargoMaterial.Metal, pocketable:false, vietnameseName:"Thuyền cũ"),
-            new("Ship Relic", "ShipRelic", 200, 320, 35, SalvageCargoMaterial.Metal, pocketable:false, vietnameseName:"Tàu cũ"),
-            new("Saucer Relic", "SaucerRelic", 220, 350, 35, SalvageCargoMaterial.Metal, pocketable:false, vietnameseName:"Đĩa bay cũ"),
+            new("Recovery Chair", "RecoveryChair", 90, 150, 8, SalvageCargoMaterial.Metal, pocketable:false, vietnameseName:"Ghế"),
+            new("Hospital Bed", "HospitalBed", 240, 360, 32, SalvageCargoMaterial.Metal, pocketable:false, vietnameseName:"Giường bệnh"),
+            new("Bunk Bed", "BunkBed", 280, 420, 38, SalvageCargoMaterial.Metal, pocketable:false, vietnameseName:"Giường tầng"),
+            new("Storage Cabinet", "StorageCabinet", 190, 300, 30, SalvageCargoMaterial.Metal, pocketable:false, vietnameseName:"Tủ đựng đồ"),
+            new("Recovery Sofa", "RecoverySofa", 200, 320, 26, SalvageCargoMaterial.Plastic, pocketable:false, vietnameseName:"Ghế sofa"),
+            new("Utility Table", "UtilityTable", 130, 210, 15, SalvageCargoMaterial.Metal, pocketable:false, vietnameseName:"Bàn dụng cụ"),
+            new("Recovery Bench", "RecoveryBench", 140, 220, 16, SalvageCargoMaterial.Metal, pocketable:false, vietnameseName:"Ghế băng"),
+            new("Vehicle Relic", "VehicleRelic", 350, 520, 40, SalvageCargoMaterial.Metal, pocketable:false, vietnameseName:"Xe cũ"),
+            new("Boat Relic", "BoatRelic", 300, 450, 34, SalvageCargoMaterial.Metal, pocketable:false, vietnameseName:"Thuyền cũ"),
+            new("Ship Relic", "ShipRelic", 400, 600, 40, SalvageCargoMaterial.Metal, pocketable:false, vietnameseName:"Tàu cũ"),
+            new("Saucer Relic", "SaucerRelic", 440, 650, 40, SalvageCargoMaterial.Metal, pocketable:false, vietnameseName:"Đĩa bay cũ"),
             new("Transport Cart", "TransportCart", 0, 0, 12, SalvageCargoMaterial.Metal, pocketable:false, vietnameseName:"Xe hàng")
         };
 
         public readonly SalvageCargo[] Cargo = new SalvageCargo[Capacity];
         public SalvagePhase Phase { get; private set; }
+        // Serialized name retained for existing checkpoints; in daily rules Cycle is the absolute day number.
         public int Cycle { get; private set; } = 1;
         public int Day { get; private set; } = 1;
         public int Funds { get; private set; }
@@ -91,19 +96,19 @@ namespace EchoProtocol.Salvage
         public int Revision { get; private set; }
 
         public SalvageLedger(int crew)
-        { CrewAtCycleStart = Math.Clamp(crew, 2, 4); Quota = QuotaFor(1, CrewAtCycleStart); }
+        { CrewAtCycleStart = Math.Clamp(crew, 1, 4); Quota = QuotaFor(1, CrewAtCycleStart); }
 
         public static int QuotaFor(int cycle, int crew)
         {
-            int baseQuota = cycle <= 1 ? 600 : cycle == 2 ? 900
-                : (int)Math.Min(1000000, 1250 * Math.Pow(1.4, Math.Min(30, cycle - 3)));
-            return (int)Math.Ceiling(baseQuota * (1 + .2 * (Math.Clamp(crew, 2, 4) - 2)));
+            long baseQuota = 250L + 100L * (Math.Min(5, Math.Max(1, cycle)) - 1) + 150L * Math.Max(0, cycle - 5);
+            double crewScale = .5 + .25 * Math.Clamp(crew, 1, 4);
+            return (int)Math.Min(100000000, Math.Ceiling(baseQuota * crewScale / 10) * 10);
         }
-        public static int CompletedLevelsFor(int cycle,int day,bool completed,int sold,int quota)=>Math.Max(0,cycle-1)+(day==3&&completed&&sold>=quota?1:0);
-        public static int CompletedDaysFor(int cycle,int day,bool completed)=>Math.Max(0,cycle-1)*3+day-1+(completed?1:0);
+        public static int CompletedLevelsFor(int cycle,int day,bool completed,int sold,int quota)=>Math.Max(0,cycle-1)+(completed&&sold>=quota?1:0);
+        public static int CompletedDaysFor(int cycle,int day,bool completed)=>Math.Max(0,cycle-1)+(completed?1:0);
         public static int CartDefinition => Types.Length-1;
-        public static int EquipmentPrice(int tool) => tool switch { 1 => 120, 2 => 40, 3 => 60, 4 => 50, 5 => 110, 6 => 180, _ => -1 };
-        public static int EquipmentLimit(int tool) => tool switch {1=>2,2=>2,3=>4,4=>2,5=>2,6=>1,_=>0};
+        public static int EquipmentPrice(int tool) => tool switch { 1 => -1, 2 => 65, 3 => 80, 4 => 70, 5 => 150, 6 => 450, _ => -1 };
+        public static int EquipmentLimit(int tool) => tool switch {2=>2,3=>4,4=>2,5=>2,6=>1,_=>0};
         public bool TryCreateCart(out int index)
         {
             index=-1;
@@ -114,7 +119,7 @@ namespace EchoProtocol.Salvage
             return false;
         }
         public static int MinimumLevel(int definition) => definition>=30?5:definition>=24&&definition<=29?3:1;
-        public static float LootScale(int cycle) => (float)Math.Min(800, Math.Pow(1.4, Math.Clamp(cycle - 3, 0, 30)));
+        public static float LootScale(int cycle) => 1f + .12f * Math.Min(1000, Math.Max(0, cycle - 1));
         public static float CarrySpeed(float kg) => kg <= 10 ? 1 : kg <= 25
             ? 1 - (kg - 10) / 15 * .15f : Math.Max(.75f, .85f - (kg - 25) / 15 * .1f);
 
@@ -139,13 +144,7 @@ namespace EchoProtocol.Salvage
         {
             for (int i = 0; i < Cargo.Length; i++)
                 if (Cargo[i].State == SalvageCargoState.Held && Cargo[i].Owner == owner
-                    && (Cargo[i].Slot == slot || Types[Cargo[i].Definition].Heavy && Cargo[i].Slot + 1 == slot)) return i;
-            return -1;
-        }
-        public int HeavyHeld(int owner)
-        {
-            for (int i = 0; i < Cargo.Length; i++)
-                if (Cargo[i].State == SalvageCargoState.Held && Cargo[i].Owner == owner && Types[Cargo[i].Definition].Heavy) return i;
+                    && Cargo[i].Slot == slot) return i;
             return -1;
         }
         public float Weight(int owner)
@@ -157,13 +156,13 @@ namespace EchoProtocol.Salvage
         public bool TryPickup(int index, int serial, int owner, out int selected)
         {
             selected = -1;
-            if (!IsItem(index, serial) || owner < 0 || owner >= CrewCapacity || Phase != SalvagePhase.InDay) return false;
+            if (!IsItem(index, serial) || owner < 0 || owner >= CrewCapacity || Phase is SalvagePhase.Failed or SalvagePhase.Ended) return false;
             var item = Cargo[index];
-            if (item.State != SalvageCargoState.World || !Types[item.Definition].Pocketable || HeavyHeld(owner) >= 0 || PhysicsHeld(owner)>=0) return false;
-            bool heavy = Types[item.Definition].Heavy;
+            if ((item.State != SalvageCargoState.World && item.State != SalvageCargoState.Stored)
+                || !Types[item.Definition].Pocketable || PhysicsHeld(owner)>=0) return false;
             for (int slot = 0; slot < ScrapSlots; slot++)
             {
-                if (FindHeld(owner, slot) >= 0 || heavy && (slot == ScrapSlots - 1 || FindHeld(owner, slot + 1) >= 0)) continue;
+                if (FindHeld(owner, slot) >= 0) continue;
                 item.State = SalvageCargoState.Held; item.Owner = owner; item.Slot = slot;
                 Cargo[index] = item; selected = slot; Revision++; return true;
             }
@@ -176,32 +175,43 @@ namespace EchoProtocol.Salvage
             Cargo[index] = item; Revision++; return true;
         }
         public int PhysicsHeld(int owner)
-        { for(int i=0;i<Cargo.Length;i++)if(Cargo[i].State==SalvageCargoState.PhysicsHeld&&Cargo[i].Owner==owner)return i;return -1; }
+        { for(int i=0;i<Cargo.Length;i++)if(Cargo[i].IsGrippedBy(owner))return i;return -1; }
         public bool TryGrab(int index,int serial,int owner)
         {
             if(!IsItem(index,serial)||owner<0||owner>=CrewCapacity||PhysicsHeld(owner)>=0
                 ||Phase==SalvagePhase.Failed||Phase==SalvagePhase.Ended)return false;
             var c=Cargo[index];
-            if(c.State!=SalvageCargoState.World&&c.State!=SalvageCargoState.Stored)return false;
-            if(Phase!=SalvagePhase.InDay&&c.State!=SalvageCargoState.Stored)return false;
-            c.State=SalvageCargoState.PhysicsHeld;c.Owner=owner;c.Slot=-1;Cargo[index]=c;Revision++;return true;
+            if (Types[c.Definition].Pocketable || c.State is not (SalvageCargoState.World or SalvageCargoState.Stored or SalvageCargoState.PhysicsHeld)) return false;
+            if (Phase != SalvagePhase.InDay && c.State == SalvageCargoState.World) return false;
+            if (c.State != SalvageCargoState.PhysicsHeld)
+            {
+                c.State = SalvageCargoState.PhysicsHeld;
+                c.Owner = owner;
+                c.GripMask = 0;
+            }
+            c.GripMask |= 1 << owner;
+            Cargo[index] = c; Revision++; return true;
         }
         public bool TryRelease(int index,int serial,int owner)
         {
-            if(!IsItem(index,serial)||Cargo[index].State!=SalvageCargoState.PhysicsHeld||Cargo[index].Owner!=owner)return false;
-            var c=Cargo[index];c.State=SalvageCargoState.World;c.Owner=c.Slot=-1;Cargo[index]=c;Revision++;return true;
+            if (!IsItem(index, serial) || !Cargo[index].IsGrippedBy(owner)) return false;
+            var c = Cargo[index];
+            c.GripMask &= ~(1 << owner);
+            if (c.GripMask == 0) { c.State = SalvageCargoState.World; c.Owner = -1; }
+            else if (c.Owner == owner)
+                for (int seat = 0; seat < CrewCapacity; seat++)
+                    if (c.IsGrippedBy(seat)) { c.Owner = seat; break; }
+            Cargo[index] = c; Revision++; return true;
         }
         public bool AcceptDelivery(int index,int serial)
         {
             if(!IsItem(index,serial)||Cargo[index].State!=SalvageCargoState.World||Phase==SalvagePhase.Failed||Phase==SalvagePhase.Ended)return false;
-            var c=Cargo[index];c.State=SalvageCargoState.Stored;c.Owner=c.Slot=-1;Cargo[index]=c;Revision++;return true;
+            var c=Cargo[index];
+            if (!c.Delivered && Phase == SalvagePhase.InDay) LastDayRecovered += c.Value;
+            c.Delivered = true;
+            c.State=SalvageCargoState.Stored;c.Owner=c.Slot=-1;Cargo[index]=c;Revision++;return true;
         }
         public void ReceivingChanged()=>Revision++;
-        public bool StoreItem(int index,int owner)
-        {
-            if(Phase!=SalvagePhase.InDay||index<0||index>=Cargo.Length||Cargo[index].State!=SalvageCargoState.Held||Cargo[index].Owner!=owner)return false;
-            var item=Cargo[index];item.State=SalvageCargoState.Stored;item.Owner=item.Slot=-1;Cargo[index]=item;Revision++;return true;
-        }
         public int Store(int owner)
         {
             if (Phase != SalvagePhase.InDay) return 0;
@@ -279,10 +289,10 @@ namespace EchoProtocol.Salvage
                 {
                     if (SoldThisCycle < Quota) { Phase = SalvagePhase.Failed; Revision++; return false; }
                     Phase = SalvagePhase.CycleSummary; Cycle++; Day = 1; SoldThisCycle = 0;
-                    CrewAtCycleStart = Math.Clamp(connectedCrew, 2, 4); Quota = QuotaFor(Cycle, CrewAtCycleStart);
-                    DayCompleted = false; Revision++; return false;
+                    CrewAtCycleStart = Math.Clamp(connectedCrew, 1, 4); Quota = QuotaFor(Cycle, CrewAtCycleStart);
+                    DayCompleted = false; Revision++;
                 }
-                Day++; DayCompleted = false;
+                DayCompleted = false;
             }
             Phase = SalvagePhase.InDay; LastDayRecovered = LastDayLost = 0; Revision++; return true;
         }
@@ -292,14 +302,21 @@ namespace EchoProtocol.Salvage
             for (int i = 0; i < Cargo.Length; i++)
             {
                 var item = Cargo[i];
-                if (item.State == SalvageCargoState.Held && survivors[item.Owner])
-                { LastDayRecovered += item.Value; item.State = SalvageCargoState.Stored; item.Owner = item.Slot = -1; }
+                if (item.State == SalvageCargoState.Held && (item.Owner == -1
+                    || item.Owner >= 0 && item.Owner < survivors.Length && survivors[item.Owner]))
+                { continue; }
                 else if (item.State == SalvageCargoState.World || item.State == SalvageCargoState.Held || item.State == SalvageCargoState.PhysicsHeld)
                 { LastDayLost += item.Value; item.State = SalvageCargoState.Destroyed; item.Owner = item.Slot = -1; }
                 Cargo[i] = item;
             }
             DayCompleted = true; Phase = SalvagePhase.DaySummary; Revision++; return true;
         }
+        public void RollbackSpawned(System.Collections.Generic.IEnumerable<(int index,int serial)> created)
+        {
+            foreach(var entry in created)if(IsItem(entry.index,entry.serial)&&Cargo[entry.index].State==SalvageCargoState.World)
+            {var c=Cargo[entry.index];c.State=SalvageCargoState.Destroyed;Cargo[entry.index]=c;Revision++;}
+        }
+        public void Fail(bool invalidateDay=false) { if(invalidateDay)DayCompleted=false; Phase=SalvagePhase.Failed; Revision++; }
         public bool End()
         {
             if (Phase == SalvagePhase.InDay || Phase == SalvagePhase.Ended || Phase == SalvagePhase.Failed) return false;
@@ -312,7 +329,7 @@ namespace EchoProtocol.Salvage
             int nextSerial, int crew, bool completed, int revision, int recovered, int lost)
         {
             if (!Enum.IsDefined(typeof(SalvagePhase), phase) || cycle < 1 || day < 1 || day > DaysPerCycle
-                || funds < 0 || quota < 1 || sold < 0 || total < 0 || nextSerial < 1 || crew < 2 || crew > 4)
+                || funds < 0 || quota < 1 || sold < 0 || total < 0 || nextSerial < 1 || crew < 1 || crew > 4)
                 throw new InvalidOperationException("Invalid Salvage snapshot.");
             Phase = phase; Cycle = cycle; Day = day; Funds = funds; Quota = quota; SoldThisCycle = sold;
             TotalSold = total; NextSerial = nextSerial; CrewAtCycleStart = crew; DayCompleted = completed;

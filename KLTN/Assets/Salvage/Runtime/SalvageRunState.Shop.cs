@@ -9,7 +9,16 @@ namespace EchoProtocol.Salvage
         {
             if(product<1||product>6)return 0;
             if(product==6 && (CartPurchaseLevel==Cycle || HasCart()))return 0;
-            return Mathf.Max(0,SalvageLedger.EquipmentLimit(product)-(ShopDay==Cycle*3+Day?ShopBought[product-1]:0));
+            return Mathf.Max(0,DailyStock(product)-(ShopDay==Cycle*3+Day?ShopBought[product-1]:0));
+        }
+        public int DailyStock(int product)
+        {
+            int max=SalvageLedger.EquipmentLimit(product);
+            if(max<=0)return 0;
+            // Stable per run/day and identical on every peer; at least one small medkit.
+            uint seed=unchecked((uint)(ShopSeed ^ Cycle*73856093 ^ product*19349663));
+            seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5;
+            return product==3 ? 1+(int)(seed%(uint)max) : (int)(seed%(uint)(max+1));
         }
         private bool HasCart()
         {
@@ -52,8 +61,8 @@ namespace EchoProtocol.Salvage
                 var candidate=terminal+new Vector3(Mathf.Cos(angle)*2.2f,0,Mathf.Sin(angle)*2.2f);
                 if(!Physics.Raycast(candidate+Vector3.up*2,Vector3.down,out var floor,4,~0,QueryTriggerInteraction.Ignore))continue;
                 candidate=floor.point+Vector3.up*.04f;
-                if(!Site.ContainsCargo(new Bounds(candidate+Vector3.up*.6f,new Vector3(1.2f,1.2f,1.6f))))continue;
-                if(Physics.CheckBox(candidate+Vector3.up*.6f,new Vector3(.6f,.55f,.8f),Quaternion.identity,~0,QueryTriggerInteraction.Ignore))continue;
+                if(!Site.ContainsCargo(new Bounds(candidate+Vector3.up*.6f,new Vector3(1.6f,1.2f,2.1f))))continue;
+                if(Physics.CheckBox(candidate+Vector3.up*.6f,new Vector3(.8f,.55f,1.05f),Quaternion.identity,~0,QueryTriggerInteraction.Ignore))continue;
                 result=candidate;return true;
             }
             result=default;return false;

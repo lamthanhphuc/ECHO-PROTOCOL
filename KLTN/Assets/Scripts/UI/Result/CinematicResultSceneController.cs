@@ -122,10 +122,10 @@ namespace EchoProtocol.UI.Result
             if (_ending == null) StartReportAmbience();
 
             _rewardCancellation = new CancellationTokenSource();
-            if (_snapshot != null && Guid.TryParse(_snapshot.MatchId, out var matchId))
+            if (_snapshot != null && !_snapshot.SalvageRewardsDisabled && Guid.TryParse(_snapshot.MatchId, out var matchId))
                 _ = PollRewardAsync(matchId, _rewardCancellation.Token);
 
-            if (_snapshot?.SceneName == LobbyMapCatalog.SalvageScene)
+            if (_snapshot?.IsSalvage == true || _snapshot?.SceneName == LobbyMapCatalog.SalvageScene)
             {
                 FinishIntro();
                 return;
@@ -161,7 +161,7 @@ namespace EchoProtocol.UI.Result
 
             if (_introComplete)
             {
-                if (autoPlayCredits && !_navigating && CanShowCredits
+                if (autoPlayCredits && !_navigating && !WaitingForSalvageHost && CanShowCredits
                     && Time.unscaledTime - Mathf.Max(_rewardConfirmedAt, _introCompletedAt) >= creditsResultReadSeconds)
                     NavigateToLobby(false);
                 return;
@@ -228,6 +228,16 @@ namespace EchoProtocol.UI.Result
                 ? ResultEndingPresentation.EndingCaption(_snapshot)
                 : Choose("Báo cáo nhiệm vụ", "Mission debrief"));
             SetText("PhotoCaption", Choose("BÁO CÁO HIỆN TRƯỜNG", "FIELD REPORT"));
+            if (_snapshot?.IsSalvage == true)
+            {
+                SetText("TitleMain", _snapshot.SalvageStoppedByCrew
+                    ? Choose("ĐÃ DỪNG CHUYẾN", "RUN ENDED")
+                    : Choose("CHUYẾN THẤT BẠI", "RUN FAILED"));
+                SetText("TitleSub", EchoProtocol.Settings.GameLanguage.Choose(
+                    $"Ngày {_snapshot.SalvageLevel} • Đã bán $ {_snapshot.SalvageTotalSold:N0}",
+                    $"Day {_snapshot.SalvageLevel} • Total sales $ {_snapshot.SalvageTotalSold:N0}"));
+                SetText("PhotoCaption", EchoProtocol.Settings.GameLanguage.Choose("KẾT QUẢ THU HỒI", "SALVAGE RESULTS"));
+            }
 
             bool hasResult = _snapshot != null;
             SetText("StatValue0", hasResult && _snapshot.DurationSeconds >= 0f
@@ -275,7 +285,9 @@ namespace EchoProtocol.UI.Result
 
             SetText("RewardXp", "-- XP");
             SetText("RewardCredits", Choose("-- TÍN DỤNG", "-- CREDITS"));
-            SetText("RewardStatus", hasResult ? Choose("Đang xác nhận phần thưởng…", "Confirming rewards…")
+            SetText("RewardStatus", hasResult && _snapshot.SalvageRewardsDisabled
+                ? EchoProtocol.Settings.GameLanguage.Choose("Chuyến này không có thưởng tài khoản.", "This run has no account rewards.")
+                : hasResult ? Choose("Đang xác nhận phần thưởng…", "Confirming rewards…")
                 : Choose("Chưa có dữ liệu trận", "No match record"));
             var runner = NetworkBootstrap.Instance?.Runner;
             bool inRoom = runner != null && runner.IsRunning;
@@ -470,9 +482,21 @@ namespace EchoProtocol.UI.Result
             SetActionsEnabled(true);
         }
 
+        private bool WaitingForSalvageHost
+        {
+            get
+            {
+                var runner = NetworkBootstrap.Instance?.Runner;
+                return _snapshot?.IsSalvage == true && runner != null && runner.IsRunning && !runner.IsSceneAuthority;
+            }
+        }
+
         private void SetActionsEnabled(bool enabled)
         {
-            if (_returnButton != null) _returnButton.interactable = enabled;
+            bool waiting = WaitingForSalvageHost;
+            if (_returnButton != null) _returnButton.interactable = enabled && !waiting;
+            if (enabled && waiting) SetText("ActionStatus",
+                EchoProtocol.Settings.GameLanguage.Choose("Đợi chủ phòng đưa cả đội về sảnh.", "Waiting for the host to return the team to the lobby."));
             if (_retryButton != null)
             {
                 var runner = NetworkBootstrap.Instance?.Runner;
@@ -537,7 +561,7 @@ namespace EchoProtocol.UI.Result
 
         private async void NavigateToLobby(bool retry)
         {
-            if (_navigating || !_introComplete) return;
+            if (_navigating || !_introComplete || WaitingForSalvageHost) return;
             var bootstrap = NetworkBootstrap.Instance;
             NetworkRunner runner = bootstrap?.Runner;
             bool inRoom = runner != null && runner.IsRunning;

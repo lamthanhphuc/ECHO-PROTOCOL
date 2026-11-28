@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using EchoProtocol.Networking;
 using EchoProtocol.Networking.Authority;
+using EchoProtocol.Salvage;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
@@ -39,14 +40,22 @@ namespace EchoProtocol.UI.Result
         public string MatchId { get; }
         public bool IsHost { get; }
         public IReadOnlyList<ResultPlayerSnapshot> Players { get; }
+        public int SalvageLevel { get; }
+        public int SalvageTotalSold { get; }
+        public bool SalvageRewardsDisabled { get; }
         public string SceneName { get; }
         public int ConfirmedEvacuees { get; }
         public bool HasCompleteEvacuationRoster { get; }
+        public bool SalvageStoppedByCrew { get; }
+        public bool SalvageCrewWiped { get; }
+        public bool IsSalvage => SalvageLevel > 0;
 
         public ResultSnapshot(NetworkMatchResult outcome, NetworkMatchEndReason endReason,
             float durationSeconds, float objectiveCompletion, int survivors, int teamSize,
             string matchId, bool isHost, IReadOnlyList<ResultPlayerSnapshot> players,
-            string sceneName = "", int confirmedEvacuees = 0, bool hasCompleteEvacuationRoster = false)
+            int salvageLevel = 0, int salvageTotalSold = 0, bool salvageRewardsDisabled = false,
+            string sceneName = "", int confirmedEvacuees = 0, bool hasCompleteEvacuationRoster = false,
+            bool salvageStoppedByCrew = false, bool salvageCrewWiped = false)
         {
             Outcome = outcome;
             EndReason = endReason;
@@ -57,9 +66,14 @@ namespace EchoProtocol.UI.Result
             MatchId = matchId ?? string.Empty;
             IsHost = isHost;
             Players = players ?? Array.Empty<ResultPlayerSnapshot>();
+            SalvageLevel = salvageLevel;
+            SalvageTotalSold = salvageTotalSold;
+            SalvageRewardsDisabled = salvageRewardsDisabled;
             SceneName = sceneName;
             ConfirmedEvacuees = confirmedEvacuees;
             HasCompleteEvacuationRoster = hasCompleteEvacuationRoster;
+            SalvageStoppedByCrew = salvageStoppedByCrew;
+            SalvageCrewWiped = salvageCrewWiped;
         }
     }
 
@@ -68,6 +82,7 @@ namespace EchoProtocol.UI.Result
     {
         private static uint _capturedEndOrdinal;
         private static string _capturedMatchId;
+        private static string _capturedSalvageRunId;
 
         public static ResultSnapshot Current { get; private set; }
 
@@ -76,6 +91,7 @@ namespace EchoProtocol.UI.Result
             Current = null;
             _capturedEndOrdinal = 0;
             _capturedMatchId = null;
+            _capturedSalvageRunId = null;
             ResultTransitionFade.Clear();
         }
 
@@ -87,6 +103,50 @@ namespace EchoProtocol.UI.Result
             if (NetworkPlayerLifeStateRules.SurvivedMatch(status, isPurge, won, disconnected))
                 return "SURVIVED";
             return status == NetworkPlayerLifeStatus.Eliminated ? "DECEASED" : "MISSING";
+        }
+
+        public static void CaptureSalvage(SalvageRunState run, bool beginFade = false)
+        {
+            if (run == null || run.Object == null || !run.Object.IsValid || !run.IsFinished) return;
+            var runId = run.RunId.ToString();
+            if (Current == null || _capturedSalvageRunId != runId)
+            {
+                var authority = MatchAuthorityRuntime.Instance;
+                string matchId = authority != null && authority.HasBinding ? authority.MatchId.ToString("D") : "";
+                if (string.IsNullOrEmpty(matchId) && run.Runner.SessionInfo.IsValid
+                    && run.Runner.SessionInfo.Properties != null
+                    && run.Runner.SessionInfo.Properties.TryGetValue(MatchAuthorityRuntime.MatchIdSessionProperty, out var published)
+                    && Guid.TryParse((string)published, out var publishedId))
+                    matchId = publishedId.ToString("D");
+
+                var players = new List<ResultPlayerSnapshot>(SalvageLedger.CrewCapacity);
+                int survivors = 0;
+                for (int seat = 0; seat < run.Crew.Length; seat++)
+                {
+                    if (run.Crew[seat].User.Length == 0) continue;
+                    var player = run.Player(seat);
+                    var lobby = player != null ? player.GetComponent<LobbyPlayerState>() : null;
+                    var life = player != null ? player.GetComponent<NetworkPlayerLifeState>() : null;
+                    bool disconnected = lobby == null || lobby.Disconnected;
+                    bool alive = !disconnected && life != null && life.CanInitiateAction;
+                    if (alive) survivors++;
+                    players.Add(new ResultPlayerSnapshot(lobby != null ? lobby.OperatorName.ToString() : "",
+                        disconnected ? "DISCONNECTED" : alive ? "SURVIVED" : "MISSING", disconnected,
+                        life != null ? life.MatchDownCount : -1,
+                        player != null && player.TryGetComponent<NetworkPlayerInteractor>(out var interactor)
+                            ? interactor.FirstAidRevivesUsedThisMatch : -1));
+                }
+                bool success = run.Phase == SalvagePhase.Ended && run.CompletedRewardLevels > 0;
+                Current = new ResultSnapshot(success ? NetworkMatchResult.Win : NetworkMatchResult.Lose,
+                    success ? NetworkMatchEndReason.ObjectiveCompleted : NetworkMatchEndReason.None, -1f,
+                    run.Quota > 0 ? Mathf.Clamp01((float)run.SoldThisCycle / run.Quota) : 0f,
+                    survivors, players.Count, matchId, run.Runner.IsServer, players.AsReadOnly(), run.Cycle, run.TotalSold,
+                    run.AccountRewardsDisabled, LobbyMapCatalog.SalvageScene,
+                    salvageStoppedByCrew: run.Phase == SalvagePhase.Ended,
+                    salvageCrewWiped: run.Phase == SalvagePhase.Failed && !run.DayCompleted);
+                _capturedSalvageRunId = runId;
+            }
+            if (beginFade) ResultTransitionFade.Begin();
         }
 
         public static void Capture(NetworkMatchState state)
