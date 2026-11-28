@@ -12,11 +12,23 @@ namespace EchoProtocol.Networking.Tests
         private object _fixture;
 
         [UnityTest]
+        public IEnumerator MissionEndingDecodesAndRevealsExistingReport()
+            => StartFixture("MissionEndingDecodesAndRevealsExistingReport");
+
+        [UnityTest]
+        public IEnumerator FrontEndMusicContinuesAndCrossfadesWithCredits()
+            => StartFixture("FrontEndMusicContinuesAndCrossfadesWithCredits");
+
+        [UnityTest]
+        public IEnumerator PreviewKeepsCursorFreeAndRestoresSettingsCursor()
+            => StartFixture("PreviewKeepsCursorFreeAndRestoresSettingsCursor");
+
+        [UnityTest]
         public IEnumerator VerifiedResultPlaysLocalCreditsAndPreservesLobbyAfterSharedHandoff()
             => StartFixture("ResultCreditsLobby");
 
         [UnityTest]
-        [Timeout(185000)]
+        [Timeout(200000)]
         public IEnumerator DirectPreviewCompletesTheFullUnscaledTimeline()
             => StartFixture("DirectPreviewPlaysFullTimelineWithoutNetworkOrAuthentication");
 

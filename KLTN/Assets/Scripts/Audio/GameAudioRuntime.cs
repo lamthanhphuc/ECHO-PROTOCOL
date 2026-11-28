@@ -1,5 +1,7 @@
 using System.Collections.Generic;
 using Unity.Profiling;
+using EchoProtocol.Core;
+using EchoProtocol.UI.Credits;
 using EchoProtocol.Networking;
 using EchoProtocol.AI.Stalker.Networking;
 using UnityEngine;
@@ -18,6 +20,8 @@ namespace EchoProtocol.Audio
         private AudioSource _roomCurrent;
         private AudioSource _roomNext;
         private AudioSource _dangerMusic;
+        private AudioSource _frontEndMusic;
+        private bool _inFrontEnd;
         private string _roomKey;
         private bool _roomTransitioning;
         private float _nextEnvironmentUpdate;
@@ -47,8 +51,14 @@ namespace EchoProtocol.Audio
             _instance._roomCurrent = CreateSource(root, false);
             _instance._roomNext = CreateSource(root, false);
             _instance._dangerMusic = CreateSource(root, false);
+            _instance._frontEndMusic = CreateSource(root, false);
+            _instance._frontEndMusic.clip = Resources.Load<AudioClip>("Music/FrontEnd");
+            _instance._frontEndMusic.loop = true;
+            _instance._frontEndMusic.volume = 0f;
             _instance.InitializeAtmosphere();
             GameAudioSettings.RouteMusic(_instance._dangerMusic);
+            GameAudioSettings.RouteMusic(_instance._frontEndMusic);
+            _instance._inFrontEnd = IsFrontEnd(SceneManager.GetActiveScene());
             SceneManager.activeSceneChanged += _instance.OnSceneChanged;
             SceneManager.sceneLoaded += _instance.OnSceneLoaded;
             NetworkPlayerInteractor.LocalRequestCompleted += _instance.OnInteractionCompleted;
@@ -134,6 +144,7 @@ namespace EchoProtocol.Audio
 
         private void OnSceneChanged(Scene previous, Scene current)
         {
+            _inFrontEnd = IsFrontEnd(current);
             ResetAtmosphere();
             _nextEnvironmentUpdate = 0f;
             _roomKey = null;
@@ -150,11 +161,31 @@ namespace EchoProtocol.Audio
 
         private void Update()
         {
+            UpdateFrontEndMusic();
             UpdateRoomFade();
             UpdateAtmosphere();
             if (Time.unscaledTime < _nextEnvironmentUpdate) return;
             _nextEnvironmentUpdate = Time.unscaledTime + 1f;
             using (EnvironmentMarker.Auto()) UpdateEnvironment();
+        }
+
+        private static bool IsFrontEnd(Scene scene) => scene.name is GameConstants.SceneLogin or GameConstants.SceneMainMenu;
+
+        internal static bool IsFrontEndMusic(AudioSource source) =>
+            _instance != null && source == _instance._frontEndMusic;
+
+        private void UpdateFrontEndMusic()
+        {
+            const float gain = .78f;
+            var credits = CreditsController.Active;
+            bool creditsShowing = credits != null && credits.isActiveAndEnabled;
+            float target = _inFrontEnd && !creditsShowing ? gain : 0f;
+            if (target > 0f && !_frontEndMusic.isPlaying && _frontEndMusic.clip != null)
+                _frontEndMusic.Play();
+            float seconds = creditsShowing ? .45f : .75f;
+            _frontEndMusic.volume = Mathf.MoveTowards(_frontEndMusic.volume, target, gain * Time.unscaledDeltaTime / seconds);
+            if (!_inFrontEnd && _frontEndMusic.volume <= 0f && _frontEndMusic.isPlaying)
+                _frontEndMusic.Stop();
         }
 
         // Existing scene buttons are discovered once per load, including initially hidden panels.

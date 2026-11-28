@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.IO;
 using System.Reflection;
+using EchoProtocol.Audio;
 using EchoProtocol.Core;
 using EchoProtocol.UI.Credits;
 using EchoProtocol.UI.Result;
@@ -17,6 +18,218 @@ namespace EchoProtocol.Tests.EditMode.Controls
     {
         private Scene _result, _lobby;
         private float _previousTimeScale = 1;
+
+        public IEnumerator FrontEndMusicContinuesAndCrossfadesWithCredits()
+        {
+            var original = SceneManager.GetActiveScene();
+            var login = SceneManager.CreateScene(GameConstants.SceneLogin);
+            var menu = SceneManager.CreateScene(GameConstants.SceneMainMenu);
+            var lobby = SceneManager.CreateScene("Audio test lobby");
+            var listener = new GameObject("Audio test listener", typeof(AudioListener));
+            SceneManager.MoveGameObjectToScene(listener, login);
+            float savedMusic = GameAudioSettings.MusicVolume;
+            try
+            {
+                SceneManager.SetActiveScene(login);
+                yield return new WaitForSecondsRealtime(1.1f);
+                var runtime = Object.FindAnyObjectByType<GameAudioRuntime>();
+                var music = Array.Find(runtime.GetComponents<AudioSource>(), audio => audio.clip != null && audio.clip.name == "FrontEnd");
+                Assert.That(music, Is.Not.Null);
+                Assert.That(music.isPlaying, Is.True);
+                Assert.That(music.outputAudioMixerGroup.name, Is.EqualTo("Music"));
+                int loginSample = music.timeSamples;
+                SceneManager.SetActiveScene(menu);
+                yield return new WaitForSecondsRealtime(.25f);
+                Assert.That(music.timeSamples, Is.GreaterThan(loginSample));
+                Assert.That(music.volume, Is.GreaterThan(.65f));
+
+                var preview = CreditsFlow.PlayPreviewAsync();
+                float deadline = Time.realtimeSinceStartup + 10f;
+                while (CreditsController.Active == null && Time.realtimeSinceStartup < deadline) yield return null;
+                var credits = CreditsController.Active;
+                Assert.That(credits, Is.Not.Null);
+                yield return new WaitForSecondsRealtime(1.35f);
+                var track = credits.GetComponentInChildren<AudioSource>();
+                Assert.That(track.clip.name, Is.EqualTo("Credits"));
+                Assert.That(track.outputAudioMixerGroup, Is.SameAs(music.outputAudioMixerGroup));
+                Assert.That(track.isPlaying, Is.True);
+                Assert.That(track.volume, Is.GreaterThan(.7f));
+                Assert.That(music.volume, Is.Zero);
+                Assert.That(music.mute, Is.False);
+                GameAudioSettings.SetMusicVolume(0f);
+                Assert.That(track.outputAudioMixerGroup.audioMixer.GetFloat("MusicVolume", out var muted) && muted <= -79f);
+                GameAudioSettings.SetMusicVolume(savedMusic);
+
+                var playback = (CreditsRollPlayback)typeof(CreditsController)
+                    .GetField("_playback", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(credits);
+                playback.Tick(1f, true, 100f, 1.2f, 100f, 6f, 1f);
+                yield return new WaitForSecondsRealtime(.40f);
+                Assert.That(track.volume, Is.InRange(.15f, .75f));
+                deadline = Time.realtimeSinceStartup + 5f;
+                while (!preview.IsCompleted && Time.realtimeSinceStartup < deadline) yield return null;
+                Assert.That(preview.IsCompletedSuccessfully, Is.True);
+                yield return new WaitForSecondsRealtime(.84f);
+                Assert.That(music.volume, Is.GreaterThan(.7f));
+
+                SceneManager.SetActiveScene(lobby);
+                yield return new WaitForSecondsRealtime(.21f);
+                Assert.That(music.volume, Is.InRange(.1f, .72f));
+                yield return new WaitForSecondsRealtime(.70f);
+                Assert.That(music.isPlaying, Is.False);
+            }
+            finally
+            {
+                GameAudioSettings.SetMusicVolume(savedMusic);
+                SceneManager.SetActiveScene(original);
+                SceneManager.UnloadSceneAsync(lobby);
+                SceneManager.UnloadSceneAsync(menu);
+                SceneManager.UnloadSceneAsync(login);
+            }
+        }
+
+        public IEnumerator MissionEndingDecodesAndRevealsExistingReport()
+        {
+            foreach (string map in new[] { "SciFi", "Scene_A", "Scene_B", "Salvage_SciFi" })
+            {
+                bool salvage = map == "Salvage_SciFi";
+                var snapshot = new ResultSnapshot(
+                    salvage ? EchoProtocol.Networking.NetworkMatchResult.Lose : EchoProtocol.Networking.NetworkMatchResult.Win,
+                    EchoProtocol.Networking.NetworkMatchEndReason.ObjectiveCompleted, 120, 1, 1, 1, "", true,
+                    Array.Empty<ResultPlayerSnapshot>(), salvageLevel: salvage ? 2 : 0,
+                    sceneName: map, confirmedEvacuees: 1, hasCompleteEvacuationRoster: true);
+                typeof(ResultSession).GetProperty("Current").SetValue(null, snapshot);
+                yield return SceneManager.LoadSceneAsync(GameConstants.SceneResult, LoadSceneMode.Additive);
+                _result = SceneManager.GetSceneByName(GameConstants.SceneResult);
+                SceneManager.SetActiveScene(_result);
+                yield return null;
+                var result = Object.FindAnyObjectByType<CinematicResultSceneController>();
+                var overlay = result.transform.Find("Mission Ending");
+                var report = result.transform.Find("DesignRoot/StatsGroup").GetComponent<CanvasGroup>();
+                if (salvage)
+                {
+                    Assert.That(overlay, Is.Null, "Salvage should go directly to the report.");
+                    Assert.That(report.alpha, Is.EqualTo(1f));
+                    Assert.That(ResultSession.Current, Is.SameAs(snapshot));
+                    yield return SceneManager.UnloadSceneAsync(_result);
+                    continue;
+                }
+                Assert.That(overlay, Is.Not.Null, map);
+                var media = overlay.Find("Media Frame");
+                var footage = media.Find("Map Cinematic").GetComponent<UnityEngine.UI.RawImage>();
+                Assert.That(media.GetComponent<UnityEngine.UI.AspectRatioFitter>().aspectMode,
+                    Is.EqualTo(UnityEngine.UI.AspectRatioFitter.AspectMode.FitInParent));
+                Assert.That(report.alpha, Is.Zero, map);
+                float deadline = Time.realtimeSinceStartup + 3.5f;
+                while (!footage.enabled && Time.realtimeSinceStartup < deadline) yield return null;
+                Assert.That(footage.enabled && footage.texture != null, Is.True, $"Video did not decode for {map}.");
+                if (map is "Scene_A" or "Scene_B")
+                {
+                    bool purge = map == "Scene_B";
+                    var player = overlay.GetComponent<UnityEngine.Video.VideoPlayer>();
+                    Assert.That(player.clip.length, Is.EqualTo(purge ? 17.5d : 10.5d).Within(.05d));
+                    Assert.That(player.clip.audioTrackCount, Is.EqualTo(1));
+                    Assert.That(player.audioOutputMode, Is.EqualTo(UnityEngine.Video.VideoAudioOutputMode.AudioSource));
+                    double cueAt = purge ? 9.5d : 4.15d;
+                    deadline = Time.realtimeSinceStartup + 10f;
+                    while (overlay != null && player.time < cueAt && Time.realtimeSinceStartup < deadline) yield return null;
+                    Assert.That(overlay != null && player.time >= cueAt, Is.True, $"The second shot should play for {map}.");
+                    var caption = media.Find("Outcome").GetComponent<UnityEngine.UI.Text>().text;
+                    if (purge)
+                    {
+                        Assert.That(caption, Does.Contain("Lizard"));
+                        deadline = Time.realtimeSinceStartup + 6f;
+                        while (overlay != null && player.time < 14.3d && Time.realtimeSinceStartup < deadline) yield return null;
+                        Assert.That(overlay != null && player.time >= 14.3d, Is.True,
+                            "The overhead shot should play before the report.");
+                        Assert.That(report.alpha, Is.Zero);
+                    }
+                    else Assert.That(caption, Does.Contain("đĩa bay").Or.Contain("saucer"));
+                }
+                if (map == "Scene_A")
+                {
+                    var player = overlay.GetComponent<UnityEngine.Video.VideoPlayer>();
+                    var mediaClock = player.time;
+                    player.Pause();
+                    yield return new WaitForSecondsRealtime(1.5f);
+                    Assert.That(player.time, Is.EqualTo(mediaClock).Within(.15d));
+                    Assert.That(report.alpha, Is.Zero);
+                    player.Play();
+                    var resumed = Time.realtimeSinceStartup;
+                    var remaining = player.clip.length - mediaClock;
+                    deadline = resumed + (float)remaining + 3f;
+                    while (overlay != null && Time.realtimeSinceStartup < deadline) yield return null;
+                    Assert.That(Time.realtimeSinceStartup - resumed, Is.GreaterThan(remaining - .35d),
+                        "A decoder stall must not consume the remainder of the ending.");
+                }
+                else
+                {
+                    overlay.Find("Skip").GetComponent<UnityEngine.UI.Button>().onClick.Invoke();
+                    deadline = Time.realtimeSinceStartup + 6f;
+                    while (overlay != null && Time.realtimeSinceStartup < deadline) yield return null;
+                }
+                Assert.That(overlay == null, Is.True, map);
+                Assert.That(report.alpha, Is.EqualTo(1f), map);
+                Assert.That(ResultSession.Current, Is.SameAs(snapshot));
+                yield return SceneManager.UnloadSceneAsync(_result);
+            }
+
+            var defeat = new ResultSnapshot(EchoProtocol.Networking.NetworkMatchResult.Lose,
+                EchoProtocol.Networking.NetworkMatchEndReason.EscapeTimeout, 120, .75f, 0, 2, "", true,
+                Array.Empty<ResultPlayerSnapshot>(), sceneName: "Scene_A");
+            typeof(ResultSession).GetProperty("Current").SetValue(null, defeat);
+            yield return SceneManager.LoadSceneAsync(GameConstants.SceneResult, LoadSceneMode.Additive);
+            _result = SceneManager.GetSceneByName(GameConstants.SceneResult);
+            SceneManager.SetActiveScene(_result);
+            yield return null;
+            var defeatResult = Object.FindAnyObjectByType<CinematicResultSceneController>();
+            var defeatEnding = defeatResult.transform.Find("Mission Ending");
+            Assert.That(defeatEnding, Is.Not.Null);
+            Assert.That(defeatEnding.GetComponent<UnityEngine.Video.VideoPlayer>(), Is.Null,
+                "A failed recovery must not show the successfully loaded saucer.");
+            defeatEnding.Find("Skip").GetComponent<UnityEngine.UI.Button>().onClick.Invoke();
+            Assert.That(defeatResult.transform.Find("DesignRoot/StatsGroup").GetComponent<CanvasGroup>().alpha,
+                Is.EqualTo(1f));
+        }
+
+        public IEnumerator PreviewKeepsCursorFreeAndRestoresSettingsCursor()
+        {
+            var settings = new GameObject("Settings cursor owner");
+            var modal = new PlayerInteractionControlLock();
+            modal.Acquire(settings);
+            try
+            {
+                var preview = CreditsFlow.PlayPreviewAsync();
+                float deadline = Time.realtimeSinceStartup + 20;
+                while (CreditsController.Active == null && Time.realtimeSinceStartup < deadline) yield return null;
+                var credits = CreditsController.Active;
+                Assert.That(credits, Is.Not.Null);
+                yield return null;
+                Assert.That(Cursor.lockState, Is.EqualTo(CursorLockMode.None));
+                Assert.That(Cursor.visible, Is.False);
+                var texture = (Texture2D)typeof(CreditsController)
+                    .GetField("_hiddenCursor", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(credits);
+                Assert.That(texture, Is.Not.Null);
+                Assert.That(Array.TrueForAll(texture.GetPixels32(), pixel => pixel.a == 0), Is.True);
+
+                Cursor.visible = true;
+                yield return null;
+                Assert.That(Cursor.visible, Is.False);
+                Assert.That(Cursor.lockState, Is.EqualTo(CursorLockMode.None));
+
+                Set(credits, "_playbackRate", 100f);
+                deadline = Time.realtimeSinceStartup + 15;
+                while (!preview.IsCompleted && Time.realtimeSinceStartup < deadline) yield return null;
+                Assert.That(preview.IsCompletedSuccessfully, Is.True);
+                Assert.That(modal.IsLocked, Is.True);
+                Assert.That(Cursor.visible, Is.True);
+                Assert.That(Cursor.lockState, Is.EqualTo(CursorLockMode.None));
+            }
+            finally
+            {
+                modal.Release();
+                Object.Destroy(settings);
+            }
+        }
 
         public IEnumerator ResultCreditsLobby()
         {
@@ -144,26 +357,36 @@ namespace EchoProtocol.Tests.EditMode.Controls
             yield return null;
             float started = Time.realtimeSinceStartup;
             float duration = credits.PlannedDuration;
-            Assert.That(duration, Is.EqualTo(155.2f).Within(0.01f));
+            Assert.That(duration, Is.EqualTo(167.2f).Within(0.01f));
             var platform = (RectTransform)credits.Content.Find("Powered By");
+            var teamPhoto = (RectTransform)credits.Content.Find("Team Photo");
             float settled = 0, previousY = float.PositiveInfinity;
+            float photoSettled = 0, previousPhotoY = float.PositiveInfinity;
+            float playbackSeconds = 0;
             while (!credits.Completion.IsCompleted && Time.realtimeSinceStartup - started < duration + 10)
             {
+                playbackSeconds += Time.unscaledDeltaTime;
                 float position = credits.Viewport.InverseTransformPoint(platform.TransformPoint(platform.rect.center)).y;
                 if (Mathf.Abs(position - credits.Viewport.rect.center.y) < 0.05f && Mathf.Abs(position - previousY) < 0.001f)
                     settled += Time.unscaledDeltaTime;
                 previousY = position;
+                float photoY = credits.Viewport.InverseTransformPoint(teamPhoto.TransformPoint(teamPhoto.rect.center)).y;
+                if (Mathf.Abs(photoY - credits.Viewport.rect.center.y) < 0.05f && Mathf.Abs(photoY - previousPhotoY) < 0.001f)
+                    photoSettled += Time.unscaledDeltaTime;
+                previousPhotoY = photoY;
                 yield return null;
             }
             float actual = Time.realtimeSinceStartup - started;
             Assert.That(credits.Completion.IsCompletedSuccessfully, Is.True);
-            Assert.That(actual, Is.EqualTo(duration).Within(1f));
-            Assert.That(settled, Is.EqualTo(5).Within(0.2f));
+            // The credits advance with Unity's frame deltas. Editor stalls are covered by the wall-time deadline.
+            Assert.That(playbackSeconds, Is.EqualTo(duration).Within(1f));
+            Assert.That(settled, Is.EqualTo(8).Within(0.2f));
+            Assert.That(photoSettled, Is.EqualTo(4.5f).Within(0.2f));
             Assert.That(SceneManager.GetActiveScene(), Is.EqualTo(previousScene));
             Assert.That(credits.GetComponentInChildren<AudioSource>().isPlaying, Is.False);
             Assert.That(Object.FindObjectsByType<Fusion.NetworkRunner>(FindObjectsInactive.Include).Length, Is.EqualTo(runnersBefore));
             File.WriteAllText("Temp/Credits.runtime-timing.txt",
-                FormattableString.Invariant($"Runtime: {actual:F2}s, Powered By centered: {settled:F2}s."));
+                FormattableString.Invariant($"Playback: {playbackSeconds:F2}s, wall time: {actual:F2}s, Powered By centered: {settled:F2}s, team photo centered: {photoSettled:F2}s."));
             yield return SceneManager.UnloadSceneAsync(creditsScene);
         }
 

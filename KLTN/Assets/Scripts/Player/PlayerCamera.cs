@@ -411,6 +411,7 @@ public class PlayerCamera : MonoBehaviour
 
     private static void LockCursor()
     {
+        if (EchoProtocol.UI.Credits.CreditsController.BlocksGameplayInput) return;
         Cursor.lockState = CursorLockMode.Locked;
         Cursor.visible = false;
     }
@@ -426,6 +427,7 @@ public class PlayerCamera : MonoBehaviour
 
     private static void UnlockCursor()
     {
+        if (EchoProtocol.UI.Credits.CreditsController.BlocksGameplayInput) return;
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
     }

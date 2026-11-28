@@ -13,42 +13,49 @@ MonoBehaviour:
   m_Name: EchoCreditsData
   m_EditorClassIdentifier: Assembly-CSharp::EchoProtocol.UI.Credits.CreditsData
   projectTitle: ECHO PROTOCOL
-  logo: {fileID: 21300000, guid: ff876ee3a32a6844881af4c7d9a72d2c, type: 3}
+  logo: {fileID: 21300000, guid: 623c43f3352e042458b87107e9c366a9, type: 3}
   sections:
   - id: opening
     title: Opening Title
+    titleVi: "Ti\u00eau \u0111\u1ec1 m\u1edf \u0111\u1ea7u"
     blocks:
     - heading: 
       layout: 1
       columns: 1
       travelSeconds: 0
-      holdSeconds: 5
+      holdSeconds: 4.5
       entries: []
       note: 
   - id: team
     title: Development Team
+    titleVi: "\u0110\u1ed9i ng\u0169 ph\u00e1t tri\u1ec3n"
     blocks:
     - heading: 
       layout: 0
       columns: 2
       travelSeconds: 12
-      holdSeconds: 0
+      holdSeconds: 5
       entries:
       - name: "L\xE2m Thanh Ph\xFAc"
+        roleVi: "Tr\u01b0\u1edfng nh\u00f3m \u00b7 Ph\u00e1t tri\u1ec3n AI & AED"
         role: "Team Leader \xB7 AI & AED Developer"
         contribution: 
       - name: "\u0110\u1EB7ng Huy Ho\xE0ng"
+        roleVi: "Ph\u00e1t tri\u1ec3n l\u1ed1i ch\u01a1i & m\u00e0n ch\u01a1i"
         role: Gameplay & Level Developer
         contribution: 
       - name: "H\u1EE9a Th\xE0nh \u0110\u1EA1t"
+        roleVi: "Ph\u00e1t tri\u1ec3n h\u1ec7 th\u1ed1ng ch\u01a1i m\u1ea1ng"
         role: Multiplayer & Network Developer
         contribution: 
       - name: "Nguy\u1EC5n Nh\u1EADt L\u1EC7 Thuy\xEAn"
+        roleVi: "Ph\u00e1t tri\u1ec3n Backend & kinh t\u1ebf game"
         role: Backend & Economy Developer
         contribution: 
       note: 
   - id: production
     title: Production & Project Management
+    titleVi: "S\u1ea3n xu\u1ea5t & qu\u1ea3n l\u00fd d\u1ef1 \u00e1n"
     blocks:
     - heading: 
       layout: 0
@@ -57,14 +64,17 @@ MonoBehaviour:
       holdSeconds: 0
       entries:
       - name: "L\xE2m Thanh Ph\xFAc"
+        roleVi: "\u0110i\u1ec1u h\u00e0nh nh\u00f3m & qu\u1ea3n l\u00fd d\u1ef1 \u00e1n"
         role: Team Leadership & Project Management
         contribution: 
       - name: "\u0110\u1EB7ng Huy Ho\xE0ng"
+        roleVi: "Qu\u1ea3n l\u00fd d\u1ef1 \u00e1n \u00b7 L\u1eadp k\u1ebf ho\u1ea1ch \u00b7 \u0110i\u1ec1u ph\u1ed1i"
         role: "Project Management \xB7 Scheduling \xB7 Coordination"
         contribution: 
       note: 
   - id: game-design
     title: Game Design
+    titleVi: "Thi\u1ebft k\u1ebf tr\u00f2 ch\u01a1i"
     blocks:
     - heading: 
       layout: 0
@@ -78,6 +88,7 @@ MonoBehaviour:
       note: 
   - id: narrative
     title: Narrative & Worldbuilding
+    titleVi: "C\u1ed1t truy\u1ec7n & x\u00e2y d\u1ef1ng th\u1ebf gi\u1edbi"
     blocks:
     - heading: 
       layout: 0
@@ -94,6 +105,7 @@ MonoBehaviour:
       note: 
   - id: engineering
     title: Engineering & Programming
+    titleVi: "K\u1ef9 thu\u1eadt & l\u1eadp tr\u00ecnh"
     blocks:
     - heading: 
       layout: 0
@@ -102,9 +114,11 @@ MonoBehaviour:
       holdSeconds: 0
       entries:
       - name: "L\xE2m Thanh Ph\xFAc"
+        roleVi: "L\u1eadp tr\u00ecnh AI & AED\nTri\u1ec3n khai & h\u1ea1 t\u1ea7ng"
         role: 'AI & AED Programming
 
           Deployment & Infrastructure'
+        contributionVi: "AI qu\u00e1i v\u1eadt\nAdaptive Enemy Director\nH\u00e0nh vi & \u0111i\u1ec1u h\u01b0\u1edbng AI\nNghi\u00ean c\u1ee9u AI & d\u1eef li\u1ec7u \u0111o l\u01b0\u1eddng\nTri\u1ec3n khai & h\u1ea1 t\u1ea7ng"
         contribution: 'Monster AI
 
           Adaptive Enemy Director
@@ -117,9 +131,11 @@ MonoBehaviour:
           Deployment
           & Infrastructure'
       - name: "\u0110\u1EB7ng Huy Ho\xE0ng"
+        roleVi: "L\u1eadp tr\u00ecnh l\u1ed1i ch\u01a1i & h\u1ec7 th\u1ed1ng\nL\u1eadp tr\u00ecnh giao di\u1ec7n"
         role: 'Gameplay & Systems Programming
 
           UI Programming'
+        contributionVi: "C\u01a1 ch\u1ebf l\u1ed1i ch\u01a1i\nH\u1ec7 th\u1ed1ng nhi\u1ec7m v\u1ee5\nCh\u1ebf \u0111\u1ed9 ch\u01a1i\nT\u01b0\u01a1ng t\u00e1c ng\u01b0\u1eddi ch\u01a1i\nT\u00fai \u0111\u1ed3 & trang b\u1ecb\nH\u1ec7 th\u1ed1ng nh\u00e2n v\u1eadt & ngo\u1ea1i h\u00ecnh\nL\u1eadp tr\u00ecnh giao di\u1ec7n"
         contribution: 'Gameplay Mechanics
 
           Mission Systems
@@ -136,9 +152,11 @@ MonoBehaviour:
 
           UI Programming'
       - name: "H\u1EE9a Th\xE0nh \u0110\u1EA1t"
+        roleVi: "L\u1eadp tr\u00ecnh h\u1ec7 th\u1ed1ng ch\u01a1i m\u1ea1ng\nL\u1eadp tr\u00ecnh giao di\u1ec7n"
         role: 'Multiplayer & Network Programming
 
           UI Programming'
+        contributionVi: "K\u1ebft n\u1ed1i ch\u01a1i m\u1ea1ng\n\u0110\u1ed3ng b\u1ed9 m\u1ea1ng\nQu\u1ea3n l\u00fd ph\u00f2ng ch\u1edd & phi\u00ean ch\u01a1i\nGiao ti\u1ebfp tho\u1ea1i\nL\u1eadp tr\u00ecnh giao di\u1ec7n"
         contribution: 'Multiplayer Networking
 
           Network Synchronization
@@ -150,7 +168,9 @@ MonoBehaviour:
 
           UI Programming'
       - name: "Nguy\u1EC5n Nh\u1EADt L\u1EC7 Thuy\xEAn"
+        roleVi: "L\u1eadp tr\u00ecnh Backend & kinh t\u1ebf game\nH\u1ec7 th\u1ed1ng Web \u00b7 Tri\u1ec3n khai & h\u1ea1 t\u1ea7ng"
         role: "Backend & Economy Programming\nWeb Systems \xB7 Deployment & Infrastructure"
+        contributionVi: "API Backend & c\u01a1 s\u1edf d\u1eef li\u1ec7u\nX\u00e1c th\u1ef1c\nKinh t\u1ebf game & ti\u1ebfn tr\u00ecnh\nH\u1ec7 th\u1ed1ng th\u01b0\u1edfng & XP\nC\u1eeda h\u00e0ng & thanh to\u00e1n\nH\u1ec7 th\u1ed1ng Web\nTri\u1ec3n khai & h\u1ea1 t\u1ea7ng"
         contribution: 'Backend API & Database
 
           Authentication
@@ -169,6 +189,7 @@ MonoBehaviour:
       note: 
   - id: art
     title: Art & Environment
+    titleVi: "M\u1ef9 thu\u1eadt & m\u00f4i tr\u01b0\u1eddng"
     blocks:
     - heading: 
       layout: 0
@@ -185,6 +206,7 @@ MonoBehaviour:
       note: 
   - id: cinematics
     title: Technical Art & Cinematics
+    titleVi: "M\u1ef9 thu\u1eadt k\u1ef9 thu\u1eadt & \u0111i\u1ec7n \u1ea3nh"
     blocks:
     - heading: 
       layout: 0
@@ -201,6 +223,7 @@ MonoBehaviour:
       note: 
   - id: ui-ux
     title: UI/UX Design
+    titleVi: "Thi\u1ebft k\u1ebf UI/UX"
     blocks:
     - heading: 
       layout: 0
@@ -217,6 +240,7 @@ MonoBehaviour:
       note: 
   - id: audio
     title: Audio & Sound Design
+    titleVi: "\u00c2m thanh & thi\u1ebft k\u1ebf \u00e2m thanh"
     blocks:
     - heading: 
       layout: 0
@@ -225,8 +249,10 @@ MonoBehaviour:
       holdSeconds: 0
       entries:
       - name: "\u0110\u1EB7ng Huy Ho\xE0ng"
+        roleVi: "Thi\u1ebft k\u1ebf & t\u00edch h\u1ee3p \u00e2m thanh\nL\u1ed1i ch\u01a1i \u00b7 M\u00f4i tr\u01b0\u1eddng \u00b7 Kh\u00f4ng kh\u00ed kinh d\u1ecb"
         role: "Sound Design & Audio Integration\nGameplay \xB7 Environment \xB7 Horror
           Ambience"
+        contributionVi: "Hi\u1ec7u \u1ee9ng \u00e2m thanh l\u1ed1i ch\u01a1i\n\u00c2m thanh m\u00f4i tr\u01b0\u1eddng\nKh\u00f4ng kh\u00ed kinh d\u1ecb\nHi\u1ec7u \u1ee9ng \u00e2m thanh qu\u00e1i v\u1eadt\n\u00c2m thanh \u0111i\u1ec7n \u1ea3nh\nT\u00edch h\u1ee3p \u00e2m thanh"
         contribution: 'Gameplay Sound Effects
 
           Environmental Audio
@@ -241,7 +267,9 @@ MonoBehaviour:
           Audio
           Integration'
       - name: "H\u1EE9a Th\xE0nh \u0110\u1EA1t"
+        roleVi: "Nh\u1ea1c n\u1ec1n \u00b7 Thi\u1ebft k\u1ebf \u00e2m thanh giao di\u1ec7n\nT\u00edch h\u1ee3p giao ti\u1ebfp tho\u1ea1i"
         role: "Background Music \xB7 UI Sound Design\nVoice Communication Integration"
+        contributionVi: "Hi\u1ec7u \u1ee9ng \u00e2m thanh giao di\u1ec7n\nNh\u1ea1c n\u1ec1n\nT\u00edch h\u1ee3p giao ti\u1ebfp tho\u1ea1i"
         contribution: 'UI Sound Effects
 
           Background Music
@@ -251,8 +279,10 @@ MonoBehaviour:
       note: 
   - id: qa-playtesting
     title: Quality Assurance & Playtesting
+    titleVi: "\u0110\u1ea3m b\u1ea3o ch\u1ea5t l\u01b0\u1ee3ng & ki\u1ec3m th\u1eed tr\u1ea3i nghi\u1ec7m"
     blocks:
     - heading: Quality Assurance
+      headingVi: "\u0110\u1ea3m b\u1ea3o ch\u1ea5t l\u01b0\u1ee3ng"
       layout: 0
       columns: 2
       travelSeconds: 7
@@ -270,8 +300,10 @@ MonoBehaviour:
       - name: "Nguy\u1EC5n Nh\u1EADt L\u1EC7 Thuy\xEAn"
         role: 
         contribution: 
+      noteVi: "Ki\u1ec3m th\u1eed l\u1ed1i ch\u01a1i \u00b7 Ch\u01a1i m\u1ea1ng \u00b7 H\u1ec7 th\u1ed1ng"
       note: "Gameplay \xB7 Multiplayer \xB7 System Testing"
     - heading: Development Playtesters
+      headingVi: "Ng\u01b0\u1eddi ch\u01a1i th\u1eed"
       layout: 0
       columns: 2
       travelSeconds: 14
@@ -316,40 +348,58 @@ MonoBehaviour:
       - name: Ji1
         role: 
         contribution: 
+      noteVi: "C\u1ea3m \u01a1n c\u00e1c b\u1ea1n \u0111\u00e3 \u0111\u1ed3ng h\u00e0nh v\u00e0 g\u00f3p ph\u1ea7n ho\u00e0n thi\u1ec7n ECHO PROTOCOL trong su\u1ed1t qu\u00e1 tr\u00ecnh ph\u00e1t tri\u1ec3n."
       note: Thank you for helping us shape ECHO PROTOCOL throughout its development.
   - id: academic
     title: Academic Supervision
+    titleVi: "Gi\u1ea3ng vi\u00ean h\u01b0\u1edbng d\u1eabn"
     blocks:
     - heading: 
       layout: 0
       columns: 1
       travelSeconds: 5
-      holdSeconds: 0
+      holdSeconds: 4
       entries:
       - name: "\u0110\xE0o Qu\u1ED1c Tu\u1EA5n"
+        roleVi: "Gi\u1ea3ng vi\u00ean h\u01b0\u1edbng d\u1eabn"
         role: Academic Supervisor
         contribution: 
       note: 
   - id: powered-by
     title: Powered By
+    titleVi: "C\u00f4ng ngh\u1ec7 n\u1ec1n t\u1ea3ng"
     blocks:
     - heading: 
       layout: 2
       columns: 2
       travelSeconds: 4
-      holdSeconds: 5
+      holdSeconds: 3
       entries:
       - name: Unity
+        roleVi: "N\u1ec1n t\u1ea3ng tr\u00f2 ch\u01a1i"
         role: Game Engine
-        contribution: 
+      - name: ASP.NET Core
+        roleVi: "D\u1ecbch v\u1ee5 m\u00e1y ch\u1ee7"
+        role: Backend Services
+      - name: PostgreSQL
+        roleVi: "T\u00e0i kho\u1ea3n v\u00e0 ti\u1ebfn \u0111\u1ed9"
+        role: Accounts & Game Progress
       - name: Photon Engine
+        roleVi: "Ch\u01a1i m\u1ea1ng v\u00e0 tho\u1ea1i"
         role: Multiplayer & Voice
-        contribution: 
+      - name: Next.js
+        roleVi: "N\u1ec1n t\u1ea3ng web"
+        role: Web Platform
+      - name: MongoDB
+        roleVi: "S\u1ef1 ki\u1ec7n tr\u1eadn"
+        role: Match Events
       note: 
   - id: attributions
     title: Third-Party Assets & Attributions
+    titleVi: "T\u00e0i nguy\u00ean & ghi nh\u1eadn t\u00e1c gi\u1ea3"
     blocks:
     - heading: Environment & Vehicles
+      headingVi: "M\u00f4i tr\u01b0\u1eddng & ph\u01b0\u01a1ng ti\u1ec7n"
       layout: 3
       columns: 2
       travelSeconds: 8
@@ -369,6 +419,7 @@ MonoBehaviour:
         contribution: 
       note: 
     - heading: Characters, Creatures & Pets
+      headingVi: "Nh\u00e2n v\u1eadt, sinh v\u1eadt & th\u00fa \u0111\u1ed3ng h\u00e0nh"
       layout: 3
       columns: 2
       travelSeconds: 12
@@ -398,6 +449,7 @@ MonoBehaviour:
       note: 
   - id: legal
     title: Legal & Copyright
+    titleVi: "Ph\u00e1p l\u00fd & b\u1ea3n quy\u1ec1n"
     blocks:
     - heading: 
       layout: 4
@@ -406,10 +458,13 @@ MonoBehaviour:
       holdSeconds: 3
       entries:
       - name: ECHO PROTOCOL
+        roleVi: "\u00a9 2026 ECHO PROTOCOL Development Team.\nT\u00e0i nguy\u00ean, ph\u1ea7n m\u1ec1m v\u00e0 nh\u00e3n hi\u1ec7u c\u1ee7a b\u00ean th\u1ee9 ba thu\u1ed9c v\u1ec1 c\u00e1c ch\u1ee7 th\u1ec3 quy\u1ec1n t\u01b0\u01a1ng \u1ee9ng."
         role: "\xA9 2026 ECHO PROTOCOL Development Team.\nThird-party assets, software,
           and trademarks\nbelong to their respective rights holders."
         contribution: 
       - name: Graduation Capstone Project
+        nameVi: "\u0110\u1ed3 \u00e1n t\u1ed1t nghi\u1ec7p"
+        roleVi: "Tr\u01b0\u1eddng \u0110\u1ea1i h\u1ecdc FPT\nM\u00e3 d\u1ef1 \u00e1n: FA26SE069\nM\u00e3 nh\u00f3m: GFA26SE117"
         role: 'FPT University
 
           Project Code: FA26SE069
@@ -420,24 +475,52 @@ MonoBehaviour:
       note: 
   - id: thanks-closing
     title: Special Thanks & Closing Title
+    titleVi: "L\u1eddi tri \u00e2n & l\u1eddi k\u1ebft"
     blocks:
     - heading: Special Thanks
+      headingVi: "Lời tri ân"
       layout: 0
       columns: 1
       travelSeconds: 8
-      holdSeconds: 0
+      holdSeconds: 6
       entries:
       - name: "\u0110\xE0o Qu\u1ED1c Tu\u1EA5n"
+        roleVi: "Xin ch\u00e2n th\u00e0nh c\u1ea3m \u01a1n th\u1ea7y v\u00ec s\u1ef1 h\u01b0\u1edbng d\u1eabn t\u1eadn t\u00e2m, h\u1ed7 tr\u1ee3 v\u00e0 \u0111\u1ed9ng vi\u00ean qu\u00fd b\u00e1u trong su\u1ed1t qu\u00e1 tr\u00ecnh ph\u00e1t tri\u1ec3n ECHO PROTOCOL."
         role: 'For your invaluable guidance, support, and encouragement
 
           throughout
           the development of ECHO PROTOCOL.'
         contribution: 
+      noteVi: "V\u1edbi l\u00f2ng bi\u1ebft \u01a1n s\u00e2u s\u1eafc."
       note: With our deepest gratitude.
+    - heading: Special Thanks
+      headingVi: "Lời tri ân"
+      layout: 0
+      columns: 1
+      travelSeconds: 4
+      holdSeconds: 6
+      entries:
+      - name: FPT University
+        nameVi: "Trường Đại học FPT"
+        role: "<i>And all our lecturers</i>\n\nWe sincerely thank FPT University and all our lecturers for sharing their knowledge, creating a supportive learning environment, and guiding us throughout our studies and personal growth."
+        roleVi: "<i>Cùng toàn thể quý thầy cô</i>\n\nXin chân thành cảm ơn Nhà trường và quý thầy cô đã tận tâm\ntruyền đạt kiến thức, tạo môi trường học tập, định hướng và đồng hành\ncùng chúng em trong suốt hành trình học tập và trưởng thành."
+      note: "These values will remain the foundation on which we build our future."
+      noteVi: "Những giá trị ấy sẽ mãi là nền tảng để chúng em vững bước trên hành trình phía trước."
+    - heading: Team Photo
+      headingVi: "\u1ea2nh \u0111\u1ed9i ng\u0169"
+      layout: 6
+      columns: 1
+      travelSeconds: 4.5
+      holdSeconds: 5
+      photo: {fileID: 21300000, guid: e3bf84f76da0c8542ac4afddc5c6cb7a, type: 3}
+      entries: []
+      note: Development Team
+      noteVi: "\u0110\u1ed9i ng\u0169 ph\u00e1t tri\u1ec3n"
     - heading: 
       layout: 5
       columns: 1
       travelSeconds: 3
-      holdSeconds: 6
+      holdSeconds: 4.5
       entries: []
+      noteVi: "C\u1ea3m \u01a1n b\u1ea1n \u0111\u00e3 ch\u01a1i!"
       note: Thank you for playing.
