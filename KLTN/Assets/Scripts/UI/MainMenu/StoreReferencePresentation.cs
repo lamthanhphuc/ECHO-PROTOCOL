@@ -32,7 +32,7 @@ namespace EchoProtocol.UI.MainMenu
                 if(!visible){preview.texture=null;preview.color=Color.clear;}
             }
         }
-        private static Sprite _background, _card, _selected, _buy, _navigation;
+        private static Sprite _background, _card, _selected, _categoryFace;
         private static Font _serif;
         private static readonly Color Gold = IndustrialUiStyle.Accent;
         public static void Apply(Transform root)
@@ -79,10 +79,13 @@ namespace EchoProtocol.UI.MainMenu
                 var graphic=node.GetComponent<Image>();
                 if(graphic!=null && (node.name=="Content" || node.name=="Categories" || node.name.EndsWith("PreviewBox") || node.name.EndsWith("VariantPanel") || node.name=="CharacterContent" || node.name=="TeamTools" || node.name=="PetContent"))
                     graphic.color=Color.clear;
-                if(node.name.EndsWith("BuyButton") || node.name=="BuyButton")StyleButton(node.GetComponent<Button>(),_buy);
-                if(node.name=="CloseButton"){
-                    StyleButton(node.GetComponent<Button>(),_navigation);
-                    var caption=node.GetComponentInChildren<Text>();
+                var button=node.GetComponent<Button>();
+                if(button==null)continue;
+                if(node.name.EndsWith("BuyButton"))StyleAction(button, true);
+                if(node.name=="CloseButton")
+                {
+                    StyleAction(button);
+                    var caption=node.GetComponentInChildren<Text>(true);
                     if(caption!=null)caption.text=EchoProtocol.Settings.GameLanguage.Choose("Quay lại","Back");
                 }
             }
@@ -96,15 +99,9 @@ namespace EchoProtocol.UI.MainMenu
             UtilityBarStyle.Credits(creditsBox);
             UtilityBarStyle.PositionAtSafeTopRight(creditsBox,UtilityBarStyle.CreditsWidth,
                 4f*(UtilityBarStyle.ButtonSize+UtilityBarStyle.Gap));
-            string[] names={"CharacterButton","TeamToolButton","PetButton"};
-            for(int i=0;i<names.Length;i++)
-            {
-                var node=window.Find("Categories/"+names[i]);
-                if(node==null)continue;
-                StyleButton(node.GetComponent<Button>(),_navigation);
-                var icon=node.Find("StoreCategoryIcon")?.GetComponent<Image>();
-                if(icon!=null){icon.sprite=MakeIcon(i);icon.color=Gold;icon.preserveAspect=true;}
-            }
+            StyleCategory(window.Find("Categories/CharacterButton"), SettingsIcon.OperatorHelmet);
+            StyleCategory(window.Find("Categories/TeamToolButton"), SettingsIcon.EquipmentCase);
+            StyleCategory(window.Find("Categories/PetButton"), SettingsIcon.Paw);
         }
         private void OnEnable() => EchoProtocol.Settings.GameLanguage.Changed += RefreshLanguage;
         private void OnDisable() => EchoProtocol.Settings.GameLanguage.Changed -= RefreshLanguage;
@@ -251,11 +248,11 @@ namespace EchoProtocol.UI.MainMenu
         {
             if(button==null)return;
             var accent=button.transform.Find("Accent");if(accent!=null)accent.gameObject.SetActive(selected);
-            var image=button.targetGraphic as Image;if(image!=null)image.color=Color.white;
-            var icon=button.transform.Find("StoreCategoryIcon")?.GetComponent<Image>();
-            if(icon!=null)icon.color=selected ? Gold : new Color(0.43f,0.43f,0.38f);
+            if(button.targetGraphic is Image image)image.color=selected ? new Color32(255,218,171,255) : Color.white;
+            var icon=button.transform.Find("StoreCategoryIcon/Glyph")?.GetComponent<SettingsIconGraphic>();
+            if(icon!=null)icon.color=selected ? Gold : IndustrialUiStyle.Muted;
             var outline=button.GetComponent<Outline>();
-            if(outline!=null){outline.effectColor=selected ? Gold : Color.clear;outline.effectDistance=new Vector2(1,1);}
+            if(outline!=null)outline.effectColor=selected ? Gold : IndustrialUiStyle.Border;
         }
 
         private static void EnsureUtilities(Transform root,Transform window)
@@ -309,13 +306,56 @@ namespace EchoProtocol.UI.MainMenu
             Application.OpenURL(UtilityBarStyle.WebsiteUrl);
         }
 
-        private static void StyleButton(Button button,Sprite sprite)
+        internal static void StyleAction(Button button, bool primary = false)
         {
-            if(button==null)return;
-            var image=button.targetGraphic as Image;
-            if(image!=null){image.sprite=sprite;image.color=Color.white;image.type=Image.Type.Simple;}
-            var colors=button.colors;colors.normalColor=Color.white;colors.highlightedColor=new Color(1.15f,1.12f,1.03f);
-            colors.pressedColor=new Color(0.75f,0.72f,0.66f);colors.selectedColor=Color.white;colors.disabledColor=new Color(0.4f,0.4f,0.4f);button.colors=colors;
+            IndustrialUiStyle.ActionButton(button, primary);
+            if(button.targetGraphic is Image image)
+                image.color=primary ? new Color32(130,42,46,255) : new Color32(97,94,83,255);
+            StyleButtonStates(button);
+        }
+
+        private static void StyleCategory(Transform node, SettingsIcon kind)
+        {
+            var button=node?.GetComponent<Button>();
+            var placeholder=node?.Find("StoreCategoryIcon")?.GetComponent<Image>();
+            if(button==null || placeholder==null)return;
+
+            if(button.targetGraphic is Image image)
+            {
+                image.sprite=_categoryFace;
+                image.type=Image.Type.Simple;
+            }
+            var outline=button.GetComponent<Outline>() ?? button.gameObject.AddComponent<Outline>();
+            outline.enabled=true;
+            outline.effectDistance=new Vector2(1,-1);
+            StyleButtonStates(button);
+
+            placeholder.enabled=false;
+            var glyph=placeholder.transform.Find("Glyph")?.GetComponent<SettingsIconGraphic>();
+            if(glyph==null)
+            {
+                var rect=new GameObject("Glyph",typeof(RectTransform),typeof(SettingsIconGraphic)).GetComponent<RectTransform>();
+                rect.SetParent(placeholder.transform,false);
+                rect.anchorMin=new Vector2(.08f,.08f);
+                rect.anchorMax=new Vector2(.92f,.92f);
+                rect.offsetMin=rect.offsetMax=Vector2.zero;
+                glyph=rect.GetComponent<SettingsIconGraphic>();
+            }
+            glyph.Configure(kind, IndustrialUiStyle.Muted);
+            SelectCategory(button, node.Find("Accent")?.gameObject.activeSelf == true);
+        }
+
+        private static void StyleButtonStates(Button button)
+        {
+            button.transition=Selectable.Transition.ColorTint;
+            var colors=button.colors;
+            colors.normalColor=new Color(.82f,.82f,.82f);
+            colors.highlightedColor=colors.selectedColor=Color.white;
+            colors.pressedColor=new Color(.62f,.62f,.62f);
+            colors.disabledColor=new Color(.48f,.48f,.48f,.8f);
+            colors.colorMultiplier=1f;
+            colors.fadeDuration=.1f;
+            button.colors=colors;
         }
         public static bool ClearCatalog(Transform parent)
         {
@@ -415,9 +455,14 @@ namespace EchoProtocol.UI.MainMenu
                 float stain=0.35f+rough*0.65f;
                 return new Color((0.025f+0.16f*glow)*stain,0.006f+rough*0.014f,0.005f+rough*0.008f,1f);
             });
-            _card=Frame(false,false);_selected=Frame(true,false);_buy=Frame(false,true);_navigation=Frame(false,false);
+            _card=Frame(false);_selected=Frame(true);
+            _categoryFace=TextureSprite(64,64,(x,y)=>
+            {
+                float grain=Mathf.PerlinNoise(x*.23f,y*.23f)*.055f;
+                return new Color(.21f+grain,.20f+grain,.18f+grain);
+            });
         }
-        private static Sprite Frame(bool selected,bool red)
+        private static Sprite Frame(bool selected)
         {
             return TextureSprite(170,170,(x,y)=>{
                 int edge=Mathf.Min(Mathf.Min(x,y),Mathf.Min(169-x,169-y));
@@ -430,8 +475,7 @@ namespace EchoProtocol.UI.MainMenu
                 if(edge<2)return new Color(0.03f,0.02f,0.016f,1f);
                 if(edge<4)return Color.Lerp(new Color(0.12f,0.09f,0.07f),new Color(0.38f,0.35f,0.29f),grain);
                 float vignette=Mathf.Clamp01(1f-Vector2.Distance(new Vector2(x,y),new Vector2(85,85))/120f);
-                return red ? new Color(0.13f+grain*0.1f,0.009f+grain*0.007f,0.006f,1f)
-                    : new Color(0.012f+grain*0.085f*vignette,0.011f+grain*0.075f*vignette,0.01f+grain*0.065f*vignette,1f);
+                return new Color(0.012f+grain*0.085f*vignette,0.011f+grain*0.075f*vignette,0.01f+grain*0.065f*vignette,1f);
             });
         }
         private static Sprite TextureSprite(int width,int height,System.Func<int,int,Color> pixel)
@@ -440,38 +484,6 @@ namespace EchoProtocol.UI.MainMenu
             var colors=new Color[width*height];for(int y=0;y<height;y++)for(int x=0;x<width;x++)colors[y*width+x]=pixel(x,y);
             texture.SetPixels(colors);texture.Apply(false,true);
             return Sprite.Create(texture,new Rect(0,0,width,height),new Vector2(0.5f,0.5f),100f);
-        }
-        private static readonly Sprite[] Icons=new Sprite[3];
-        private static Sprite MakeIcon(int kind)
-        {
-            if(Icons[kind]!=null)return Icons[kind];
-            Icons[kind]=TextureSprite(96,96,(x,y)=>{
-                float px=(x-48)/40f,py=(y-48)/40f;bool fill=false,cut=false;
-                if(kind==0)
-                {
-                    fill=px*px/0.45f+py*py/0.7f<1f || Mathf.Abs(px)<0.22f && py<0 && py> -0.9f;
-                    cut=(Mathf.Pow(px-0.24f,2)+Mathf.Pow(py-0.05f,2)<0.03f)||(Mathf.Pow(px+0.24f,2)+Mathf.Pow(py-0.05f,2)<0.03f)||Mathf.Abs(px)<0.09f && py<0 && py> -0.3f;
-                }
-                else if(kind==1)
-                {
-                    float u=px*0.87f-py*0.5f,v=px*0.5f+py*0.87f;
-                    fill=Mathf.Abs(u)<0.62f && Mathf.Abs(v)<0.17f || u< -0.3f && u> -0.78f && Mathf.Abs(v)<0.3f;
-                    cut=u< -0.59f && Mathf.Abs(v)<0.22f;
-                }
-                else
-                {
-                    // Side profile: neck, muzzle, two swept horns and beard.
-                    fill=px> -0.65f && px< -0.12f && py> -0.72f && py<0.12f;
-                    fill|=Mathf.Pow((px-0.04f)/0.48f,2f)+Mathf.Pow((py-0.16f)/0.36f,2f)<1f;
-                    fill|=px>0.12f && px<0.75f && py> -0.1f && py<0.18f;
-                    fill|=px> -0.05f && px<0.18f && py> -0.5f && py< -0.1f;
-                    fill|=py>0.35f && py<0.86f && Mathf.Abs(px-(-0.25f-(py-0.35f)*0.8f))<0.065f;
-                    fill|=py>0.35f && py<0.74f && Mathf.Abs(px-(0.05f-(py-0.35f)*0.8f))<0.055f;
-                    cut=Mathf.Pow(px-0.3f,2f)+Mathf.Pow(py-0.18f,2f)<0.007f;
-
-                }
-                return fill && !cut ? Color.white : Color.clear;
-            });return Icons[kind];
         }
     }
     public sealed class StoreReferenceCard : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, ISelectHandler

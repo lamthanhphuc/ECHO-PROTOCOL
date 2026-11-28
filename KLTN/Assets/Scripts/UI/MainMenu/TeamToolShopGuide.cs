@@ -44,17 +44,16 @@ namespace EchoProtocol.UI.MainMenu
         }
         private Button Button(string name, Transform parent, string value, Vector2 size, Vector2 position)
         {
-            var rect=Rect(name,parent,size,position);var image=rect.gameObject.AddComponent<Image>();
-            image.color=new Color(.11f,.10f,.08f,.98f);image.sprite=Resources.Load<Sprite>("UI/LobbyReference/Frame");image.type=Image.Type.Sliced;
-            var button=rect.gameObject.AddComponent<Button>();button.targetGraphic=image;
+            var rect=Rect(name,parent,size,position);
+            var button=rect.gameObject.AddComponent<Button>();
             var text=Label("Caption",rect,value,size-Vector2.one*8,Vector2.zero,26);text.alignment=TextAnchor.MiddleCenter;
+            StoreReferencePresentation.StyleAction(button, name=="GuideDone");
             EchoProtocol.Audio.GameAudioRuntime.RegisterButton(button);return button;
         }
         private void Build(RectTransform parent, Font font)
         {
             _root=parent;_font=font;
             var help=Button("ToolHelpButton",parent,"?",new Vector2(48,48),Vector2.zero);
-            help.GetComponent<Image>().color=Color.white;
             var helpCaption=help.GetComponentInChildren<Text>();helpCaption.fontSize=34;helpCaption.fontStyle=FontStyle.Normal;
             helpCaption.rectTransform.sizeDelta=new Vector2(42,42);
             helpCaption.rectTransform.anchoredPosition=Vector2.zero;
@@ -74,7 +73,7 @@ namespace EchoProtocol.UI.MainMenu
             _body=Label("GuideBody",panel,"",new Vector2(672,444),new Vector2(0,-6),21);
             var close=Button("CloseGuide",panel,"×",new Vector2(44,44),new Vector2(331,262));close.onClick.AddListener(Hide);
             var done=Button("GuideDone",panel,GameLanguage.Choose("Đã hiểu","Got it"),new Vector2(240,52),new Vector2(0,-260));
-            IndustrialUiStyle.ActionButton(done, true);done.onClick.AddListener(Hide);
+            done.onClick.AddListener(Hide);
             _overlay.SetActive(false);
         }
         private void Hide()=>_overlay.SetActive(false);
