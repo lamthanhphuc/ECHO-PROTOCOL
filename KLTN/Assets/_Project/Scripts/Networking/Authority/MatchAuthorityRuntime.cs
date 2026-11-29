@@ -965,6 +965,9 @@ namespace EchoProtocol.Networking.Authority
 
         private async void Update()
         {
+#if UNITY_EDITOR || (DEVELOPMENT_BUILD && AED_V02_PILOT_HARNESS)
+            TickV02DebugHud();
+#endif
             TickResultOutbox();
             if (MatchId != _kickPollMatchId)
             {

@@ -343,8 +343,7 @@ namespace EchoProtocol.Networking.Authority
             var source = LastVerifiedV02Source;
             if (source?.resourceNeeds == null || source.fingerprint == _v02EvaluatedSource ||
                 !AEDv2Authority.TryGetV02(MatchId, out var plan, out var revision) || source.planRevision != revision || source.planFingerprint != plan.Fingerprint() ||
-                source.rosterIdentity != AEDv2RosterIdentity || !DateTime.TryParse(source.sourceEndedAtUtc, out var ended) ||
-                DateTime.UtcNow - ended.ToUniversalTime() > TimeSpan.FromSeconds(AEDV02PilotPolicy.EvidenceMaxAgeSeconds)) return false;
+                source.rosterIdentity != AEDv2RosterIdentity || !V02SourceWithinAge(source.sourceEndedAtUtc, DateTime.UtcNow)) return false;
             foreach (var need in source.resourceNeeds.OrderByDescending(x => x.downed).ThenBy(x => x.userId, StringComparer.Ordinal))
             {
                 if (need.downed ? source.emergencySupportRemaining < 1 || !source.supportSafeWindow : source.ordinarySupportRemaining < 1 || !source.safeWindow) continue;
@@ -355,6 +354,10 @@ namespace EchoProtocol.Networking.Authority
             }
             return false;
         }
+
+        private bool V02SourceWithinAge(string endedAtUtc, DateTime nowUtc) =>
+            DateTime.TryParse(endedAtUtc, out var ended) &&
+            nowUtc - ended.ToUniversalTime() <= TimeSpan.FromSeconds(V02EvidenceMaxAge);
 
         private void TickV02Coordinator(NetworkMatchState state)
         {
@@ -588,7 +591,12 @@ namespace EchoProtocol.Networking.Authority
             _v02CommitSource = null; _v02CommitEnqueued = false; _v02CommittedAtUtc = default; _v02CommitPhase = null;
             V02Zone3SpawnEntitled = false;
         }
-        private void V02Log(string stage, string reason, AEDV02DecisionResultDto decision = null) =>
+        private void V02Log(string stage, string reason, AEDV02DecisionResultDto decision = null)
+        {
+#if UNITY_EDITOR || (DEVELOPMENT_BUILD && AED_V02_PILOT_HARNESS)
+            RecordV02DebugDecision(stage, reason, decision);
+#endif
             Debug.Log($"[AED_V02][{stage}] match={MatchId:D} decision={decision?.decisionId ?? "none"} revision={decision?.planRevision ?? 0} fingerprint={decision?.planFingerprint ?? "none"} phase={decision?.phaseOrdinal ?? 0} point={decision?.decisionPoint ?? "none"} window={decision?.windowId ?? "none"} roster={decision?.rosterIdentity ?? "none"} policy={AEDV02PilotPolicy.Version} reason={reason}");
+        }
     }
 }

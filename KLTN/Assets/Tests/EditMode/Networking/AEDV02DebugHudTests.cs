@@ -1,0 +1,170 @@
+using System;
+using System.IO;
+using System.Reflection;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+namespace EchoProtocol.Networking.Tests
+{
+    public sealed class AEDV02DebugHudTests
+    {
+        private static readonly Type Runtime = Type.GetType("EchoProtocol.Networking.Authority.MatchAuthorityRuntime, Assembly-CSharp", true);
+        private const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+
+        [TestCase(true, true, true, true)]
+        [TestCase(true, true, false, false)]
+        [TestCase(true, false, true, false)]
+        [TestCase(false, true, true, false)]
+        public void ToggleRequiresTheCompleteChord(bool zero, bool control, bool shift, bool expected)
+        {
+            var toggle = Runtime.GetMethod("V02HudToggleChord", BindingFlags.Static | BindingFlags.NonPublic);
+            Assert.That(toggle, Is.Not.Null);
+            Assert.That(toggle.Invoke(null, new object[] { zero, control, shift }), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void ReceiptRemainsExplicitlyGameplayUnverifiedAndHoldClearsAppliedStatus()
+        {
+            var objectUnderTest = new GameObject("AED HUD test");
+            try
+            {
+                var runtime = objectUnderTest.AddComponent(Runtime);
+                var record = Runtime.GetMethod("RecordV02DebugDecision", Hidden);
+                Assert.That(record, Is.Not.Null);
+                var decisionType = Type.GetType("EchoProtocol.AI.AED.AEDV02DecisionResultDto, Assembly-CSharp", true);
+                var decision = Activator.CreateInstance(decisionType);
+                decisionType.GetField("approvalStatus").SetValue(decision, "APPROVED");
+                decisionType.GetField("applyStatus").SetValue(decision, "PENDING");
+                decisionType.GetField("planRevision").SetValue(decision, 2);
+                record.Invoke(runtime, new object[] { "DECISION_APPROVED", "APPROVED_REV02_PILOT", decision });
+                Assert.That(Runtime.GetField("_v02HudApplication", Hidden).GetValue(runtime), Is.EqualTo("PENDING"));
+                decisionType.GetField("applyStatus").SetValue(decision, "APPLIED");
+                record.Invoke(runtime, new object[] { "APPLY_RECEIPT", "APPROVED_REV02_PILOT", decision });
+                StringAssert.Contains("GAMEPLAY UNVERIFIED", (string)Runtime.GetField("_v02HudReceipt", Hidden).GetValue(runtime));
+                record.Invoke(runtime, new object[] { "DECISION_HOLD", "HOLD_INSUFFICIENT_EVIDENCE", null });
+                Assert.That(Runtime.GetField("_v02HudApproval", Hidden).GetValue(runtime), Is.EqualTo("HOLD"));
+                Assert.That(Runtime.GetField("_v02HudApplication", Hidden).GetValue(runtime), Is.EqualTo("NOT APPLICABLE"));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(objectUnderTest); }
+        }
+
+        [Test]
+        public void MatchResetClearsInitialAndPreviousSnapshots()
+        {
+            var objectUnderTest = new GameObject("AED HUD reset test");
+            try
+            {
+                var runtime = objectUnderTest.AddComponent(Runtime);
+                Runtime.GetField("_v02HudMatch", Hidden).SetValue(runtime, Guid.NewGuid());
+                Runtime.GetField("_v02HudVisible", Hidden).SetValue(runtime, true);
+                Runtime.GetField("_v02HudEffectiveRevision", Hidden).SetValue(runtime, 3);
+                Runtime.GetField("_v02HudInitial", Hidden).SetValue(runtime, new double?[] { 9 });
+                Runtime.GetField("_v02HudPrevious", Hidden).SetValue(runtime, new double?[] { 8 });
+                ((bool[])Runtime.GetField("_v02HudMinionKnown", Hidden).GetValue(runtime))[0] = true;
+                Runtime.GetMethod("TickV02DebugHud", Hidden).Invoke(runtime, null);
+                Assert.That(Runtime.GetField("_v02HudEffectiveRevision", Hidden).GetValue(runtime), Is.EqualTo(0));
+                Assert.That(Runtime.GetField("_v02HudInitial", Hidden).GetValue(runtime), Is.Null);
+                Assert.That(Runtime.GetField("_v02HudPrevious", Hidden).GetValue(runtime), Is.Null);
+                Assert.That(((bool[])Runtime.GetField("_v02HudMinionKnown", Hidden).GetValue(runtime))[0], Is.False);
+                Assert.That(Runtime.GetField("_v02HudNextWorldScanAt", Hidden).GetValue(runtime), Is.EqualTo(0f),
+                    "An unbound match must stop before searching or rebuilding snapshots.");
+                Assert.That(Runtime.GetField("_v02HudSceneHandle", Hidden).GetValue(runtime), Is.EqualTo(SceneManager.GetActiveScene().handle.GetRawData()));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(objectUnderTest); }
+        }
+
+        [Test]
+        public void MissingEffectiveReadbackDisplaysUnknown()
+        {
+            var format = Runtime.GetMethod("HudValue", BindingFlags.Static | BindingFlags.NonPublic);
+            Assert.That(format, Is.Not.Null);
+            Assert.That(format.Invoke(null, new object[] { null }), Is.EqualTo("UNKNOWN"));
+        }
+
+        [Test]
+        public void FixedHostReadbackDoesNotRequireAV02Plan()
+        {
+            var source = Runtime.GetMethod("HudReadbackSource", BindingFlags.Static | BindingFlags.NonPublic);
+            Assert.That(source, Is.Not.Null);
+            Assert.That(source.Invoke(null, new object[] { true, true, false, false }), Is.EqualTo("HOST LIVE"));
+            Assert.That(source.Invoke(null, new object[] { false, false, true, true }), Is.EqualTo("CLIENT REPLICATED"));
+            Assert.That(source.Invoke(null, new object[] { false, false, true, false }), Is.EqualTo("UNKNOWN"));
+            Assert.That(source.Invoke(null, new object[] { true, false, true, true }), Is.EqualTo("UNKNOWN"));
+        }
+
+        [Test]
+        public void AdaptiveSnapshotRequiresMatchingConsumerFingerprint()
+        {
+            var matches = Runtime.GetMethod("HudConsumerMatchesPlan", BindingFlags.Static | BindingFlags.NonPublic);
+            Assert.That(matches, Is.Not.Null);
+            var match = Guid.NewGuid();
+            object[] identity = { match, 2, "approved", match.ToString("D"), 2, "approved" };
+            Assert.That(matches.Invoke(null, identity), Is.EqualTo(true));
+            identity[5] = "different";
+            Assert.That(matches.Invoke(null, identity), Is.EqualTo(false));
+            identity[5] = "approved";
+            identity[4] = 1;
+            Assert.That(matches.Invoke(null, identity), Is.EqualTo(false));
+            identity[4] = 2;
+            identity[3] = Guid.NewGuid().ToString("D");
+            Assert.That(matches.Invoke(null, identity), Is.EqualTo(false));
+        }
+
+        [Test]
+        public void CabinetPermissionAndActualEncounterRemainSeparate()
+        {
+            var summary = Runtime.GetMethod("HudCabinetSummary", BindingFlags.Static | BindingFlags.NonPublic);
+            Assert.That(summary, Is.Not.Null);
+            var text = (string)summary.Invoke(null, new object[] { true, false, null, "WarningLead" });
+            StringAssert.Contains("POLICY PERMISSION initial ON", text);
+            StringAssert.Contains("previous OFF", text);
+            StringAssert.Contains("current UNKNOWN", text);
+            StringAssert.Contains("actual encounter phase WarningLead", text);
+        }
+
+        [Test]
+        public void NarrowLayoutScalesAllColumnsIntoTheWindow()
+        {
+            var scale = Runtime.GetMethod("HudLayoutScale", BindingFlags.Static | BindingFlags.NonPublic);
+            Assert.That(scale, Is.Not.Null);
+            var narrow = (float)scale.Invoke(null, new object[] { 640 });
+            Assert.That(narrow, Is.GreaterThan(0f));
+            Assert.That(1110f * narrow, Is.LessThanOrEqualTo(620f));
+            Assert.That(scale.Invoke(null, new object[] { 1920 }), Is.EqualTo(1f));
+        }
+
+        [Test]
+        public void HiddenHudPreservesInitialAndPreviousEffectiveRevisions()
+        {
+            var objectUnderTest = new GameObject("AED HUD revision test");
+            try
+            {
+                var runtime = objectUnderTest.AddComponent(Runtime);
+                Assert.That(Runtime.GetField("_v02HudVisible", Hidden).GetValue(runtime), Is.EqualTo(false));
+                var capture = Runtime.GetMethod("CaptureV02HudEffectiveRevision", Hidden);
+                Assert.That(capture, Is.Not.Null);
+                double?[] initial = { 8, 1, 1, 2, 18, 30 }, next = { 7, 1, 1, 2, 18, 30 };
+                capture.Invoke(runtime, new object[] { 1, initial, false });
+                capture.Invoke(runtime, new object[] { 2, next, true });
+                Assert.That(((double?[])Runtime.GetField("_v02HudInitial", Hidden).GetValue(runtime))[0], Is.EqualTo(8));
+                Assert.That(((double?[])Runtime.GetField("_v02HudPrevious", Hidden).GetValue(runtime))[0], Is.EqualTo(8));
+                Assert.That(((double?[])Runtime.GetField("_v02HudApplied", Hidden).GetValue(runtime))[0], Is.EqualTo(7));
+                capture.Invoke(runtime, new object[] { 4, new double?[] { 6, 1, 1, 2, 18, 30 }, true });
+                Assert.That(Runtime.GetField("_v02HudPrevious", Hidden).GetValue(runtime), Is.Null,
+                    "A missed revision cannot be reported as the previous effective snapshot.");
+                Assert.That(((double?[])Runtime.GetField("_v02HudInitial", Hidden).GetValue(runtime))[0], Is.EqualTo(8));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(objectUnderTest); }
+        }
+
+        [Test]
+        public void ProductionBuildExcludesHudAndHooks()
+        {
+            const string guard = "#if UNITY_EDITOR || (DEVELOPMENT_BUILD && AED_V02_PILOT_HARNESS)";
+            StringAssert.StartsWith(guard, File.ReadAllText("Assets/_Project/Scripts/Networking/Authority/MatchAuthorityRuntimeV02DebugHud.cs"));
+            StringAssert.Contains(guard, File.ReadAllText("Assets/_Project/Scripts/Networking/Authority/MatchAuthorityRuntime.cs"));
+            StringAssert.Contains(guard, File.ReadAllText("Assets/_Project/Scripts/Networking/Authority/MatchAuthorityRuntimeV02Coordinator.cs"));
+        }
+    }
+}

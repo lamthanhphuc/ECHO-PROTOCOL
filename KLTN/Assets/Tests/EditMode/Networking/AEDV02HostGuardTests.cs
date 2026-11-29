@@ -178,6 +178,28 @@ namespace EchoProtocol.Networking.Tests
         }
 
         [Test]
+        public void V02_SupportSourceUsesConfiguredEvidenceAge()
+        {
+            var runtimeType = Type.GetType("EchoProtocol.Networking.Authority.MatchAuthorityRuntime, Assembly-CSharp", true);
+            var configType = Type.GetType("EchoProtocol.AI.AED.AEDV02ConfigurationDto, Assembly-CSharp", true);
+            var gameObject = new GameObject("V02 support age test");
+            try
+            {
+                var runtime = gameObject.AddComponent(runtimeType);
+                var config = Activator.CreateInstance(configType);
+                Set(config, "evidenceMaxAgeSeconds", 5d);
+                runtimeType.GetField("_v02Configuration", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(runtime, config);
+                var fresh = runtimeType.GetMethod("V02SourceWithinAge", BindingFlags.Instance | BindingFlags.NonPublic);
+                Assert.That(fresh, Is.Not.Null);
+                Assert.That(fresh.Invoke(runtime, new object[] { _now.AddSeconds(-4).ToString("O"), _now }), Is.EqualTo(true));
+                Assert.That(fresh.Invoke(runtime, new object[] { _now.AddSeconds(-6).ToString("O"), _now }), Is.EqualTo(false));
+                runtimeType.GetField("_v02Configuration", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(runtime, null);
+                Assert.That(fresh.Invoke(runtime, new object[] { _now.AddSeconds(-6).ToString("O"), _now }), Is.EqualTo(true));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(gameObject); }
+        }
+
+        [Test]
         public void V02_IncompletePressureCannotPopulateRuntimeTierCache()
         {
             Assert.That(Commit(Payload(AEDV02Plan.Normal(), 0), true, true, true, true), Is.True);
