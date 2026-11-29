@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Reflection;
+using EchoProtocol.AI.Common.AED;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -37,14 +38,17 @@ namespace EchoProtocol.Networking.Tests
                 decisionType.GetField("approvalStatus").SetValue(decision, "APPROVED");
                 decisionType.GetField("applyStatus").SetValue(decision, "PENDING");
                 decisionType.GetField("planRevision").SetValue(decision, 2);
+                decisionType.GetField("decisionPoint").SetValue(decision, "SAFE_WINDOW");
                 record.Invoke(runtime, new object[] { "DECISION_APPROVED", "APPROVED_REV02_PILOT", decision });
                 Assert.That(Runtime.GetField("_v02HudApplication", Hidden).GetValue(runtime), Is.EqualTo("PENDING"));
+                Assert.That(Runtime.GetField("_v02HudDecisionPoint", Hidden).GetValue(runtime), Is.EqualTo("SAFE_WINDOW"));
                 decisionType.GetField("applyStatus").SetValue(decision, "APPLIED");
                 record.Invoke(runtime, new object[] { "APPLY_RECEIPT", "APPROVED_REV02_PILOT", decision });
                 StringAssert.Contains("GAMEPLAY UNVERIFIED", (string)Runtime.GetField("_v02HudReceipt", Hidden).GetValue(runtime));
                 record.Invoke(runtime, new object[] { "DECISION_HOLD", "HOLD_INSUFFICIENT_EVIDENCE", null });
                 Assert.That(Runtime.GetField("_v02HudApproval", Hidden).GetValue(runtime), Is.EqualTo("HOLD"));
                 Assert.That(Runtime.GetField("_v02HudApplication", Hidden).GetValue(runtime), Is.EqualTo("NOT APPLICABLE"));
+                Assert.That(Runtime.GetField("_v02HudDecisionPoint", Hidden).GetValue(runtime), Is.EqualTo("UNKNOWN"));
             }
             finally { UnityEngine.Object.DestroyImmediate(objectUnderTest); }
         }
@@ -117,21 +121,45 @@ namespace EchoProtocol.Networking.Tests
             var summary = Runtime.GetMethod("HudCabinetSummary", BindingFlags.Static | BindingFlags.NonPublic);
             Assert.That(summary, Is.Not.Null);
             var text = (string)summary.Invoke(null, new object[] { true, false, null, "WarningLead" });
-            StringAssert.Contains("POLICY PERMISSION initial ON", text);
-            StringAssert.Contains("previous OFF", text);
-            StringAssert.Contains("current UNKNOWN", text);
-            StringAssert.Contains("actual encounter phase WarningLead", text);
+            StringAssert.Contains("Cabinet permission: start ON", text);
+            StringAssert.Contains("before OFF", text);
+            StringAssert.Contains("now UNKNOWN", text);
+            StringAssert.Contains("actual encounter: WarningLead", text);
         }
 
         [Test]
         public void NarrowLayoutScalesAllColumnsIntoTheWindow()
         {
-            var scale = Runtime.GetMethod("HudLayoutScale", BindingFlags.Static | BindingFlags.NonPublic);
-            Assert.That(scale, Is.Not.Null);
-            var narrow = (float)scale.Invoke(null, new object[] { 640 });
-            Assert.That(narrow, Is.GreaterThan(0f));
-            Assert.That(1110f * narrow, Is.LessThanOrEqualTo(620f));
-            Assert.That(scale.Invoke(null, new object[] { 1920 }), Is.EqualTo(1f));
+            var layout = Runtime.GetMethod("HudPanelRect", BindingFlags.Static | BindingFlags.NonPublic);
+            Assert.That(layout, Is.Not.Null);
+            var narrow = (Rect)layout.Invoke(null, new object[] { 640, 480 });
+            Assert.That(narrow.x, Is.GreaterThanOrEqualTo(640f * .33f));
+            Assert.That(narrow.xMax, Is.LessThanOrEqualTo(628f));
+            Assert.That(narrow.y, Is.EqualTo(12f));
+            Assert.That(narrow.yMax, Is.LessThanOrEqualTo(468f));
+            Assert.That(narrow.width / 980f, Is.GreaterThan(0f));
+            var shortWindow = (Rect)layout.Invoke(null, new object[] { 1920, 300 });
+            Assert.That(shortWindow.yMax, Is.LessThanOrEqualTo(288f));
+            var wide = (Rect)layout.Invoke(null, new object[] { 1920, 1080 });
+            Assert.That(wide.width, Is.EqualTo(980f));
+            Assert.That(wide.xMax, Is.LessThanOrEqualTo(1908f));
+        }
+
+        [Test]
+        public void HudUsesPlainLabelsWithoutChangingUnknownOrHoldMeaning()
+        {
+            var setting = Runtime.GetMethod("HudStalkerLabel", BindingFlags.Static | BindingFlags.NonPublic);
+            var window = Runtime.GetMethod("HudWindowLabel", BindingFlags.Static | BindingFlags.NonPublic);
+            var channel = Runtime.GetMethod("HudChannelLabel", BindingFlags.Static | BindingFlags.NonPublic);
+            Assert.That(setting, Is.Not.Null);
+            Assert.That(window, Is.Not.Null);
+            Assert.That(channel, Is.Not.Null);
+            Assert.That(setting.Invoke(null, new object[] { AEDV02Key.DetectionAcquireSeconds }), Is.EqualTo("Detect time (s)"));
+            Assert.That(window.Invoke(null, new object[] { "HOLD_GAMEPLAY_INACTIVE" }), Is.EqualTo("AED inactive"));
+            Assert.That(window.Invoke(null, new object[] { "HOLD_RECEIPT_PENDING" }), Is.EqualTo("waiting for receipt"));
+            Assert.That(window.Invoke(null, new object[] { "UNKNOWN" }), Is.EqualTo("UNKNOWN"));
+            Assert.That(channel.Invoke(null, new object[] { "ResourceAccess" }), Is.EqualTo("resource routes"));
+            Assert.That(channel.Invoke(null, new object[] { "UNKNOWN" }), Is.EqualTo("UNKNOWN"));
         }
 
         [Test]

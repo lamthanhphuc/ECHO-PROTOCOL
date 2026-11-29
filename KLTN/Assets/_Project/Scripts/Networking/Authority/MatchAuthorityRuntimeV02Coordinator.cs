@@ -193,8 +193,8 @@ namespace EchoProtocol.Networking.Authority
 
         private bool TryProposeV02(NetworkMatchState state, int placementZone, out AEDV02Plan previous, out AEDV02Plan next, out int revision, out AEDV02SourceResultDto source)
         {
-            source = LastVerifiedV02Source; next = null;
-            if (!AEDv2Authority.TryGetV02(MatchId, out previous, out revision) || source?.players == null ||
+            source = LastVerifiedV02Source; next = null; previous = null; revision = 0;
+            if (V02CaptureExclusion != "NONE" || !AEDv2Authority.TryGetV02(MatchId, out previous, out revision) || source?.players == null ||
                 source.planRevision != revision || source.planFingerprint != previous.Fingerprint() || source.rosterIdentity != AEDv2RosterIdentity ||
                 !DateTime.TryParse(source.sourceEndedAtUtc, out var ended) || DateTime.UtcNow - ended.ToUniversalTime() > TimeSpan.FromSeconds(V02EvidenceMaxAge) ||
                 !ValidReliefPressureSource(source)) return false;
@@ -341,7 +341,7 @@ namespace EchoProtocol.Networking.Authority
             request = null;
             if (state.IsAutomaticSoloMatch) return false;
             var source = LastVerifiedV02Source;
-            if (source?.resourceNeeds == null || source.fingerprint == _v02EvaluatedSource ||
+            if (V02CaptureExclusion != "NONE" || source?.resourceNeeds == null || source.fingerprint == _v02EvaluatedSource ||
                 !AEDv2Authority.TryGetV02(MatchId, out var plan, out var revision) || source.planRevision != revision || source.planFingerprint != plan.Fingerprint() ||
                 source.rosterIdentity != AEDv2RosterIdentity || !V02SourceWithinAge(source.sourceEndedAtUtc, DateTime.UtcNow)) return false;
             foreach (var need in source.resourceNeeds.OrderByDescending(x => x.downed).ThenBy(x => x.userId, StringComparer.Ordinal))

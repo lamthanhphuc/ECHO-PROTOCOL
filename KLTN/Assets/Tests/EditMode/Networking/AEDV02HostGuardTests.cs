@@ -10,6 +10,28 @@ namespace EchoProtocol.Networking.Tests
     public sealed class AEDV02HostGuardTests
     {
         [Test]
+        public void V02_AsyncSourceResponseRejectsExcludedAndSupersededCapture()
+        {
+            var runtime = Type.GetType("EchoProtocol.Networking.Authority.MatchAuthorityRuntime, Assembly-CSharp", true);
+            var guard = runtime.GetMethod("V02SourceResponseMatches", BindingFlags.Static | BindingFlags.NonPublic);
+            Assert.That(guard, Is.Not.Null);
+            var match = Guid.NewGuid();
+            object[] args = { match, match, "1:2:roster", "1:2:roster", 4, 4, "NONE" };
+            Assert.That(guard.Invoke(null, args), Is.True);
+            args[6] = "SOURCE_INCOMPLETE";
+            Assert.That(guard.Invoke(null, args), Is.False);
+            args[6] = "INVENTORY_LINEAGE_INVALID";
+            Assert.That(guard.Invoke(null, args), Is.False);
+            args[6] = "DEBUG_GAMEPLAY";
+            Assert.That(guard.Invoke(null, args), Is.False);
+            args[6] = "NONE"; args[5] = 3;
+            Assert.That(guard.Invoke(null, args), Is.False);
+            args[5] = 4; args[3] = "1:3:roster";
+            Assert.That(guard.Invoke(null, args), Is.False);
+            args[3] = "1:2:roster"; args[1] = Guid.NewGuid();
+            Assert.That(guard.Invoke(null, args), Is.False);
+        }
+        [Test]
         public void V02_NativeSceneLoadUsesPilotOnlyConnectionTimeout()
         {
             var source = File.ReadAllText("Assets/_Project/Scripts/Networking/Authority/AEDV02NativeHarness.cs");

@@ -30,6 +30,7 @@ namespace EchoProtocol.Networking.Authority
         private bool? _v02HudAppliedCabinet;
         private string _v02HudStage = "NOT APPLICABLE";
         private string _v02HudReason = "NOT APPLICABLE";
+        private string _v02HudDecisionPoint = "UNKNOWN";
         private string _v02HudApproval = "NOT APPLICABLE";
         private string _v02HudApplication = "NOT APPLICABLE";
         private string _v02HudReceipt = "UNVERIFIED";
@@ -69,6 +70,7 @@ namespace EchoProtocol.Networking.Authority
                 _v02HudInitial = _v02HudPrevious = _v02HudApplied = null;
                 _v02HudInitialCabinet = _v02HudPreviousCabinet = _v02HudAppliedCabinet = null;
                 _v02HudStage = _v02HudReason = _v02HudApproval = _v02HudApplication = "NOT APPLICABLE";
+                _v02HudDecisionPoint = "UNKNOWN";
                 _v02HudReceipt = _v02HudLastAdjustment = "UNVERIFIED";
                 InvalidateV02HudWorldReferences();
             }
@@ -132,6 +134,7 @@ namespace EchoProtocol.Networking.Authority
         {
             _v02HudStage = stage ?? "UNKNOWN";
             _v02HudReason = string.IsNullOrEmpty(reason) ? "UNKNOWN" : reason;
+            _v02HudDecisionPoint = decision?.decisionPoint ?? "UNKNOWN";
             if (stage?.Contains("HOLD") == true)
             {
                 _v02HudApproval = "HOLD";
@@ -193,14 +196,21 @@ namespace EchoProtocol.Networking.Authority
         {
             if (!_v02HudVisible || !Application.IsPlaying(gameObject)) return;
             var originalMatrix = GUI.matrix;
-            GUI.matrix = Matrix4x4.Scale(new Vector3(HudLayoutScale(Screen.width), HudLayoutScale(Screen.width), 1f)) * originalMatrix;
+            var panel = HudPanelRect(Screen.width, Screen.height);
+            float scale = panel.width / 980f;
+            GUI.matrix = Matrix4x4.TRS(new Vector3(panel.x, panel.y, 0f), Quaternion.identity,
+                new Vector3(scale, scale, 1f)) * originalMatrix;
             try
             {
             _v02HudLabel ??= new GUIStyle(GUI.skin.label) { fontSize = 13, wordWrap = false };
-            _v02HudLabel.normal.textColor = Color.white;
-            float x = 14, y = 14, line = 19;
-            GUI.Box(new Rect(x - 5, y - 5, 1110, 465), GUIContent.none);
-            void Row(string text) { GUI.Label(new Rect(x, y, Screen.width - 30, line), text, _v02HudLabel); y += line; }
+            float x = 14, y = 14, line = 18;
+            GUI.Box(new Rect(0, 0, 980, 560), GUIContent.none);
+            void Row(string text, Color? color = null)
+            {
+                _v02HudLabel.normal.textColor = color ?? Color.white;
+                GUI.Label(new Rect(x, y, 952, line), text, _v02HudLabel);
+                y += line;
+            }
 
             var state = NetworkMatchState.Instance;
             AEDV02Plan plan = null;
@@ -215,19 +225,27 @@ namespace EchoProtocol.Networking.Authority
             string readback = stalker == null ? "UNKNOWN" : HudReadbackSource(IsHostBinding,
                 stalker.HasStateAuthorityForDebug, stalker.V02ConsumerRevision > 0, sameConsumerMatch);
             var source = LastVerifiedV02Source;
-            bool currentSource = source != null && DateTime.TryParse(source.sourceEndedAtUtc, out var ended) &&
-                DateTime.UtcNow - ended.ToUniversalTime() <= TimeSpan.FromSeconds(V02EvidenceMaxAge);
+            DateTime ended = default;
+            bool datedSource = source != null && DateTime.TryParse(source.sourceEndedAtUtc, out ended);
+            double sourceAge = datedSource ? (DateTime.UtcNow - ended.ToUniversalTime()).TotalSeconds : double.NaN;
+            bool currentSource = datedSource && sourceAge >= 0 && sourceAge <= V02EvidenceMaxAge;
             string mode = RequestedScenarioResolutionMode == ScenarioResolutionMode.Fixed ? "Fixed" :
                 state == null || !state.HasAppliedScenarioConfig ? "UNKNOWN" :
                 state.ScenarioConfigSourceValue == 0 ? "Fixed Fallback" : "Adaptive";
-            Row("AED V02 DEBUG  |  Ctrl+Shift+0  |  local read-only");
-            Row($"Mode {mode}  |  AED {(V02GameplayActive ? "ENABLED" : IsHostBinding ? "HOLD/INACTIVE" : "HOST STATUS UNKNOWN")}  |  readback {readback}");
-            Row($"Plan revision {(planReady ? revision.ToString() : "NOT APPLICABLE")}  |  consumer plan {(consumerReady ? "MATCHED" : planReady ? "UNVERIFIED" : "NOT APPLICABLE")}");
-            Row($"Zone {(source != null && currentSource ? source.zone.ToString() : "UNKNOWN")}  |  phase {state?.CurrentPhase.ToString() ?? "UNKNOWN"}  |  match {(MatchId == Guid.Empty ? "NOT APPLICABLE" : "ACTIVE")}");
-            Row($"Decision {_v02HudStage}  |  reason {_v02HudReason}");
-            Row($"Approval {_v02HudApproval}  |  application {_v02HudApplication}  |  {_v02HudReceipt}");
+            string window = !V02GameplayActive ? "HOLD_GAMEPLAY_INACTIVE" : state == null ? "HOLD_NO_MATCH_STATE" :
+                _v02DecisionBusy ? "HOLD_DECISION_BUSY" : _v02PendingApproval != null ? "HOLD_RECEIPT_PENDING" :
+                state.V02SafeWindowBlocker();
+            Row("AED DEBUG  /  Ctrl+Shift+0 to hide  /  read only", new Color(.65f, .86f, 1f));
+            Row($"Match: {mode}  |  AED: {(V02GameplayActive ? "ON" : IsHostBinding ? "HOLD" : "HOST UNKNOWN")}  |  source: {readback}");
+            Row($"Plan: {(planReady ? "rev " + revision : "none")}  |  runtime match: {(consumerReady ? "yes" : planReady ? "unverified" : "not applicable")}");
+            Row($"Approved: {_v02HudApproval}  |  Applied: {_v02HudApplication}  |  Evidence: {_v02HudReceipt}");
+            Row($"Latest decision: {_v02HudStage}  |  why: {HudWindowLabel(_v02HudReason)}");
+            Row($"Decision point: {_v02HudDecisionPoint}  |  source age: {(datedSource ? sourceAge.ToString("0.0") + "s" : "UNKNOWN")} / {V02EvidenceMaxAge:0}s");
+            Row($"Capture: {(IsHostBinding ? V02CaptureExclusion : "HOST UNKNOWN")}  |  cause: {(IsHostBinding ? V02CaptureExclusionDetail ?? "none" : "HOST UNKNOWN")}");
+            Row($"Zone: {(source != null && currentSource ? source.zone.ToString() : "UNKNOWN")}  |  phase: {state?.CurrentPhase.ToString() ?? "UNKNOWN"}  |  next change: {HudWindowLabel(window)}");
+            Row("PRESSURE  /  recent gameplay evidence", new Color(.65f, .86f, 1f));
             if (!currentSource || source.players == null || source.players.Length == 0)
-                Row("Pressure UNKNOWN  |  source " + (V02SourceHoldReason ?? "NOT AVAILABLE"));
+                Row("Score: UNKNOWN  |  evidence: " + (V02SourceHoldReason ?? "NOT AVAILABLE"));
             else
             {
                 var strongest = source.players.OrderByDescending(p => p.score).First();
@@ -238,59 +256,98 @@ namespace EchoProtocol.Networking.Authority
                     (strongest.components is not { Length: 5 } || gaps.Contains("MinimumObservation") ||
                      i == 1 && gaps.Contains("MinionDeaths") || i == 3 && (gaps.Contains("ResourceAccess") || gaps.Contains("ResourceNeedOutsideRevive")) ||
                      i == 4 && gaps.Contains("ObjectiveThreatInterruption") ? "UNKNOWN" : strongest.components[i].ToString("0.00"))));
-                Row($"Pressure {(source.pressureComplete ? "VERIFIED " + strongest.score.ToString("0.00") : lowerBound ? "LOWER BOUND " + strongest.score.ToString("0.00") : "UNKNOWN")}  |  missing {(gaps.Length == 0 ? "none" : string.Join(",", gaps))}");
+                Row($"Score: {(source.pressureComplete ? "verified " + strongest.score.ToString("0.00") : lowerBound ? "at least " + strongest.score.ToString("0.00") : "UNKNOWN")}  |  missing evidence: {(gaps.Length == 0 ? "none" : string.Join(", ", gaps.Select(HudChannelLabel)))}");
                 Row(components);
             }
-            string window = !V02GameplayActive ? "HOLD_GAMEPLAY_INACTIVE" : state == null ? "HOLD_NO_MATCH_STATE" :
-                _v02DecisionBusy ? "HOLD_DECISION_BUSY" : _v02PendingApproval != null ? "HOLD_RECEIPT_PENDING" :
-                state.IsV02SafeWindow() ? "OPEN" : "HOLD_SAFE_WINDOW_GATES";
-            Row("Safe window " + window);
+            Row("STALKER  /  actual values from " + readback, new Color(.65f, .86f, 1f));
             void TableRow(string name, string fixedText, string initialText, string previousText, string currentText, string deltaText, bool changed = false)
             {
                 _v02HudLabel.normal.textColor = changed ? Color.yellow : Color.white;
-                float[] positions = { x, x + 238, x + 390, x + 545, x + 710, x + 895 };
+                float[] positions = { x, x + 200, x + 345, x + 490, x + 635, x + 780 };
                 string[] cells = { name, fixedText, initialText, previousText, currentText, deltaText };
                 for (int column = 0; column < cells.Length; column++)
-                    GUI.Label(new Rect(positions[column], y, column == 0 ? 235 : 175, line), cells[column], _v02HudLabel);
+                    GUI.Label(new Rect(positions[column], y, column == 0 ? 190 : column == 5 ? 160 : 140, line), cells[column], _v02HudLabel);
                 y += line;
             }
-            TableRow("Parameter", "Fixed Baseline", "Match Initial", "Previous Applied", "Current Effective", "Delta");
+            TableRow("Setting", "Fixed", "At start", "Before", "Now", "Change");
             var actualValues = readback == "UNKNOWN" ? null : HudConsumerValues(stalker, readback == "HOST LIVE");
             for (int i = 0; i < HudStalkerKeys.Length; i++)
             {
                 double? fixedValue = IsHostBinding && HasBinding ? V02Baseline(HudStalkerKeys[i]) : null;
                 double? initial = _v02HudInitial?[i], previous = _v02HudPrevious?[i], actual = actualValues?[i];
                 double? delta = actual - (previous ?? fixedValue);
-                TableRow(HudStalkerKeys[i].ToString(), HudValue(fixedValue), HudValue(initial), HudValue(previous),
+                TableRow(HudStalkerLabel(HudStalkerKeys[i]), HudValue(fixedValue), HudValue(initial), HudValue(previous),
                     HudValue(actual), HudValue(delta), delta.HasValue && Math.Abs(delta.Value) > .0001);
             }
-            _v02HudLabel.normal.textColor = Color.white;
             bool? cabinet = planReady ? plan.Get(AEDV02Key.CabinetAmbushEnabled) == 1 : null;
             Row(HudCabinetSummary(_v02HudInitialCabinet, _v02HudPreviousCabinet, cabinet,
                 stalker == null ? "UNKNOWN" : ((AEDV02CabinetPhase)stalker.CabinetPhaseValue).ToString()));
-            _v02HudLabel.normal.textColor = Color.white;
             var agent = stalker?.GetComponentInChildren<NavMeshAgent>();
-            Row($"Stalker state {(stalker == null ? "UNKNOWN" : stalker.ReplicatedState.ToString())}  |  target {(stalker == null ? "UNKNOWN" : stalker.TargetPlayer.IsRealPlayer ? "PRESENT" : "NONE")}  |  movement {(agent == null ? "UNKNOWN" : agent.velocity.magnitude.ToString("0.00"))} m/s");
-            Row("Minions " + string.Join("  ", Enumerable.Range(1, 3).Select(zone =>
+            Row($"Live: {(stalker == null ? "UNKNOWN" : stalker.ReplicatedState.ToString())}  |  target: {(stalker == null ? "UNKNOWN" : stalker.TargetPlayer.IsRealPlayer ? "player" : "none")}  |  moving: {(agent == null ? "UNKNOWN" : agent.velocity.magnitude.ToString("0.00"))} m/s");
+            Row("TEAM SUPPORT  /  actual world state", new Color(.65f, .86f, 1f));
+            Row("Minions active / cap: " + string.Join("  ", Enumerable.Range(1, 3).Select(zone =>
             {
                 int index = zone - 1;
                 return "Z" + zone + " " + (_v02HudMinionKnown[index] ? _v02HudMinionCounts[index].ToString() : "UNKNOWN") + "/" +
                     (_v02HudMinionCaps[index]?.ToString("0") ?? "UNKNOWN");
             })));
             var supply = _bootstrap?.Runner == null ? null : TeamToolWorldSpawn.ReadV02Supply(_bootstrap.Runner, MatchId);
-            Row($"ResourceGrade {(supply == null ? "UNKNOWN" : supply.ReservationGrade.ToString())}  |  OptionalToolBudget {(supply == null ? "UNKNOWN" : supply.OptionalBudget.ToString())}");
-            Row($"SupportTool verified use {(currentSource ? (AEDV02PilotOpportunities.OrdinarySupportQuota - source.ordinarySupportRemaining).ToString() : "UNKNOWN")} ordinary / {(currentSource ? (AEDV02PilotOpportunities.EmergencySupportQuota - source.emergencySupportRemaining).ToString() : "UNKNOWN")} emergency  |  remaining {(currentSource ? source.ordinarySupportRemaining.ToString() : "UNKNOWN")}/{(currentSource ? source.emergencySupportRemaining.ToString() : "UNKNOWN")}");
-            Row("Last verified adjustment: " + _v02HudLastAdjustment);
-            Row("Yellow = changed parameter; Delta vs previous applied or fixed baseline. Gameplay effect requires separate evidence.");
+            Row($"Supplies: grade {(supply == null ? "UNKNOWN" : supply.ReservationGrade.ToString())}  |  optional tool budget {(supply == null ? "UNKNOWN" : supply.OptionalBudget.ToString())}");
+            Row($"Support used: {(currentSource ? (AEDV02PilotOpportunities.OrdinarySupportQuota - source.ordinarySupportRemaining).ToString() : "UNKNOWN")} ordinary / {(currentSource ? (AEDV02PilotOpportunities.EmergencySupportQuota - source.emergencySupportRemaining).ToString() : "UNKNOWN")} emergency  |  left: {(currentSource ? source.ordinarySupportRemaining.ToString() : "UNKNOWN")}/{(currentSource ? source.emergencySupportRemaining.ToString() : "UNKNOWN")}");
+            Row("Last adjustment: " + _v02HudLastAdjustment);
+            Row("Parameter / receipt / gameplay: " + _v02HudApplication + " / " + _v02HudReceipt + " / UNVERIFIED");
+            Row("Yellow = setting changed. Gameplay effect needs separate evidence.", new Color(.8f, .8f, .8f));
             }
             finally { GUI.matrix = originalMatrix; }
         }
 
-        private static float HudLayoutScale(int width) => Mathf.Min(1f, Mathf.Max(0.1f, (width - 20f) / 1110f));
+        private static Rect HudPanelRect(int width, int height)
+        {
+            const float margin = 12f;
+            float reservedLeft = width * .33f;
+            float scale = Mathf.Min(1f, Mathf.Max(0f, (width - reservedLeft - 2f * margin) / 980f),
+                Mathf.Max(0f, (height - 2f * margin) / 560f));
+            return new Rect(width - margin - 980f * scale, margin, 980f * scale, 560f * scale);
+        }
         private static string HudValue(double? value) => value.HasValue ? value.Value.ToString("0.00") : "UNKNOWN";
+        private static string HudWindowLabel(string reason) => reason switch
+        {
+            "OPEN" => "open",
+            "HOLD_GAMEPLAY_INACTIVE" => "AED inactive",
+            "HOLD_NO_MATCH_STATE" => "match state unknown",
+            "HOLD_DECISION_BUSY" => "decision in progress",
+            "HOLD_RECEIPT_PENDING" => "waiting for receipt",
+            "HOLD_MATCH_NOT_RUNNING_OR_NOT_HOST" => "match not running or not Host",
+            "HOLD_MINION_ENGAGED" => "minion pursuing a player",
+            "HOLD_OBJECTIVE_BUSY" => "objective in progress",
+            "HOLD_ROSTER_OR_OBJECTIVE_BUSY" => "roster changed or objective in progress",
+            "HOLD_STALKER_ENGAGED" => "Stalker encounter active",
+            "HOLD_PLAYER_UNSAFE" => "player down, caught or reviving",
+            "HOLD_SAFE_WINDOW_GATES" => "waiting for safe window",
+            _ => reason
+        };
+        private static string HudStalkerLabel(AEDV02Key key) => key switch
+        {
+            AEDV02Key.ChaseSpeed => "Chase speed (m/s)",
+            AEDV02Key.DetectionAcquireSeconds => "Detect time (s)",
+            AEDV02Key.HearingMultiplier => "Hearing (x)",
+            AEDV02Key.SearchSeconds => "Search time (s)",
+            AEDV02Key.PostChaseCooldownSeconds => "After-chase pause (s)",
+            AEDV02Key.SpecialCooldownSeconds => "Special pause (s)",
+            _ => key.ToString()
+        };
+        private static string HudChannelLabel(string channel) => channel switch
+        {
+            "ResourceAccess" => "resource routes",
+            "ResourceNeedOutsideRevive" => "resource need",
+            "MinimumObservation" => "observation time",
+            "MinionDeaths" => "minion events",
+            "ObjectiveThreatInterruption" => "objective interruptions",
+            _ => channel
+        };
         private static string HudFlag(bool? value) => value.HasValue ? value.Value ? "ON" : "OFF" : "UNKNOWN";
         private static string HudCabinetSummary(bool? initial, bool? previous, bool? current, string encounterPhase) =>
-            $"Cabinet POLICY PERMISSION initial {HudFlag(initial)}  |  previous {HudFlag(previous)}  |  current {HudFlag(current)}  |  actual encounter phase {encounterPhase}";
+            $"Cabinet permission: start {HudFlag(initial)}  |  before {HudFlag(previous)}  |  now {HudFlag(current)}  |  actual encounter: {encounterPhase}";
     }
 }
 #endif

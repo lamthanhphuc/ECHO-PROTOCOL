@@ -1362,6 +1362,10 @@ namespace EchoProtocol.Networking
                 pickupId = default;
                 return false;
             }
+            // The stolen pickup is a new network instance. Record its parent before the
+            // carrier and causal-impact events inspect the authoritative tool lineage.
+            MatchAuthorityRuntime.Instance?.RecordPhase8ToolDrop(
+                pickupId, Object.InputAuthority, state.ToolId, state.TeamToolUsesRemaining, Runner.Tick.Raw);
             interactable.BeginMonsterCarryAuthoritative(monsterId);
             bool preserveCooldown =
                 state.ToolId == LobbyPlayerState.CoreStabilizerToolId;

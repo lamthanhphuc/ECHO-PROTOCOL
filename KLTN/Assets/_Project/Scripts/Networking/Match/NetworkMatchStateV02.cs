@@ -282,23 +282,28 @@ namespace EchoProtocol.Networking
             });
         }
 
-        public bool IsV02SafeWindow() => IsV02Window(false);
-        public bool IsV02SupportWindow() => IsV02Window(true);
-        private bool IsV02Window(bool emergency)
+        public bool IsV02SafeWindow() => V02WindowBlocker(false) == null;
+        public bool IsV02SupportWindow() => V02WindowBlocker(true) == null;
+        public string V02SafeWindowBlocker() => V02WindowBlocker(false) ?? "OPEN";
+        private string V02WindowBlocker(bool emergency)
         {
-            if (Runner == null || Object == null || !Object.IsValid || !Object.HasStateAuthority || Status != NetworkMatchStatus.Running ||
-                FindObjectsByType<EchoProtocol.AI.Minions.CreepMinionRuntime>().Any(x => x.Runner == Runner &&
-                    x.State is EchoProtocol.AI.Minions.CreepMinionState.Track or EchoProtocol.AI.Minions.CreepMinionState.Harass) ||
-                IsSecurityHoldRunning || IsZone3Charging) return false;
+            if (Runner == null || Object == null || !Object.IsValid || !Object.HasStateAuthority || Status != NetworkMatchStatus.Running)
+                return "HOLD_MATCH_NOT_RUNNING_OR_NOT_HOST";
+            if (FindObjectsByType<EchoProtocol.AI.Minions.CreepMinionRuntime>().Any(x => x.Runner == Runner &&
+                    x.State is EchoProtocol.AI.Minions.CreepMinionState.Track or EchoProtocol.AI.Minions.CreepMinionState.Harass))
+                return "HOLD_MINION_ENGAGED";
+            if (IsSecurityHoldRunning || IsZone3Charging) return "HOLD_OBJECTIVE_BUSY";
             var authority = MatchAuthorityRuntime.Instance;
             if (authority == null || Runner.ActivePlayers.Count() != authority.BoundPlayerCount || RelayA1Operator.IsRealPlayer || RelayA2Operator.IsRealPlayer ||
-                RelayB1Operator.IsRealPlayer || RelayB2Operator.IsRealPlayer || Zone3Pusher.IsRealPlayer || Zone3RefuelOperator.IsRealPlayer) return false;
+                RelayB1Operator.IsRealPlayer || RelayB2Operator.IsRealPlayer || Zone3Pusher.IsRealPlayer || Zone3RefuelOperator.IsRealPlayer)
+                return "HOLD_ROSTER_OR_OBJECTIVE_BUSY";
             var stalkers = FindObjectsByType<StalkerFusionRuntime>().Where(x => x.Runner == Runner).ToArray();
-            if (stalkers.Length == 0 || stalkers.Any(x => !x.IsV02SafeForApply)) return false;
+            if (stalkers.Length == 0 || stalkers.Any(x => !x.IsV02SafeForApply)) return "HOLD_STALKER_ENGAGED";
             foreach (var player in Runner.ActivePlayers)
                 if (!Runner.TryGetPlayerObject(player, out var obj) || !obj.TryGetComponent<NetworkPlayerLifeState>(out var life) ||
-                    !emergency && (life.IsDowned || life.IsEliminated) || life.IsCaught || life.IsReviveInProgress) return false;
-            return true;
+                    !emergency && (life.IsDowned || life.IsEliminated) || life.IsCaught || life.IsReviveInProgress)
+                    return "HOLD_PLAYER_UNSAFE";
+            return null;
         }
         public bool PreviewV02ResourceGrade(int grade, out AEDV02ProposedReservationDto[] proof)
         {
@@ -325,7 +330,7 @@ namespace EchoProtocol.Networking
                 authority.RequestedScenarioResolutionMode != ScenarioResolutionMode.Adaptive || authority.Difficulty != MatchDifficulty.Normal ||
                 snapshot == null || request.snapshotId != snapshot.SnapshotId.ToString("D") || request.snapshotFingerprint != snapshot.SnapshotFingerprint ||
                 request.expectedPlanRevision != AEDV02PlanRevision) return false;
-            if (authority.Phase8DebugEvidenceInvalidated || authority.Phase8InventoryEvidenceInvalidated)
+            if (authority.V02CaptureExclusion != "NONE")
             { reason = "HOLD_SOURCE_CAPTURE_EXCLUDED"; return false; }
             if (!AEDv2GameplayBridge.IsNormalCompatible()) { reason = "HOLD_FIXED_BASELINE_DRIFT"; return false; }
             if (request.planValues == null) return false;
