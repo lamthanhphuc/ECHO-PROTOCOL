@@ -17,7 +17,7 @@ public sealed record RewardMatchSnapshot(
     IReadOnlyList<RewardPlayerSnapshot> Players,
     string? MapId = null,
     string? Difficulty = null,
-    int? SalvageCompletedLevels = null, int? SalvageCompletedDays = null, bool SalvageUsedDebugCheats = false);
+    int? SalvageCompletedLevels = null, int? SalvageCompletedDays = null, bool SalvageUsedDebugCheats = false, int SalvageRewardStartDays = 0);
 
 public sealed record RewardPlayerSnapshot(
     Guid UserId,

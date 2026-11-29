@@ -107853,8 +107853,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 484251488}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.0002798359, y: 0.000000029802322, z: -4.0745363e-10, w: 1}
-  m_LocalPosition: {x: -0.0000013113022, y: 0.0075058714, z: 0.7999623}
+  m_LocalRotation: {x: 0.010952816, y: 0.00000028312206, z: -0.000000039115548, w: 0.99994004}
+  m_LocalPosition: {x: -0.0000015795231, y: 0.06375161, z: 0.5160846}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -124693,8 +124693,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 571372635}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.0046580643, y: 0.11870863, z: -0.0005568964, w: 0.9929181}
-  m_LocalPosition: {x: 63.59, y: 2.733334, z: -135.43001}
+  m_LocalRotation: {x: -0.0080162315, y: 0.98957336, z: -0.060889285, w: -0.1302799}
+  m_LocalPosition: {x: 25.591354, y: 3.3200002, z: -341.61816}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -124714,7 +124714,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::EchoProtocol.Cinematics.OpeningCutsceneShotAnchor
   shotIndex: 1
-  source: {fileID: 1111200804}
+  source: {fileID: 1386642409}
   end: {fileID: 484251489}
 --- !u!1001 &571783224
 PrefabInstance:
@@ -298903,6 +298903,7 @@ MonoBehaviour:
   _audio: {fileID: 1457904522}
   _fillLight: {fileID: 1700955876}
   _presentation: {fileID: 1399954523}
+  _shotVisuals: []
 --- !u!114 &1399954523
 MonoBehaviour:
   m_ObjectHideFlags: 0

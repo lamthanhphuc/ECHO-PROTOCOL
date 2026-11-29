@@ -953,7 +953,8 @@ namespace EchoProtocol.AI.Stalker.Networking
                 var isStabilizerProtected =
                     lobbyState != null
                     && lobbyState.IsStabilizerBuffed
-                    || EchoProtocol.Salvage.SalvageRunState.ProtectedFromEnemies(playerObject.gameObject);
+                    || EchoProtocol.Salvage.SalvageRunState.ProtectedFromEnemies(playerObject.gameObject)
+                    || (EchoProtocol.Salvage.SalvageSite.IsActive && (isDowned || lifeState != null && !lifeState.CanInitiateAction));
 
                 if (isStabilizerProtected)
                 {
@@ -1628,7 +1629,8 @@ namespace EchoProtocol.AI.Stalker.Networking
                     Runner,
                     lifecycle.IdentityRegistry,
                     OnPlayerDownedByStalkerAuthoritative,
-                    OnStalkerHitAppliedAuthoritative);
+                    OnStalkerHitAppliedAuthoritative,
+                    transform);
             if (controller.AttackConsequenceSink == null
                 || controller.AttackConsequenceSink is StalkerDiagnosticAttackConsequenceSink)
             {
@@ -1667,6 +1669,7 @@ namespace EchoProtocol.AI.Stalker.Networking
                     AEDPursuitFactKindV1.Eliminated, occurrence + ":eliminated",
                     tick, "STALKER_DIRECT_HIT", true);
 
+            if (EchoProtocol.Salvage.SalvageSite.IsActive) return;
             var episodeId = controller.ActiveAttackEpisodeId.Value;
             Debug.Log($"[Stalker] Hit committed for {targetPlayer}, bite episode {episodeId}.");
             TryPresentStalkerBite(targetPlayer, episodeId, false);
@@ -1685,7 +1688,7 @@ namespace EchoProtocol.AI.Stalker.Networking
 
         private void TryPresentStalkerBite(PlayerRef targetPlayer, long episodeId, bool warnIfMissing)
         {
-            if (Runner == null
+            if (EchoProtocol.Salvage.SalvageSite.IsActive || Runner == null
                 || !Runner.IsRunning
                 || !targetPlayer.IsRealPlayer
                 || Runner.LocalPlayer != targetPlayer
@@ -1743,7 +1746,7 @@ namespace EchoProtocol.AI.Stalker.Networking
         private void OnPlayerDownedByStalkerAuthoritative(
             StalkerDownedPlayerFact fact)
         {
-            if (AlienHuntMission.Instance) return;
+            if (AlienHuntMission.Instance || EchoProtocol.Salvage.SalvageSite.IsActive) return;
             if (Object == null
                 || !Object.HasStateAuthority
                 || !fact.IsValid)

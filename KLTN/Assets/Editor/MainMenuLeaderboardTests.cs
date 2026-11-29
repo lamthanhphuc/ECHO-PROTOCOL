@@ -198,6 +198,7 @@ namespace EchoProtocol.UI.Tests
             var visuals = Resources.Load<LeaderboardArchiveVisuals>("LeaderboardArchive/Visuals");
             Assert.That(visuals, Is.Not.Null);
             Assert.That(heading.font, Is.SameAs(visuals.headingFont));
+            Assert.That(heading.font.HasCharacter('Ế'), Is.True, "The heading font must render Vietnamese accents.");
             Assert.That(accent.color.a, Is.GreaterThan(0f));
         }
 

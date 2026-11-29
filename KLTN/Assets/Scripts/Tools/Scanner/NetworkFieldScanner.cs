@@ -93,6 +93,14 @@ namespace EchoProtocol.Tools.Scanner
 
         private readonly List<Vector3> _radarOffsets = new List<Vector3>();
         public System.Collections.Generic.IReadOnlyList<Vector3> RadarOffsets => _radarOffsets;
+        private readonly List<(Vector3 Position, int Definition)> _salvageCargoHits = new();
+        internal IReadOnlyList<(Vector3 Position, int Definition)> SalvageCargoHits => _salvageCargoHits;
+
+        private void RecordSalvageCargoHit(ICoreScanCandidate candidate, bool _)
+        {
+            if (candidate is EchoProtocol.Salvage.SalvageScrap scrap && scrap.TryPresentationCargo(out var cargo))
+                _salvageCargoHits.Add((scrap.WorldPosition, cargo.Definition));
+        }
         public float LastRadarSampleTime { get; private set; }
 
         private FieldScannerTuning _remoteTuning;
@@ -443,6 +451,7 @@ namespace EchoProtocol.Tools.Scanner
 
         private void PerformRealtimeScan()
         {
+            _salvageCargoHits.Clear();
             LastRadarSampleTime = Time.time;
             Vector3 origin = transform.position;
             Vector3 forward = transform.forward;
@@ -460,7 +469,8 @@ namespace EchoProtocol.Tools.Scanner
                     origin,
                     forward,
                     coreCandidates,
-                    Tuning, radarOffsets: _radarOffsets);
+                    Tuning, radarOffsets: _radarOffsets,
+                    observedCandidate: EchoProtocol.Salvage.SalvageSite.IsActive ? RecordSalvageCargoHit : null);
 
                 _lastLocalCoreResult = result;
                 _lastLocalMotionResult = MotionScanResult.Empty;
@@ -491,7 +501,7 @@ namespace EchoProtocol.Tools.Scanner
                 var state = GetComponent<LobbyPlayerState>();
                 if (run == null || state == null || state.Object == null || !state.Object.IsValid) return false;
                 int seat = run.Seat(state.Object.InputAuthority);
-                return seat >= 0 && run.Crew[seat].Selected == 4 && state.ToolId == LobbyPlayerState.FieldScannerToolId;
+                return seat >= 0 && run.Crew[seat].ScannerOpen;
             }
             var lobbyState = GetComponent<LobbyPlayerState>();
             if (lobbyState != null && lobbyState.Object != null && lobbyState.Object.IsValid && lobbyState.ToolId == 1)
@@ -887,6 +897,7 @@ namespace EchoProtocol.Tools.Scanner
         private void ClearLocalResult()
         {
             _radarOffsets.Clear();
+            _salvageCargoHits.Clear();
             _hasLocalActiveResult = false;
             _localResultTimer = 0f;
             _lastLocalCoreResult = CoreScanResult.Empty;
@@ -1223,7 +1234,29 @@ namespace EchoProtocol.Tools.Scanner
                 }
             }
 
+            if (EchoProtocol.Salvage.SalvageSite.IsActive)
+            {
+                var run = EchoProtocol.Salvage.SalvageRunState.Instance;
+                if (run != null && run.Object != null && run.Object.IsValid && run.Runner == Runner)
+                {
+                    foreach (var id in run.EnemyIds)
+                        if (id.IsValid && Runner.TryFindObject(id, out var enemy)
+                            && enemy.TryGetComponent<EchoProtocol.AI.Minions.CreepMinionRuntime>(out var minion))
+                            targets.Add(new SalvageMinionMotionTarget(minion));
+                }
+            }
             return targets;
+        }
+
+        private sealed class SalvageMinionMotionTarget : IMotionScannable
+        {
+            private readonly EchoProtocol.AI.Minions.CreepMinionRuntime _minion;
+            public SalvageMinionMotionTarget(EchoProtocol.AI.Minions.CreepMinionRuntime minion) => _minion = minion;
+            public int TargetId => _minion.Object.Id.GetHashCode();
+            public Vector3 WorldPosition => _minion.transform.position;
+            public bool IsActiveTarget => _minion != null && _minion.isActiveAndEnabled && _minion.Object != null && _minion.Object.IsValid;
+            public bool IsMoving => IsActiveTarget && _minion.IsMoving;
+            public float CurrentSpeed => IsMoving ? 1f : 0f;
         }
 
         private sealed class NetworkPickupItemCandidateAdapter : ICoreScanCandidate

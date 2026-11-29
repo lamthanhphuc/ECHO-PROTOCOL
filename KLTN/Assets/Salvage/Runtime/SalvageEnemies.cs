@@ -68,7 +68,18 @@ namespace EchoProtocol.Salvage
         [Networked,Capacity(4)] public NetworkArray<TickTimer> EnemyHitTimers=>default;
         [Networked,Capacity(4)] public NetworkArray<TickTimer> MinionHitTimers=>default;
         private readonly Vector3[] _enemyLastCrewPositions=new Vector3[4];
+        private readonly RaycastHit[] _enemyHitObstructions = new RaycastHit[16];
         private float _enemyNoiseAt;
+        internal void RebindMigratedEnemies(System.Collections.Generic.IReadOnlyDictionary<NetworkId, NetworkObject> restored)
+        {
+            StalkerId = RestoredEnemyId(StalkerId);
+            for (int slot = 0; slot < EnemyIds.Length; slot++)
+                EnemyIds.Set(slot, RestoredEnemyId(EnemyIds[slot]));
+
+            NetworkId RestoredEnemyId(NetworkId previousId) =>
+                previousId.IsValid && restored.TryGetValue(previousId, out var enemy) && enemy.IsValid
+                    ? enemy.Id : default;
+        }
         public static bool EnemySafe(Vector3 point)
         { var r=Instance;return SalvageSite.IsActive&&r!=null&&r.Site!=null&&r.Site.Contains(point); }
         public static bool ProtectedFromEnemies(GameObject player)=>SalvageSite.IsActive&&Instance!=null
@@ -76,17 +87,25 @@ namespace EchoProtocol.Salvage
         public static int MainEnemyLimit(int level,int crew,int rooms)=>Math.Min(rooms>=8?3:2,
             Math.Min(crew<=2?2:3,level<5?1:level<8?2:3));
         public static int MinionLimit(int level,int crew)=>Math.Min(crew<=2?4:6,level<3?2:level<5?3:level<8?4:6);
+        public static float MainEnemyDamage(int day)=>day<5?25:day<8?30:35+2f*Mathf.Max(0,day-8);
         public bool TryEnemyHit(NetworkPlayerLifeState victim,Vector3 origin)
         {
             if(!Object.HasStateAuthority||Phase!=SalvagePhase.InDay||victim==null||victim.Runner!=Runner
                 ||ProtectedFromEnemies(victim.gameObject))return false;
             int seat=Seat(victim.Object.InputAuthority);
             if(seat<0||!EnemyHitTimers[seat].ExpiredOrNotRunning(Runner)||Vector3.Distance(origin,victim.transform.position)>3.2f)return false;
-            var eye=origin+Vector3.up;var end=victim.transform.position+Vector3.up;
-            if(Physics.Linecast(eye,end,out var hit,~0,QueryTriggerInteraction.Ignore)
-                &&hit.collider.GetComponentInParent<NetworkPlayerLifeState>()!=victim&&hit.distance>.25f)return false;
-            if(!victim.TryApplyAuthoritativeDamage(Cycle<5?25:Cycle<8?30:35,"SALVAGE_MONSTER",origin))return false;
-            EnemyHitTimers.Set(seat,TickTimer.CreateFromSeconds(Runner,3));return true;
+            var eye = origin + Vector3.up;
+            var delta = victim.transform.position + Vector3.up - eye;
+            int obstructions = Physics.RaycastNonAlloc(eye, delta.normalized, _enemyHitObstructions, delta.magnitude,
+                ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < obstructions; i++)
+            {
+                var collider = _enemyHitObstructions[i].collider;
+                if (collider.GetComponentInParent<SalvageEnemy>() == null
+                    && collider.GetComponentInParent<NetworkPlayerLifeState>() != victim) return false;
+            }
+            if(!victim.TryApplyAuthoritativeDamage(MainEnemyDamage(Cycle),"SALVAGE_MONSTER",origin))return false;
+            EnemyHitTimers.Set(seat,TickTimer.CreateFromSeconds(Runner,1.15f));return true;
         }
         public bool ReserveMinionHit(NetworkPlayerLifeState victim)
         {
@@ -117,29 +136,55 @@ namespace EchoProtocol.Salvage
                 }
             }
             if(Phase!=SalvagePhase.InDay||!LocalMapReady||!EnemySpawnTimer.Expired(Runner))return;
-            EnemySpawnTimer=TickTimer.CreateFromSeconds(Runner,20);
+            EnemySpawnTimer=TickTimer.CreateFromSeconds(Runner,4);
             int mains=MainEnemyLimit(Cycle,CrewAtCycleStart,MapPlacementCount-1),minions=MinionLimit(Cycle,CrewAtCycleStart);
             for(int slot=0;slot<mains+minions;slot++)
             {
-                if(EnemyIds[slot].IsValid)continue;
+                if (EnemyIds[slot].IsValid && Runner.TryFindObject(EnemyIds[slot], out _)) continue;
                 bool main=slot<mains;var prefabs=main?Site.MainEnemyPrefabs:Site.MinionPrefabs;
-                if(prefabs==null||prefabs.Length==0)return;
+                if(prefabs==null||prefabs.Length==0)continue;
                 var random=new System.Random(unchecked(MapSeed+slot*7919));
                 var anchors=Site.RandomMap.NavigationSamples.Where(t=>!EnemySafe(t.position)).OrderBy(_=>random.Next()).ToArray();
+                Vector3 spawn = default;
+                float bestScore = float.NegativeInfinity;
+                if (!NavMesh.SamplePosition(Site.CrewPosition(0), out var baseNav, 3, NavMesh.AllAreas)) return;
+                var path = new NavMeshPath();
                 foreach(var anchor in anchors)
                 {
                     if(!NavMesh.SamplePosition(anchor.position,out var nav,2,NavMesh.AllAreas)||EnemySafe(nav.position))continue;
-                    bool safe=true;
-                    for(int s=0;s<4;s++) {var p=Player(s);if(p==null)continue;var path=new NavMeshPath();
-                        if(!NavMesh.CalculatePath(p.transform.position,nav.position,NavMesh.AllAreas,path)||path.status!=NavMeshPathStatus.PathComplete){safe=false;break;}
-                        float distance=0;for(int k=1;k<path.corners.Length;k++)distance+=Vector3.Distance(path.corners[k-1],path.corners[k]);
-                        if(distance<18||Vector3.Distance(p.transform.position,nav.position)<12
-                            ||!Physics.Linecast(p.transform.position+Vector3.up*1.5f,nav.position+Vector3.up,~0,QueryTriggerInteraction.Ignore)){safe=false;break;}}
-                    if(!safe)continue;
-                    int variant=main?Math.Abs((MapSeed%3+slot)%3):slot-mains;
-                    var obj=Runner.Spawn(prefabs[variant%prefabs.Length],nav.position,Quaternion.identity,null);
-                    EnemyIds.Set(slot,obj.Id);if(main&&!StalkerId.IsValid)StalkerId=obj.Id;return;
+                    if (!NavMesh.CalculatePath(baseNav.position, nav.position, NavMesh.AllAreas, path)
+                        || path.status != NavMeshPathStatus.PathComplete) continue;
+                    bool clear = true;
+                    foreach (var id in EnemyIds)
+                        if (id.IsValid && Runner.TryFindObject(id, out var enemy)
+                            && Vector3.Distance(enemy.transform.position, nav.position) < 6)
+                        { clear = false; break; }
+                    if (!clear) continue;
+                    float closest = 50;
+                    int exposed = 0;
+                    for (int s = 0; s < Crew.Length; s++)
+                    {
+                        var player = Player(s);
+                        if (player == null || !IsConnected(s) || !player.TryGetComponent<NetworkPlayerLifeState>(out var life)
+                            || !life.CanInitiateAction) continue;
+                        closest = Mathf.Min(closest, Vector3.Distance(player.transform.position, nav.position));
+                        var eye = player.transform.position + Vector3.up * 1.5f;
+                        if (!Physics.Linecast(eye, nav.position + Vector3.up, ~0, QueryTriggerInteraction.Ignore))
+                            exposed++;
+                    }
+                    if (closest < (exposed > 0 ? 18 : 10)) continue;
+                    float score = -Mathf.Abs(closest - 24f) - exposed * 30f;
+                    if (score <= bestScore) continue;
+                    spawn = nav.position;
+                    bestScore = score;
                 }
+                if (float.IsNegativeInfinity(bestScore)) continue;
+                int variant=main?Math.Abs((MapSeed%3+slot)%3):slot-mains;
+                var obj=Runner.Spawn(prefabs[variant%prefabs.Length],spawn,Quaternion.identity,null);
+                if (obj == null) continue;
+                EnemyIds.Set(slot,obj.Id);
+                if (main && (!StalkerId.IsValid || !Runner.TryFindObject(StalkerId, out _))) StalkerId = obj.Id;
+                EnemySpawnTimer = TickTimer.CreateFromSeconds(Runner, 18);
                 return;
             }
         }

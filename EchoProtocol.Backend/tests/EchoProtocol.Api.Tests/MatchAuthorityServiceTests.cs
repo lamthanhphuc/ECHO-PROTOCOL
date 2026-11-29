@@ -13,8 +13,10 @@ namespace EchoProtocol.Api.Tests;
 
 public sealed class MatchAuthorityServiceTests
 {
-    [Fact]
-    public async Task SalvageSceneUsesAuthenticatedStartAndStaysOutsideRewardLearningData()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SalvageSceneUsesAuthenticatedStartAndStaysOutsideRewardLearningData(bool supportsDaily)
     {
         await using var db = CreateDb(); var service = CreateService(db); var host = Guid.NewGuid();
         var created = await service.CreateAsync(host, new CreateMatchAuthorityRequest
@@ -22,13 +24,14 @@ public sealed class MatchAuthorityServiceTests
         var id = created.Data!.MatchId;
         await BindAsync(service, host, host, id, "recovery-core", 1);
         var started = await service.StartAsync(host, id, CancellationToken.None, new StartMatchAuthorityRequest
-            { MapId = MatchContentCatalog.SalvageMap, Difficulty = "NORMAL" });
+            { MapId = MatchContentCatalog.SalvageMap, Difficulty = "NORMAL", SupportsSalvageDaily = supportsDaily });
         Assert.True(started.IsSuccess, started.Message);
         var match = await db.MatchAuthorityBindings.SingleAsync(x => x.MatchId == id);
         Assert.Equal(MatchContentCatalog.SalvageMap, match.MapId);
         Assert.Equal(RemoteFixedBalanceContract.TestOnly, match.MatchDataPolicy);
-        Assert.Equal(SalvageRewardPolicy.PolicyVersion, match.RewardPolicyVersion);
-        Assert.Equal(SalvageProgressionPolicy.PolicyVersion, match.ProgressionPolicyVersion);
+        Assert.Equal(supportsDaily ? SalvageDailyRewardPolicy.PolicyVersion : SalvageRewardPolicy.PolicyVersion, match.RewardPolicyVersion);
+        Assert.Equal(supportsDaily ? SalvageDailyProgressionPolicy.PolicyVersion : SalvageProgressionPolicy.PolicyVersion, match.ProgressionPolicyVersion);
+        Assert.Equal(match.RewardPolicyVersion, started.Data!.RewardPolicyVersion);
     }
     [Fact]
     public async Task LastPlayerDisconnectStopsRoomWithoutResult()

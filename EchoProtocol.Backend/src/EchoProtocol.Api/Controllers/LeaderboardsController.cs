@@ -23,7 +23,8 @@ public sealed class LeaderboardsController : ControllerBase
         [FromQuery] string? difficulty = null,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 10,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        [FromQuery] bool salvageDays = false)
     {
         if (!Enum.TryParse<LeaderboardMode>(mode, ignoreCase: true, out var parsedMode)
             || !Enum.IsDefined(parsedMode)
@@ -43,7 +44,8 @@ public sealed class LeaderboardsController : ControllerBase
             difficulty!.ToUpperInvariant(),
             page,
             pageSize,
-            cancellationToken);
+            cancellationToken,
+            salvageDays);
         return Ok(ApiResponse<LeaderboardPageResponse>.Ok(result));
     }
 }

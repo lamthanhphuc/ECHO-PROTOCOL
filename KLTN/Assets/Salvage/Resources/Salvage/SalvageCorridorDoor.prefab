@@ -171,6 +171,7 @@ GameObject:
   - component: {fileID: 6816361423002563008}
   - component: {fileID: 7738061497458226142}
   - component: {fileID: 880895561199571438}
+  - component: {fileID: 7630209871557792629}
   m_Layer: 0
   m_Name: SalvageCorridorDoor
   m_TagString: Untagged
@@ -209,9 +210,10 @@ MonoBehaviour:
   SortKey: 1087881002
   SendPriority: 1
   EnableInterpolation: 1
-  Flags: 2
+  Flags: 258
   NestedObjects: []
   NetworkedBehaviours:
+  - {fileID: 7630209871557792629}
   - {fileID: 880895561199571438}
   ForceRemoteRenderTimeframe: 0
 --- !u!114 &880895561199571438
@@ -246,12 +248,52 @@ MonoBehaviour:
   _doorJammerPrefab: {fileID: 1000000000000000003, guid: f774535e39a54c0d98fd3d28e2809860, type: 3}
   _doorBreakClip: {fileID: 8300000, guid: 987c306eb8e3398478ccbc78171615a0, type: 3}
   _jammerDeployClip: {fileID: 8300000, guid: df3ce9aa1b04a6b4ba76e9bd36ff97c9, type: 3}
-  _startsOpen: 0
+  _startsOpen: 1
   _startsLocked: 0
   _startsBroken: 0
   _State: 0
   _ActiveJammerId:
     Raw: 0
+--- !u!114 &7630209871557792629
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2366276375160031791}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 158639473, guid: e725a070cec140c4caffb81624c8c787, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Fusion.Runtime.dll::Fusion.NetworkTransform
+  _stateAuthorityChangeErrorCorrectionDelta: 0
+  SyncScale: 0
+  SyncParent: 0
+  _autoAOIOverride: 1
+  ConfigFlags: 0
+  PhysicsSettings:
+    ForecastEnabled: 1
+    DebugPhysics: 0
+    GravityForecast: 2
+    MaxExtrapolationTime: 0.15
+    MinLinearDetectedError: 0.02
+    MinAngularDetectedError: 3
+    MaxLinearError: 0
+    MaxAngularError: 0
+    LowCorrectionProgressThreshold: 0.015
+    HighErrorSimilarityThreshold: 1
+    MaxErrorTotalTime: 0.5
+    MaxRemoteSleepIgnoreTime: 0.5
+    ErrorCorrectionType: 0
+    LinearVelCorrectionMul: 1
+    AngularVelCorrectionMul: 1
+    PositionCorrectionLerp: 0.15
+    RotationCorrectionLerp: 0.15
+    Spring: 75
+    Damper: 2
+    MinImpactfulCollisionAlignment: 0.3
+    ImpactStartCorrectionTime: 0.1
+    ImpactCorrectionTimeComplete: 0.3
 --- !u!1 &2953564534223070794
 GameObject:
   m_ObjectHideFlags: 0

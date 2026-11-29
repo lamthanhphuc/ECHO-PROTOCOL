@@ -767,9 +767,12 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
         match.RewardConfigurationJson = System.Text.Json.JsonSerializer.Serialize(rewardConfiguration);
         if(MatchContentCatalog.IsSalvage(mapId))
         {
-            match.RewardPolicyVersion=SalvageRewardPolicy.PolicyVersion;
-            match.ProgressionPolicyVersion=SalvageProgressionPolicy.PolicyVersion;
-            match.RewardConfigurationJson="{\"policy\":\"SALVAGE_REWARD_V1\",\"creditsPerLevel\":40,\"xpPerLevel\":100,\"maximumPaidLevels\":5,\"minimumSecondsPerLevel\":180}";
+            bool daily = legacyRequest?.SupportsSalvageDaily == true;
+            match.RewardPolicyVersion = daily ? SalvageDailyRewardPolicy.PolicyVersion : SalvageRewardPolicy.PolicyVersion;
+            match.ProgressionPolicyVersion = daily ? SalvageDailyProgressionPolicy.PolicyVersion : SalvageProgressionPolicy.PolicyVersion;
+            match.RewardConfigurationJson = daily
+                ? "{\"policy\":\"SALVAGE_DAILY_V2\",\"creditsPerDay\":15,\"xpPerDay\":35,\"maximumCredits\":200,\"maximumXp\":500,\"minimumSecondsPerDay\":120}"
+                : "{\"policy\":\"SALVAGE_REWARD_V1\",\"creditsPerLevel\":40,\"xpPerLevel\":100,\"maximumPaidLevels\":5,\"minimumSecondsPerLevel\":180}";
         }
         match.Status = MatchAuthorityStatus.InMatch;
         match.StartedAtUtc ??= now;
@@ -1125,6 +1128,7 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
         BalanceVersion = match.BalanceVersion,
         BalanceHash = match.BalanceHash,
         MatchDataPolicy = match.MatchDataPolicy,
+        RewardPolicyVersion = match.RewardPolicyVersion,
         Players = match.Players.Where(player => match.Status != MatchAuthorityStatus.InMatch || player.Participated).Select(player => new MatchRosterPlayerResponse
         {
             UserId = player.UserId,

@@ -309,6 +309,16 @@ namespace EchoProtocol.Networking
             ApplyPresentation();
         }
 
+        public void RestoreSalvageDayHealthAuthoritative(float health,bool remainDead=false)
+        {
+            if (!EchoProtocol.Salvage.SalvageSite.IsActive || Object == null || !Object.IsValid || !Object.HasStateAuthority) return;
+            ResetForMatchAuthoritative();
+            Health = remainDead?0:Mathf.Clamp(health, 1f, EffectiveMaximumHealth);
+            if(remainDead)Status=NetworkPlayerLifeStatus.Eliminated;
+            ApplyPresentation();
+            StateChanged?.Invoke(this);
+        }
+
         public void ResetForMatchAuthoritative()
         {
             if (Object == null || !Object.IsValid || !Object.HasStateAuthority) return;

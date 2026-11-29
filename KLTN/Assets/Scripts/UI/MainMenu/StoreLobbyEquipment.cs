@@ -24,6 +24,7 @@ namespace EchoProtocol.UI.MainMenu
             var label=new GameObject("Caption",typeof(RectTransform),typeof(Text));label.transform.SetParent(root.transform,false);
             var text=label.GetComponent<Text>();text.font=GetComponentInChildren<Text>(true).font;text.fontSize=22;text.alignment=TextAnchor.MiddleCenter;text.color=new Color(0.8f,0.76f,0.57f);text.raycastTarget=false;
             var textRect=label.GetComponent<RectTransform>();textRect.anchorMin=Vector2.zero;textRect.anchorMax=Vector2.one;textRect.offsetMin=Vector2.zero;textRect.offsetMax=Vector2.zero;
+            StoreReferencePresentation.StyleAction(_unequipPet);
             _unequipPet.onClick.AddListener(()=>{var state=LocalState();if(state!=null && !state.IsReady && !state.IsGameplayPlayer)state.RequestPet(0);});
             EchoProtocol.Audio.GameAudioRuntime.RegisterButton(_unequipPet);
         }

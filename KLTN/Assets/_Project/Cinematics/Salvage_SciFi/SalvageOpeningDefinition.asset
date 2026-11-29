@@ -1,0 +1,69 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3b86f417d11282948b9e975601797e9e, type: 3}
+  m_Name: SalvageOpeningDefinition
+  m_EditorClassIdentifier: Assembly-CSharp::EchoProtocol.Cinematics.OpeningCutsceneDefinition
+  sceneName: Salvage_SciFi
+  locationTitle: "Thu h\u1ED3i\nC\u0103n c\u1EE9 Thu h\u1ED3i"
+  locationTitleEnglish: 'Salvage
+
+    Salvage Base'
+  timeline: {fileID: 11400000, guid: 5c814c1f423f416439fa89e2e8cdd962, type: 2}
+  soundtrack: {fileID: 8300000, guid: 049f5559d99108e409fc859550a4fb56, type: 3}
+  hidePlayers: 0
+  shots:
+  - name: Salvage01_Assembly
+    sourceHierarchy: Salvage Core/Salvage_Base
+    startPosition: {x: 41.46, y: 3.675, z: -66.3}
+    endPosition: {x: 42.11, y: 3.525, z: -65.95}
+    startEuler: {x: 7.1461506, y: 62.631756, z: -0.0000004302288}
+    endEuler: {x: 6.778944, y: 62.709724, z: 0.00000021494611}
+    duration: 5
+    subtitle: "\u0110\xE2y l\xE0 c\u0103n c\u1EE9 thu h\u1ED3i."
+    subtitleEnglish: This is your salvage base.
+    audioKey: scifi/pressure_release_01
+    audioOverride: {fileID: 0}
+    fillMultiplier: 1
+    powerFlicker: 0
+    visualLoop: {fileID: 0}
+  - name: Salvage02_Terminal
+    sourceHierarchy: Salvage Core/SalvageTerminalPoint
+    startPosition: {x: 32.21, y: 3.5287282, z: -62.649998}
+    endPosition: {x: 32.76, y: 3.5287282, z: -62.649998}
+    startEuler: {x: 7.1881595, y: 99.833595, z: 0.00000021513425}
+    endEuler: {x: 8.362478, y: 101.48201, z: 0.0000008629487}
+    duration: 6
+    subtitle: "\u0110\u01B0a h\xE0ng v\u1EC1 c\u0103n c\u1EE9 v\xE0 b\xE1n t\u1EA1i
+      terminal \u0111\u1EC3 \u0111\u1EA1t m\u1EE5c ti\xEAu ng\xE0y."
+    subtitleEnglish: Bring salvage back and sell it at the terminal to meet the daily
+      target.
+    audioKey: security_terminal/terminal_boot
+    audioOverride: {fileID: 0}
+    fillMultiplier: 0.12
+    powerFlicker: 0
+    visualLoop: {fileID: 0}
+  - name: Salvage03_Deployment
+    sourceHierarchy: Salvage_Base/SalvageBaseExit
+    startPosition: {x: 31.969997, y: 2.9700265, z: -67.96001}
+    endPosition: {x: 32.37, y: 2.9700265, z: -68.41}
+    startEuler: {x: 1.2664933, y: 158.89938, z: 0.000000026686948}
+    endEuler: {x: 1.334084, y: 160.04947, z: 0}
+    duration: 6
+    subtitle: "D\xF9ng terminal khi \u0111\u1ED9i s\u1EB5n s\xE0ng kh\u1EDFi h\xE0nh."
+    subtitleEnglish: Use the terminal when the team is ready to depart.
+    audioKey: ui/match_start
+    audioOverride: {fileID: 0}
+    fillMultiplier: 0.9
+    powerFlicker: 0
+    visualLoop: {fileID: 0}
+  fieldOfView: 58
+  holdToSkipSeconds: 1

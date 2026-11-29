@@ -463,8 +463,8 @@ MonoBehaviour:
   _sectionSpacing: 144
   _fadeDuration: 1.2
   _holdToSkipSeconds: 2
-  _backgroundMusic: {fileID: 8300000, guid: 7694765fa079c6644ab345d17a7fd8bf, type: 3}
-  _musicVolume: 0.14
+  _backgroundMusic: {fileID: 8300000, guid: 7608dd8ba18497345b3ee9f26cf55f9a, type: 3}
+  _musicVolume: 0.86
   _viewport: {fileID: 1970219015}
   _content: {fileID: 1621760098}
   _rollingGroup: {fileID: 1621760095}

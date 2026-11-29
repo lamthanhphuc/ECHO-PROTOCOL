@@ -156,13 +156,7 @@ namespace EchoProtocol.AI.Stalker
 
             if (_kind == StalkerWorldInteractionKind.BreakingJammer)
             {
-                if (_jammer == null)
-                {
-                    Cancel();
-                    return false;
-                }
-
-                if (!_jammer.IsActive)
+                if (_jammer == null || !_jammer.IsActive)
                 {
                     Complete();
                     completed = true;

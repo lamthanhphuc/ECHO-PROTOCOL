@@ -7,6 +7,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using EchoProtocol.Cinematics;
+using EchoProtocol.Networking;
 using UnityEngine.AI;
 using UnityEngine.Playables;
 using UnityEngine.Timeline;
@@ -459,10 +460,19 @@ namespace EchoProtocol.Editor.Cinematics
         [MenuItem("ECHO Protocol/Cinematics/Render SciFi Shot Previews")]
         public static void Preview() => StartPreview("SciFi", "Temp/OpeningCutscene");
 
+        [MenuItem("ECHO Protocol/Cinematics/Render Flooded Expedition Shot Previews")]
+        public static void PreviewFlooded() => StartPreview(FloodedMapMission.SceneName, "Temp/FloodedOpening");
+
         private const string AlienHuntSceneName = EchoProtocol.Networking.AlienHuntMission.SceneName;
 
         [MenuItem("ECHO Protocol/Cinematics/Render Purge Shot Previews")]
         public static void PreviewPurge() => StartPreview(AlienHuntSceneName, "Temp/PurgeOpening");
+
+        [MenuItem("ECHO Protocol/Cinematics/Render Salvage Shot Previews")]
+        public static void PreviewSalvage() => StartPreview(LobbyMapCatalog.SalvageScene, "Temp/SalvageOpening");
+
+        private static string ScenePathForOpening(string sceneName) => sceneName == LobbyMapCatalog.SalvageScene
+            ? LobbyMapCatalog.SalvagePath : "Assets/Scenes/" + sceneName + ".unity";
 
         private static void StartPreview(string sceneName, string folder)
         {
@@ -491,7 +501,7 @@ namespace EchoProtocol.Editor.Cinematics
             {
                 _folder = folder;
                 _active = SceneManager.GetActiveScene();
-                string path = "Assets/Scenes/" + sceneName + ".unity";
+                string path = ScenePathForOpening(sceneName);
                 _scene = SceneManager.GetSceneByPath(path);
                 _opened = !_scene.IsValid() || !_scene.isLoaded;
                 if (_opened) _scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);

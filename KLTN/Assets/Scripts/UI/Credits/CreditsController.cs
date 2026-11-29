@@ -25,7 +25,7 @@ namespace EchoProtocol.UI.Credits
         [SerializeField, Min(0.1f)] private float _holdToSkipSeconds = 2f;
         [Header("Local Music")]
         [SerializeField] private AudioClip _backgroundMusic;
-        [SerializeField, Range(0f, 1f)] private float _musicVolume = 0.14f;
+        [SerializeField, Range(0f, 1f)] private float _musicVolume = 0.86f;
         [Header("Scene References")]
         [SerializeField] private RectTransform _viewport, _content;
         [SerializeField] private CanvasGroup _rollingGroup;
@@ -37,10 +37,23 @@ namespace EchoProtocol.UI.Credits
         private static readonly Color Primary = new Color32(232, 232, 234, 255);
         private static readonly Color Secondary = new Color32(173, 173, 183, 255);
         private static readonly Color Accent = new Color32(202, 188, 141, 255);
+        private const float TeamPhotoMatte = 12f;
         private readonly List<(CreditsData.Block Data, RectTransform Rect)> _blocks = new();
         private readonly List<Vector2> _rollStops = new();
         private RectTransform _thankYou;
+        private (RectTransform Frame, LayoutElement Row, float Aspect) _teamPhoto;
         private readonly CreditsRollPlayback _playback = new();
+        private GameLocale _locale;
+        private Texture2D _hiddenCursor;
+        private string SkipText => _locale == GameLocale.Vietnamese ? "GIỮ SPACE ĐỂ BỎ QUA" : "HOLD SPACE TO SKIP";
+
+        private string Localize(string english, string vietnamese)
+        {
+            if (_locale != GameLocale.Vietnamese || string.IsNullOrWhiteSpace(english)) return english;
+            if (!string.IsNullOrWhiteSpace(vietnamese)) return vietnamese;
+            Debug.LogWarning($"[Credits] Missing Vietnamese translation for '{english}'.", this);
+            return english;
+        }
         private readonly PlayerInteractionControlLock _inputLock = new();
         private readonly Dictionary<AudioSource, bool> _ducked = new();
         private readonly HashSet<EventSystem> _suspendedUi = new();
@@ -126,7 +139,9 @@ namespace EchoProtocol.UI.Credits
                 _waitForSpaceRelease = Keyboard.current?.spaceKey.isPressed == true;
                 _started = true;
                 SuspendBackground();
+                _hiddenCursor = Resources.Load<Texture2D>("UI/Credits/CreditsHiddenCursor");
                 MaintainInput();
+                ApplyHiddenCursor();
             }
             catch (Exception error)
             {
@@ -138,8 +153,9 @@ namespace EchoProtocol.UI.Credits
 
         private void LateUpdate()
         {
-            if (!_started || _completionSent) return;
+            if (!_started) return;
             MaintainInput();
+            if (_completionSent) return;
             UpdateSafeArea();
             RefreshLayout();
             if (Time.unscaledTime >= _nextAudioScan)
@@ -156,20 +172,36 @@ namespace EchoProtocol.UI.Credits
             _rollingGroup.alpha = _playback.Opacity;
             _music.volume = _musicVolume * _playback.Opacity;
             _skipProgress.fillAmount = CreditsRollPlayback.HoldProgress(_playback.SkipHeldSeconds, _holdToSkipSeconds);
-            _skipHint.text = GameLanguage.Choose("GIỮ SPACE ĐỂ BỎ QUA", "HOLD SPACE TO SKIP");
+            _skipHint.text = SkipText;
             if (_playback.Phase == CreditsRollPhase.Completed) Complete();
         }
 
         private void OnApplicationFocus(bool focused)
         {
             if (!focused) _waitForSpaceRelease = true;
+            else if (_started)
+            {
+                MaintainInput();
+                ApplyHiddenCursor();
+            }
+        }
+
+        private void ApplyHiddenCursor()
+        {
+            // A visibility update from another screen must never reveal the default pointer.
+            if (_hiddenCursor != null) Cursor.SetCursor(_hiddenCursor, Vector2.zero, CursorMode.Auto);
         }
 
         private void MaintainInput()
         {
             // The existing scene-unload driver releases modal locks during a host's Lobby transition.
             if (!_inputLock.IsLocked) _inputLock.Acquire(gameObject, unlockCursor: false, allowWhileDowned: true);
-            Cursor.lockState = CursorLockMode.None; Cursor.visible = false;
+            if (Cursor.lockState != CursorLockMode.None)
+            {
+                Cursor.lockState = CursorLockMode.None;
+                ApplyHiddenCursor();
+            }
+            if (Cursor.visible) Cursor.visible = false;
         }
 
         private void Complete()
@@ -196,7 +228,8 @@ namespace EchoProtocol.UI.Credits
             if (_fallbackListener != null) _fallbackListener.enabled = !listenerAvailable;
             foreach (var source in FindObjectsByType<AudioSource>(FindObjectsInactive.Exclude))
             {
-                if (source == _music || source.GetComponentInParent<Photon.Voice.Unity.Speaker>(true) != null
+                if (source == _music || GameAudioRuntime.IsFrontEndMusic(source)
+                    || source.GetComponentInParent<Photon.Voice.Unity.Speaker>(true) != null
                     || source.GetComponentInParent<EchoProtocol.Voice.VoiceManager>(true) != null
                     || source.GetComponentInParent<EchoProtocol.Voice.VoicePlayerBinding>(true) != null) continue;
                 if (!_ducked.ContainsKey(source)) _ducked[source] = source.mute;
@@ -204,11 +237,15 @@ namespace EchoProtocol.UI.Credits
             }
         }
 
-        public void RebuildContent()
+        public void RebuildContent() => RebuildContent(_started ? _locale : GameLanguage.Current);
+
+        private void RebuildContent(GameLocale locale)
         {
+            _locale = locale;
             if (_data == null || _content == null) return;
             _blocks.Clear();
             _thankYou = null;
+            _teamPhoto = default;
             for (int i = _content.childCount - 1; i >= 0; i--)
             {
                 var child = _content.GetChild(i);
@@ -222,6 +259,7 @@ namespace EchoProtocol.UI.Credits
                 for (int i = 0; i < section.blocks.Length; i++)
                 {
                     var block = section.blocks[i];
+                    if (block.layout == CreditsData.Layout.TeamPhoto && block.photo == null) continue;
                     var rect = Column(string.IsNullOrEmpty(block.heading) ? section.title : block.heading, _content, 14);
                     _blocks.Add((block, rect));
                     BuildBlock(section, block, rect, i == 0);
@@ -244,21 +282,28 @@ namespace EchoProtocol.UI.Credits
             {
                 CreditsData.Layout.Opening or CreditsData.Layout.Closing or CreditsData.Layout.Platforms => 680,
                 CreditsData.Layout.Legal => 650,
+                CreditsData.Layout.TeamPhoto => 760,
                 CreditsData.Layout.People when block.entries.Length <= 2 => 164,
                 _ => 418
             };
+
+            if (block.layout == CreditsData.Layout.TeamPhoto)
+            {
+                AddTeamPhoto(rect, block);
+                return;
+            }
 
             if (block.layout is CreditsData.Layout.Opening or CreditsData.Layout.Closing)
             {
                 AddLogo(rect);
                 if (block.layout == CreditsData.Layout.Closing)
-                    _thankYou = Text("ThankYouForPlaying", rect, block.note, _fontSize * 0.92f, false, Primary).rectTransform;
+                    _thankYou = Text("ThankYouForPlaying", rect, Localize(block.note, block.noteVi), _fontSize * 0.92f, false, Primary).rectTransform;
                 return;
             }
 
-            string heading = string.IsNullOrEmpty(block.heading) ? section.title : block.heading;
+            string heading = string.IsNullOrEmpty(block.heading) ? Localize(section.title, section.titleVi) : Localize(block.heading, block.headingVi);
             if (firstBlock && !isThanks && !string.IsNullOrEmpty(block.heading) && !string.Equals(section.title, block.heading, StringComparison.Ordinal))
-                Text("Section", rect, section.title.ToUpperInvariant(), _fontSize * 0.43f, true, Secondary);
+                Text("Section", rect, Localize(section.title, section.titleVi).ToUpperInvariant(), _fontSize * 0.43f, true, Secondary);
             Text("Heading", rect, heading.ToUpperInvariant(), _fontSize * 0.73f, true, Accent);
             var spacer = new GameObject("Heading spacing", typeof(RectTransform), typeof(LayoutElement));
             spacer.transform.SetParent(rect, false);
@@ -298,18 +343,28 @@ namespace EchoProtocol.UI.Credits
                     var pair = Column("Entry", entries, 3);
                     float nameSize = block.layout == CreditsData.Layout.Attributions || entriesPerColumn >= 6 ? 0.63f : 0.85f;
                     if (isThanks) nameSize = 1f;
-                    Text("MemberName", pair, entry.name, _fontSize * nameSize, false, Primary);
+                    string name = isThanks || (block.layout == CreditsData.Layout.Legal && index > 0)
+                        ? Localize(entry.name, entry.nameVi) : entry.name;
+                    Text("MemberName", pair, name, _fontSize * nameSize, false, Primary);
                     if (!string.IsNullOrEmpty(entry.role))
                     {
-                        var role = Text("Role", pair, entry.role, _fontSize * 0.52f, false, Secondary);
+                        string roleText = block.layout == CreditsData.Layout.Attributions
+                            ? entry.role : Localize(entry.role, entry.roleVi);
+                        var role = Text("Role", pair, roleText, _fontSize * 0.52f, false, Secondary);
+                        role.richText = isThanks;
                         role.lineSpacing = -3;
-                        if (block.layout == CreditsData.Layout.Legal || isThanks)
+                        if (isThanks)
+                            role.margin = new Vector4(150, 0, 150, 0);
+                        else if (block.layout == CreditsData.Layout.Legal)
                             role.margin = new Vector4(235, 0, 235, 0);
                     }
                 }
             }
             if (!string.IsNullOrEmpty(block.note))
-                Text("Note", rect, block.note, _fontSize * 0.55f, false, Secondary);
+            {
+                var note = Text("Note", rect, Localize(block.note, block.noteVi), _fontSize * 0.55f, false, Secondary);
+                if (isThanks) note.fontStyle |= FontStyles.Italic;
+            }
         }
 
         private void AddLogo(Transform parent)
@@ -325,7 +380,41 @@ namespace EchoProtocol.UI.Credits
             image.sprite = _data.logo;
             image.preserveAspect = true;
             image.raycastTarget = false;
-            obj.GetComponent<LayoutElement>().preferredHeight = 240;
+            obj.GetComponent<LayoutElement>().preferredHeight = 460;
+        }
+
+        private void AddTeamPhoto(Transform parent, CreditsData.Block block)
+        {
+            var row = new GameObject("PhotoRow", typeof(RectTransform), typeof(LayoutElement));
+            row.transform.SetParent(parent, false);
+
+            var frameObject = new GameObject("PhotoFrame", typeof(RectTransform), typeof(Image), typeof(Outline));
+            var frame = (RectTransform)frameObject.transform;
+            frame.SetParent(row.transform, false);
+            frame.anchorMin = frame.anchorMax = frame.pivot = new Vector2(.5f, .5f);
+            frame.anchoredPosition = Vector2.zero;
+            var background = frameObject.GetComponent<Image>();
+            background.color = new Color32(29, 27, 25, 255);
+            background.raycastTarget = false;
+            var outline = frameObject.GetComponent<Outline>();
+            outline.effectColor = new Color32(116, 104, 81, 255);
+            outline.effectDistance = new Vector2(1, -1);
+
+            var photoObject = new GameObject("TeamPhoto", typeof(RectTransform), typeof(Image));
+            var photoRect = (RectTransform)photoObject.transform;
+            photoRect.SetParent(frame, false);
+            photoRect.anchorMin = Vector2.zero;
+            photoRect.anchorMax = Vector2.one;
+            photoRect.offsetMin = new Vector2(TeamPhotoMatte, TeamPhotoMatte);
+            photoRect.offsetMax = -photoRect.offsetMin;
+            var photo = photoObject.GetComponent<Image>();
+            photo.sprite = block.photo;
+            photo.preserveAspect = true;
+            photo.raycastTarget = false;
+            _teamPhoto = (frame, row.GetComponent<LayoutElement>(), block.photo.rect.width / block.photo.rect.height);
+
+            if (!string.IsNullOrEmpty(block.note))
+                Text("PhotoCaption", parent, Localize(block.note, block.noteVi), _fontSize * .60f, false, Accent);
         }
 
         private static RectTransform Column(string name, Transform parent, float spacing)
@@ -384,6 +473,18 @@ namespace EchoProtocol.UI.Credits
             if (!force && _lastViewportSize == _viewport.rect.size) return;
             Canvas.ForceUpdateCanvases();
             _lastViewportSize = _viewport.rect.size;
+            if (_teamPhoto.Frame != null)
+            {
+                const float matteSize = TeamPhotoMatte * 2;
+                float height = Mathf.Max(0, Mathf.Min(680f, _lastViewportSize.y * .78f,
+                    (_lastViewportSize.x - 40f - matteSize) / _teamPhoto.Aspect));
+                _teamPhoto.Frame.sizeDelta = new Vector2(height * _teamPhoto.Aspect + matteSize, height + matteSize);
+                _teamPhoto.Row.preferredHeight = height + matteSize;
+            }
+            // A centered hold occupies the whole viewport so neither neighboring block is visible.
+            foreach (var (block, rect) in _blocks)
+                if (block.holdSeconds > 0)
+                    rect.GetComponent<LayoutElement>().minHeight = _lastViewportSize.y;
             LayoutRebuilder.ForceRebuildLayoutImmediate(_content);
             _openingY = CenteredY(_blocks[0].Rect);
             _rollStops.Clear();
@@ -417,19 +518,33 @@ namespace EchoProtocol.UI.Credits
             return _rollStops[^1].y;
         }
 
-        public void PreviewSection(int index)
+        public void PreviewSection(int index) => PreviewSection(index, GameLanguage.Current);
+
+        public void PreviewSection(int index, GameLocale locale)
         {
-            RebuildContent();
+            RebuildContent(_started ? _locale : locale);
             var block = _blocks[Mathf.Clamp(index, 0, _blocks.Count - 1)];
             _content.anchoredPosition = new Vector2(0, CenteredY(block.Rect));
             _rollingGroup.alpha = 1;
-            _skipHint.text = GameLanguage.Choose("GIỮ SPACE ĐỂ BỎ QUA", "HOLD SPACE TO SKIP");
+            _skipHint.text = SkipText;
         }
 
         private void OnDisable()
         {
             SceneManager.sceneLoaded -= SceneLoaded;
+            bool restoreCursor = _started;
+            _started = false;
+            if (_hiddenCursor != null)
+            {
+                Cursor.SetCursor(null, Vector2.zero, CursorMode.Auto);
+                _hiddenCursor = null;
+            }
             _inputLock.Release();
+            if (restoreCursor && PlayerInteractionControlLock.ShouldUnlockCursor)
+            {
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+            }
             if (_music != null) _music.Stop();
             if (_fallbackListener != null) _fallbackListener.enabled = false;
             foreach (var pair in _ducked) if (pair.Key != null) pair.Key.mute = pair.Value;

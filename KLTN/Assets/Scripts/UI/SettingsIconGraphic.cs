@@ -9,7 +9,8 @@ namespace EchoProtocol.UI
     public enum SettingsIcon
     {
         Gear, Microphone, Mouse, Audio, Keyboard, Monitor, Team, Interact, Run, Crouch,
-        Flashlight, Inventory, Up, Down, Left, Right, Play, Exit, Dot, Pill, Shop, Web, Profile, Trophy, Radio, Warning, Age18, Credits
+        Flashlight, Inventory, Up, Down, Left, Right, Play, Exit, Dot, Pill, Shop, Web, Profile, Trophy, Radio, Warning, Age18, Credits,
+        OperatorHelmet, EquipmentCase, Paw
     }
 
     /// <summary>Small vector icons, independent of installed fonts and texture resolution.</summary>
@@ -150,6 +151,24 @@ namespace EchoProtocol.UI
                     Arc(50, 50, 43, 0, 360, 5);
                     Arc(50, 50, 32, 0, 360, 3);
                     Stroke(50, 30, 50, 70, 6);
+                    break;
+                case SettingsIcon.OperatorHelmet:
+                    Arc(50, 51, 32, 0, 180, 6);
+                    Stroke(18, 51, 18, 30, 6); Stroke(82, 51, 82, 30, 6);
+                    Stroke(18, 30, 36, 15, 6); Stroke(82, 30, 64, 15, 6);
+                    Stroke(36, 15, 64, 15, 6);
+                    Box(29, 41, 42, 18);
+                    Stroke(43, 28, 57, 28, 5);
+                    break;
+                case SettingsIcon.EquipmentCase:
+                    Box(12, 19, 76, 50);
+                    Stroke(34, 69, 34, 82); Stroke(34, 82, 66, 82); Stroke(66, 82, 66, 69);
+                    Stroke(12, 47, 88, 47, 5);
+                    Stroke(32, 53, 32, 41, 7); Stroke(68, 53, 68, 41, 7);
+                    break;
+                case SettingsIcon.Paw:
+                    Disc(22, 54, 9); Disc(39, 72, 10); Disc(61, 72, 10); Disc(78, 54, 9);
+                    Disc(50, 35, 14); Disc(39, 28, 11); Disc(61, 28, 11);
                     break;
                 case SettingsIcon.Dot: Disc(50, 50, 48); break;
                 case SettingsIcon.Pill:

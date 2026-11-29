@@ -1,10 +1,10 @@
 using System;
 using System.IO;
 using System.Linq;
-using EchoProtocol.Audio;
 using EchoProtocol.Editor.Cinematics;
 using EchoProtocol.UI;
 using EchoProtocol.UI.Credits;
+using EchoProtocol.Settings;
 using TMPro;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -135,11 +135,10 @@ namespace EchoProtocol.Editor.Credits
                 var audio = new GameObject("BackgroundMusic", typeof(AudioSource), typeof(AudioListener)); audio.transform.SetParent(rootRect, false);
                 var music = audio.GetComponent<AudioSource>(); music.playOnAwake = false; music.spatialBlend = 0; music.loop = true;
                 var fallbackListener = audio.GetComponent<AudioListener>(); fallbackListener.enabled = false;
-                var catalog = Resources.Load<GameAudioCatalog>("GameAudioCatalog");
-                var drone = catalog != null ? catalog.Find("horror_ambience/tension_drone_loop") : null;
+                var creditsTrack = Resources.Load<AudioClip>("Music/Credits");
                 var controller = canvasRoot.AddComponent<CreditsController>();
                 controller.Configure(data, UiTypographyTheme.BodyTmp, UiTypographyTheme.ButtonTmp, viewport, content,
-                    group, music, fallbackListener, hint, progress, drone);
+                    group, music, fallbackListener, hint, progress, creditsTrack);
                 EditorSceneManager.MarkSceneDirty(scene); EditorSceneManager.SaveScene(scene, ScenePath);
                 EnsureBuildList(); AssetDatabase.SaveAssets();
                 File.WriteAllText(ReportPath, "AfterCredit saved: local rolling TMP credits, verified names, scene references and build scene list.");
@@ -223,8 +222,12 @@ namespace EchoProtocol.Editor.Credits
                 ("environment-vehicles", 14, 1920, 1080),
                 ("asset-attributions", 15, 2560, 1440),
                 ("legal", 16, 3840, 2160),
-                ("special-thanks", 17, 1280, 720),
-                ("closing", 18, 960, 540),
+                ("supervisor-thanks", 17, 1280, 720),
+                ("university-thanks", 18, 1280, 720),
+                ("team-photo", 19, 1920, 1080),
+                ("team-photo-wide", 19, 2560, 1080),
+                ("team-photo-compact", 19, 1024, 768),
+                ("closing", 20, 960, 540),
                 ("compact-window", 5, 1024, 768)
             };
             private RenderTexture _texture;
@@ -233,6 +236,9 @@ namespace EchoProtocol.Editor.Credits
             private bool _pending, _disposed;
             private string _error;
             private double _progressAt;
+            private int ShotCount => _shots.Length * 2;
+            private GameLocale Locale => _index < _shots.Length ? GameLocale.English : GameLocale.Vietnamese;
+            private string LocaleCode => Locale == GameLocale.English ? "en" : "vi";
 
             public CaptureSession()
             {
@@ -256,13 +262,13 @@ namespace EchoProtocol.Editor.Credits
                     _otherOverlays[other] = other.enabled; other.enabled = false;
                 }
                 Directory.CreateDirectory("Temp/Credits");
-                File.WriteAllText("Temp/Credits/preview-layout.csv", "section,width,height,designScale,viewportWidth,viewportHeight\n");
+                File.WriteAllText("Temp/Credits/preview-layout.csv", "locale,section,width,height,designScale,viewportWidth,viewportHeight\n");
                 Prepare();
             }
 
             private void Prepare()
             {
-                var shot = _shots[_index];
+                var shot = _shots[_index % _shots.Length];
                 _texture = new RenderTexture(shot.Width, shot.Height, 24); _texture.Create();
                 _camera.targetTexture = _texture;
                 var rect = _canvas.GetComponent<RectTransform>();
@@ -270,7 +276,7 @@ namespace EchoProtocol.Editor.Credits
                 rect.sizeDelta = new Vector2(shot.Width, shot.Height) / scale;
                 _controller.ApplySafeArea(new Rect(0, 0, shot.Width, shot.Height), new Vector2(shot.Width, shot.Height));
                 Canvas.ForceUpdateCanvases();
-                _controller.PreviewSection(shot.Index);
+                _controller.PreviewSection(shot.Index, Locale);
                 foreach (var label in _controller.Content.GetComponentsInChildren<TMP_Text>()) label.ForceMeshUpdate(true);
                 Canvas.ForceUpdateCanvases();
                 // Switching an imported overlay Canvas can update its root transform during layout.
@@ -284,10 +290,10 @@ namespace EchoProtocol.Editor.Credits
             public void Tick()
             {
                 if (_disposed) return;
-                if (_error != null || _index >= _shots.Length || EditorApplication.timeSinceStartup - _progressAt > 90)
+                if (_error != null || _index >= ShotCount || EditorApplication.timeSinceStartup - _progressAt > 90)
                 {
-                    File.WriteAllText(ReportPath, _error ?? (_index >= _shots.Length
-                        ? $"{_shots.Length} Final Credits previews rendered in Temp/Credits."
+                    File.WriteAllText(ReportPath, _error ?? (_index >= ShotCount
+                        ? $"{ShotCount} bilingual Credits previews rendered in Temp/Credits."
                         : "Credits preview timed out; scene assets preserved."));
                     Dispose(); _capture = null; return;
                 }
@@ -310,20 +316,20 @@ namespace EchoProtocol.Editor.Credits
                             var raw = result.GetData<byte>(); bool visible = false;
                             for (int p = 0; p < raw.Length; p++) if (raw[p] > 32) { visible = true; break; }
                             if (!visible) throw new InvalidOperationException("Credits preview contains no visible UI; no successful visual validation recorded.");
-                            var shot = _shots[_index];
+                            var shot = _shots[_index % _shots.Length];
                             var pixels = new Texture2D(shot.Width, shot.Height, TextureFormat.RGB24, false);
                             try
                             {
                                 pixels.LoadRawTextureData(result.GetData<byte>()); pixels.Apply();
-                                File.WriteAllBytes($"Temp/Credits/{shot.Section}-{shot.Width}x{shot.Height}.png", pixels.EncodeToPNG());
+                                File.WriteAllBytes($"Temp/Credits/{LocaleCode}-{shot.Section}-{shot.Width}x{shot.Height}.png", pixels.EncodeToPNG());
                             }
                             finally { UnityEngine.Object.DestroyImmediate(pixels); }
                             float scale = Mathf.Sqrt(shot.Width / 1920f * shot.Height / 1080f);
                             File.AppendAllText("Temp/Credits/preview-layout.csv",
-                                FormattableString.Invariant($"{shot.Section},{shot.Width},{shot.Height},{scale:F3},{_controller.Viewport.rect.width:F2},{_controller.Viewport.rect.height:F2}\n"));
+                                FormattableString.Invariant($"{LocaleCode},{shot.Section},{shot.Width},{shot.Height},{scale:F3},{_controller.Viewport.rect.width:F2},{_controller.Viewport.rect.height:F2}\n"));
                             _camera.targetTexture = null; UnityEngine.Object.DestroyImmediate(_texture); _texture = null;
                             _index++;
-                            if (_index < _shots.Length) Prepare();
+                            if (_index < ShotCount) Prepare();
                         }
                         catch (Exception error) { _error = error.ToString(); }
                         finally { _pending = false; }

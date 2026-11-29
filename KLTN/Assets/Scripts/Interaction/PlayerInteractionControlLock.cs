@@ -25,7 +25,9 @@ public class PlayerInteractionControlLock
     public GameObject Player => _player;
     public bool IsLocked => Locks.Contains(this);
     public static bool HasModal => Locks.Count > 0;
-    public static bool ShouldUnlockCursor => Locks.Exists(entry => entry._unlockCursor);
+    // Credits takes over cursor visibility while Settings may still own an open modal.
+    public static bool ShouldUnlockCursor => !EchoProtocol.UI.Credits.CreditsController.BlocksGameplayInput
+        && Locks.Exists(entry => entry._unlockCursor);
     public static bool EscapeConsumedThisFrame => _consumedEscapeFrame == Time.frameCount;
     public bool IsTopmost => IsLocked && Locks[Locks.Count - 1] == this;
 

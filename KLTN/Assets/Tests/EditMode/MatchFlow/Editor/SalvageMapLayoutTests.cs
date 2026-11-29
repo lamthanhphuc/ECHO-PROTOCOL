@@ -48,6 +48,21 @@ public sealed class SalvageMapLayoutTests
                 var bounds=SalvageMapLayout.WorldBounds(p,rooms[p.Module].Footprint);bounds.Expand(-.1f);
                 for(int j=0;j<i;j++)Assert.That(bounds.Intersects(SalvageMapLayout.WorldBounds(layout[j],j==0?baseModule.Footprint:rooms[layout[j].Module].Footprint)),Is.False,"Room overlap");
             }
+            Assert.That(baseModule.Sockets.Length,Is.EqualTo(2));
+            Assert.That(used.Contains((0,0))&&used.Contains((0,1)),Is.True,"Both base doors must be connected");
+            var loop=SalvageMapLayout.LoopConnection(layout,rooms);
+            Assert.That(used.Add((loop.From,loop.FromSocket)),Is.True);Assert.That(used.Add((loop.To,loop.ToSocket)),Is.True);
+            var reachable=new System.Collections.Generic.HashSet<int>{1};
+            bool changed=true;
+            while(changed)
+            {
+                int before=reachable.Count;
+                for(int i=1;i<layout.Count;i++)if(layout[i].Parent>0)
+                {if(reachable.Contains(i))reachable.Add(layout[i].Parent);if(reachable.Contains(layout[i].Parent))reachable.Add(i);}
+                if(reachable.Contains(loop.From))reachable.Add(loop.To);if(reachable.Contains(loop.To))reachable.Add(loop.From);
+                changed=before!=reachable.Count;
+            }
+            Assert.That(reachable.Count,Is.EqualTo(layout.Count-1),"Rooms must connect without crossing the base");
             success++;
         }
         Assert.That(success,Is.EqualTo(1000));
@@ -55,7 +70,7 @@ public sealed class SalvageMapLayoutTests
     [Test]
     public void SeedAndLibraryOrderProduceIdenticalManifest()
     {
-        var rooms=Resources.LoadAll<SalvageMapModule>("Salvage/MapModules").Where(m=>m.Sockets!=null&&m.Sockets.Length>1&&m.name!="Salvage_Corridor").OrderBy(m=>m.name).ToArray();
+        var rooms=Resources.LoadAll<SalvageMapModule>("Salvage/MapModules").Where(m=>m.Sockets!=null&&m.Sockets.Length>1&&m.name!="Salvage_Corridor"&&m.name!="Salvage_Base").OrderBy(m=>m.name).ToArray();
         var b=Resources.Load<GameObject>("Salvage/MapModules/Salvage_Base").GetComponent<SalvageMapModule>();
         var root=new SalvageMapPlacement{Parent=-1,Module=-1};
         var a=SalvageMapLayout.Generate(12345,rooms,root,b,8);var c=SalvageMapLayout.Generate(12345,rooms,root,b,8);

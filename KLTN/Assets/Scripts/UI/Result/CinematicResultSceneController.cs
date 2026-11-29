@@ -8,6 +8,7 @@ using EchoProtocol.Core;
 using EchoProtocol.UI.Credits;
 using EchoProtocol.Networking;
 using EchoProtocol.Networking.Authority;
+using static EchoProtocol.Settings.GameLanguage;
 using Fusion;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -58,6 +59,7 @@ namespace EchoProtocol.UI.Result
         private AudioSource _ambience;
         private CancellationTokenSource _rewardCancellation;
         private Coroutine _intro;
+        private ResultEndingPresentation _ending;
         private bool _introComplete;
         private bool _navigating;
         private bool _victory;
@@ -115,14 +117,19 @@ namespace EchoProtocol.UI.Result
             UpdateResponsiveLayout(force: true);
 
             GameAudioRuntime.EnsureInitialized();
-            _ambience = GameAudioRuntime.CreateSource(gameObject, false);
-            GameAudioRuntime.Loop(_ambience, victory
-                ? "map_ambience/fluorescent_buzz_loop"
-                : "horror_ambience/tension_drone_loop", 0.18f);
+            if (_canvasRect != null)
+                _ending = ResultEndingPresentation.Create(_canvasRect, _snapshot, UiTypographyTheme.BodyLegacy, FinishIntro);
+            if (_ending == null) StartReportAmbience();
 
             _rewardCancellation = new CancellationTokenSource();
-            if (_snapshot != null && Guid.TryParse(_snapshot.MatchId, out var matchId))
+            if (_snapshot != null && !_snapshot.SalvageRewardsDisabled && Guid.TryParse(_snapshot.MatchId, out var matchId))
                 _ = PollRewardAsync(matchId, _rewardCancellation.Token);
+
+            if (_snapshot?.IsSalvage == true || _snapshot?.SceneName == LobbyMapCatalog.SalvageScene)
+            {
+                FinishIntro();
+                return;
+            }
 
             _introStartedAt = Time.unscaledTime;
             _intro = StartCoroutine(Reveal());
@@ -154,14 +161,22 @@ namespace EchoProtocol.UI.Result
 
             if (_introComplete)
             {
-                if (autoPlayCredits && !_navigating && CanShowCredits
+                if (autoPlayCredits && !_navigating && !WaitingForSalvageHost && CanShowCredits
                     && Time.unscaledTime - Mathf.Max(_rewardConfirmedAt, _introCompletedAt) >= creditsResultReadSeconds)
                     NavigateToLobby(false);
                 return;
             }
-            if (Keyboard.current != null && Keyboard.current.anyKey.wasPressedThisFrame
-                || Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
+            if (_ending == null && (Keyboard.current != null && Keyboard.current.anyKey.wasPressedThisFrame
+                || Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame))
                 FinishIntro();
+        }
+
+        private void StartReportAmbience()
+        {
+            _ambience = GameAudioRuntime.CreateSource(gameObject, false);
+            GameAudioRuntime.Loop(_ambience, _victory
+                ? "map_ambience/fluorescent_buzz_loop"
+                : "horror_ambience/tension_drone_loop", .18f);
         }
 
         private void OnDestroy()
@@ -197,21 +212,40 @@ namespace EchoProtocol.UI.Result
             var now = DateTime.Now;
             SetText("TimeStamp", now.ToString("HH:mm:ss"));
             SetText("DateStamp", now.ToString("dd MMM yyyy").ToUpperInvariant());
+            SetText("StatsHeading", Choose("THỐNG KÊ NHIỆM VỤ", "MISSION STATISTICS"));
+            SetText("StatLabel0", Choose("THỜI GIAN SINH TỒN", "SURVIVAL TIME"));
+            SetText("StatLabel1", Choose("TIẾN ĐỘ MỤC TIÊU", "OBJECTIVES COMPLETED"));
+            SetText("StatLabel2", Choose("THÀNH VIÊN SỐNG SÓT", "TEAM SURVIVORS"));
+            SetText("TeamHeading", Choose("BÁO CÁO ĐỘI", "TEAM REPORT"));
+            SetText("TeamSubheading", Choose("TÌNH TRẠNG THÀNH VIÊN", "TEAM STATUS"));
+            SetText("TeamEmpty", Choose("CHƯA CÓ DỮ LIỆU THÀNH VIÊN", "NO PERSONNEL RECORDS AVAILABLE"));
+            SetText("RewardHeading", Choose("PHẦN THƯỞNG", "REWARDS"));
+            SetText("ActionHeading", Choose("TIẾP THEO", "NEXT TRANSMISSION"));
             SetText("TitleMain", victory
-                ? "YOU <color=#6FBF9B>SURVIVED...</color>"
-                : "THE PROTOCOL\nHAS <color=#C44149>FAILED.</color>");
-            SetText("TitleSub", victory
-                ? "BUT IT'S NOT OVER."
-                : "YOUR SCREAMS ARE NOW PART OF THE EXPERIMENT.");
-            SetText("PhotoCaption", victory ? "EXTRACTION COMPLETE" : "ALL SIGNALS LOST");
+                ? Choose("HOÀN TẤT NHIỆM VỤ", "MISSION COMPLETE")
+                : Choose("NHIỆM VỤ THẤT BẠI", "MISSION FAILED"));
+            SetText("TitleSub", _snapshot != null && LobbyMapCatalog.IsGameplayScene(_snapshot.SceneName)
+                ? ResultEndingPresentation.EndingCaption(_snapshot)
+                : Choose("Báo cáo nhiệm vụ", "Mission debrief"));
+            SetText("PhotoCaption", Choose("BÁO CÁO HIỆN TRƯỜNG", "FIELD REPORT"));
+            if (_snapshot?.IsSalvage == true)
+            {
+                SetText("TitleMain", _snapshot.SalvageStoppedByCrew
+                    ? Choose("ĐÃ DỪNG CHUYẾN", "RUN ENDED")
+                    : Choose("CHUYẾN THẤT BẠI", "RUN FAILED"));
+                SetText("TitleSub", EchoProtocol.Settings.GameLanguage.Choose(
+                    $"Ngày {_snapshot.SalvageLevel} • Đã bán $ {_snapshot.SalvageTotalSold:N0}",
+                    $"Day {_snapshot.SalvageLevel} • Total sales $ {_snapshot.SalvageTotalSold:N0}"));
+                SetText("PhotoCaption", EchoProtocol.Settings.GameLanguage.Choose("KẾT QUẢ THU HỒI", "SALVAGE RESULTS"));
+            }
 
             bool hasResult = _snapshot != null;
             SetText("StatValue0", hasResult && _snapshot.DurationSeconds >= 0f
                 ? FormatDuration(_snapshot.DurationSeconds) : "--:--");
             SetText("StatValue1", hasResult && _snapshot.ObjectiveCompletion >= 0f
-                ? $"{Mathf.RoundToInt(_snapshot.ObjectiveCompletion * 100f)}%" : "NO DATA");
+                ? $"{Mathf.RoundToInt(_snapshot.ObjectiveCompletion * 100f)}%" : "—");
             SetText("StatValue2", hasResult && _snapshot.Survivors >= 0 && _snapshot.TeamSize > 0
-                ? $"{_snapshot.Survivors} / {_snapshot.TeamSize}" : "NO DATA");
+                ? $"{_snapshot.Survivors} / {_snapshot.TeamSize}" : "—");
 
             int count = hasResult ? Mathf.Min(4, _snapshot.Players.Count) : 0;
             SetActive("TeamEmpty", count == 0);
@@ -225,17 +259,24 @@ namespace EchoProtocol.UI.Result
                 {
                     name.supportRichText = false;
                     name.text = string.IsNullOrWhiteSpace(player.Name)
-                        ? "UNKNOWN OPERATOR" : player.Name;
+                        || player.Name == "UNKNOWN OPERATOR" ? Choose("Không rõ", "Unknown operator") : player.Name;
                     name.horizontalOverflow = HorizontalWrapMode.Wrap;
                     name.verticalOverflow = VerticalWrapMode.Truncate;
                     name.resizeTextForBestFit = true;
                     name.resizeTextMinSize = 12;
                     name.resizeTextMaxSize = 20;
                 }
-                SetText($"TeamStatus{i}", player.Status);
+                SetText($"TeamStatus{i}", player.Status switch
+                {
+                    "SURVIVED" => Choose("SỐNG SÓT", "SURVIVED"),
+                    "DECEASED" => Choose("ĐÃ CHẾT", "DECEASED"),
+                    "DISCONNECTED" => Choose("MẤT KẾT NỐI", "DISCONNECTED"),
+                    "MISSING" => Choose("MẤT TÍCH", "MISSING"),
+                    _ => Choose("CHƯA RÕ", "UNKNOWN")
+                });
                 SetText($"TeamMeta{i}", player.DownedCount >= 0 && player.ReviveCount >= 0
-                    ? $"DOWN {player.DownedCount} / RESCUES {player.ReviveCount}"
-                    : "PERSONNEL STATUS RECORDED");
+                    ? Choose($"GỤC {player.DownedCount} / CỨU {player.ReviveCount}",
+                        $"DOWN {player.DownedCount} / RESCUES {player.ReviveCount}") : "—");
                 var status = Find<Text>($"TeamStatus{i}");
                 if (status != null) status.color = player.Status == "SURVIVED"
                     ? new Color(0.47f, 0.82f, 0.69f)
@@ -243,21 +284,35 @@ namespace EchoProtocol.UI.Result
             }
 
             SetText("RewardXp", "-- XP");
-            SetText("RewardCredits", "-- CREDITS");
-            SetText("RewardStatus", hasResult ? "AWAITING SERVER CONFIRMATION" : "NO MATCH RECORD");
+            SetText("RewardCredits", Choose("-- TÍN DỤNG", "-- CREDITS"));
+            SetText("RewardStatus", hasResult && _snapshot.SalvageRewardsDisabled
+                ? EchoProtocol.Settings.GameLanguage.Choose("Chuyến này không có thưởng tài khoản.", "This run has no account rewards.")
+                : hasResult ? Choose("Đang xác nhận phần thưởng…", "Confirming rewards…")
+                : Choose("Chưa có dữ liệu trận", "No match record"));
             var runner = NetworkBootstrap.Instance?.Runner;
             bool inRoom = runner != null && runner.IsRunning;
             bool host = inRoom && runner.IsSceneAuthority && runner.IsServer;
-            SetText("RetryLabel", host ? "RETRY MISSION" : inRoom ? "HOST ONLY" : "PLAY AGAIN");
-            SetText("ReturnLabel", "RETURN TO LOBBY");
+            SetText("RetryLabel", host ? Choose("CHƠI LẠI NHIỆM VỤ", "RETRY MISSION")
+                : inRoom ? Choose("CHỈ CHỦ PHÒNG", "HOST ONLY") : Choose("CHƠI LẠI", "PLAY AGAIN"));
+            SetText("ReturnLabel", Choose("VỀ PHÒNG CHỜ", "RETURN TO LOBBY"));
         }
 
         private void SetTitleLayout(bool victory)
         {
             var title = _titleRect != null ? _titleRect.GetComponent<Text>() : null;
             var subtitle = _subtitleRect != null ? _subtitleRect.GetComponent<Text>() : null;
-            if (title != null) title.fontSize = victory ? 92 : 58;
-            if (subtitle != null) subtitle.fontSize = victory ? 34 : 26;
+            if (title != null)
+            {
+                title.resizeTextForBestFit = true;
+                title.resizeTextMinSize = 32;
+                title.resizeTextMaxSize = victory ? 92 : 58;
+            }
+            if (subtitle != null)
+            {
+                subtitle.resizeTextForBestFit = true;
+                subtitle.resizeTextMinSize = 18;
+                subtitle.resizeTextMaxSize = victory ? 34 : 26;
+            }
 
             if (_titleRect != null)
             {
@@ -349,6 +404,17 @@ namespace EchoProtocol.UI.Result
             foreach (var row in _statRows) SetAlpha(row, 0f);
             SetActionsEnabled(false);
 
+            if (_ending != null)
+            {
+                SetAlpha(_introBlack, 0f);
+                while (!_introComplete)
+                {
+                    if (_ending.Present()) { FinishIntro(); yield break; }
+                    if (!_introComplete) yield return null;
+                }
+                yield break;
+            }
+
             while (!_introComplete)
             {
                 float t = Time.unscaledTime - _introStartedAt;
@@ -396,6 +462,12 @@ namespace EchoProtocol.UI.Result
             _introComplete = true;
             _introCompletedAt = Time.unscaledTime;
             if (_intro != null) StopCoroutine(_intro);
+            if (_ending != null)
+            {
+                _ending.Stop();
+                _ending = null;
+                StartReportAmbience();
+            }
             SetAlpha(_introBlack, 0f);
             if (_defeatFlash != null) _defeatFlash.color = Color.clear;
             SetAlpha(_titleGroup, 1f);
@@ -410,9 +482,21 @@ namespace EchoProtocol.UI.Result
             SetActionsEnabled(true);
         }
 
+        private bool WaitingForSalvageHost
+        {
+            get
+            {
+                var runner = NetworkBootstrap.Instance?.Runner;
+                return _snapshot?.IsSalvage == true && runner != null && runner.IsRunning && !runner.IsSceneAuthority;
+            }
+        }
+
         private void SetActionsEnabled(bool enabled)
         {
-            if (_returnButton != null) _returnButton.interactable = enabled;
+            bool waiting = WaitingForSalvageHost;
+            if (_returnButton != null) _returnButton.interactable = enabled && !waiting;
+            if (enabled && waiting) SetText("ActionStatus",
+                EchoProtocol.Settings.GameLanguage.Choose("Đợi chủ phòng đưa cả đội về sảnh.", "Waiting for the host to return the team to the lobby."));
             if (_retryButton != null)
             {
                 var runner = NetworkBootstrap.Instance?.Runner;
@@ -439,7 +523,8 @@ namespace EchoProtocol.UI.Result
                     _rewardConfirmedAt = Time.unscaledTime;
                     SetText("ReturnLabel", EchoProtocol.Settings.GameLanguage.Choose("Đội Ngũ Sản Xuất", "VIEW CREDITS"));
                     SetText("RewardXp", $"+{reward.ExperienceAwarded.Value:N0} XP");
-                    SetText("RewardCredits", $"+{reward.CreditsAwarded.Value:N0} CREDITS");
+                    SetText("RewardCredits", Choose($"+{reward.CreditsAwarded.Value:N0} TÍN DỤNG",
+                        $"+{reward.CreditsAwarded.Value:N0} CREDITS"));
                     var levelNotice = Find<Text>("RewardStatus");
                     if (levelNotice != null && !string.IsNullOrEmpty(reward.LevelNotification))
                     {
@@ -458,10 +543,10 @@ namespace EchoProtocol.UI.Result
                 }
                 SetText("RewardStatus", reward.Status switch
                 {
-                    ResultRewardStatus.Pending or ResultRewardStatus.NotFound => "AWAITING SERVER CONFIRMATION",
-                    ResultRewardStatus.Unauthenticated => "SIGN IN TO VIEW REWARD",
-                    ResultRewardStatus.Failed or ResultRewardStatus.Unavailable => "REWARD RECORD TEMPORARILY UNAVAILABLE",
-                    _ => "REWARD RECORD UNAVAILABLE"
+                    ResultRewardStatus.Pending or ResultRewardStatus.NotFound =>
+                        Choose("Đang xác nhận phần thưởng…", "Confirming rewards…"),
+                    ResultRewardStatus.Unauthenticated => Choose("Đăng nhập để xem thưởng", "Sign in to view rewards"),
+                    _ => Choose("Chưa tải được phần thưởng", "Rewards unavailable")
                 });
                 if (reward.Status == ResultRewardStatus.Unauthenticated
                     || reward.Status == ResultRewardStatus.InvalidMatchId) return;
@@ -476,7 +561,7 @@ namespace EchoProtocol.UI.Result
 
         private async void NavigateToLobby(bool retry)
         {
-            if (_navigating || !_introComplete) return;
+            if (_navigating || !_introComplete || WaitingForSalvageHost) return;
             var bootstrap = NetworkBootstrap.Instance;
             NetworkRunner runner = bootstrap?.Runner;
             bool inRoom = runner != null && runner.IsRunning;
@@ -485,9 +570,10 @@ namespace EchoProtocol.UI.Result
             _navigating = true;
             SetActionsEnabled(false);
             if (retry) SetText("ActionStatus", host
-                ? "WAITING FOR TEAM READY IN LOBBY..." : "OPENING LOBBY...");
-            else SetText("ActionStatus", host ? "RETURNING TEAM TO LOBBY..."
-                : inRoom ? "LEAVING ROOM..." : "OPENING LOBBY...");
+                ? Choose("Đang đưa đội về phòng chờ…", "Returning the team to the lobby…")
+                : Choose("Đang mở phòng chờ…", "Opening lobby…"));
+            else SetText("ActionStatus", host ? Choose("Đang đưa đội về phòng chờ…", "Returning the team to the lobby…")
+                : inRoom ? Choose("Đang rời phòng…", "Leaving room…") : Choose("Đang mở phòng chờ…", "Opening lobby…"));
 
             try
             {
@@ -503,7 +589,7 @@ namespace EchoProtocol.UI.Result
                 Debug.LogError($"[Result] Lobby navigation failed: {exception.Message}");
                 if (this == null) return;
                 _navigating = false;
-                SetText("ActionStatus", "RETURN FAILED");
+                SetText("ActionStatus", Choose("Chưa thể về phòng chờ", "Could not return to the lobby"));
                 SetActionsEnabled(true);
             }
         }

@@ -133,7 +133,7 @@ public sealed class FloodedMapSceneTests
             Assert.That(mission.Escort, Is.Not.Null);
             Assert.That(mission.ExitTarget, Is.Not.Null);
             Assert.That(Vector3.Distance(mission.ExitTarget.transform.localPosition,
-                new Vector3(19.6f, .837554f, 86.5f)), Is.LessThan(.01f));
+                new Vector3(15.07f, .837554f, 92.71f)), Is.LessThan(.01f));
             Assert.That(mission.ExitTarget.GetComponentsInChildren<Collider>().Length, Is.GreaterThan(0));
             var dock = mission.Destination.GetComponent<BoxCollider>();
             Assert.That(dock.size, Is.EqualTo(new Vector3(7.4f, .1f, 10.9f)));
@@ -143,12 +143,10 @@ public sealed class FloodedMapSceneTests
             Assert.That(mission.Destination.gameObject.activeInHierarchy, Is.True);
             Assert.That(mission.Route.Length, Is.GreaterThan(2));
             Assert.That(mission.Route.All(t => t && t.gameObject.scene == scene), Is.True);
-            var highestRoutePoint = mission.Route.OrderByDescending(t => t.position.y).First();
-            Assert.That(highestRoutePoint.position.y, Is.LessThanOrEqualTo(mission.Escort.position.y + 3.05f),
-                $"Escort route point {highestRoutePoint.name} at {highestRoutePoint.position} should only rise slightly over barriers.");
-            var lowestRoutePoint = mission.Route.OrderBy(t => t.position.y).First();
-            Assert.That(lowestRoutePoint.position.y, Is.GreaterThanOrEqualTo(mission.Escort.position.y - .01f),
-                $"Escort route point {lowestRoutePoint.name} at {lowestRoutePoint.position} fell below the escort deck.");
+            Assert.That(mission.Route.Max(t => t.position.y), Is.LessThanOrEqualTo(mission.Escort.position.y + 3.4f),
+                "Escort should only rise slightly over barriers, never return to the old high flight route.");
+            Assert.That(mission.Route.Min(t => t.position.y), Is.GreaterThanOrEqualTo(mission.Escort.position.y - .2f),
+                "Allow the shallow descent into the updated docking berth.");
             Assert.That(mission.ChargeTarget.GetComponent<IInteractable>(), Is.TypeOf<FloodedChargeInteraction>());
             var director = roots.SelectMany(g => g.GetComponentsInChildren<Zone2MissionDirector>(true)).Single();
             Assert.That(director.RelayA1 && director.RelayA2 && director.RelayB1 && director.RelayB2, Is.True);

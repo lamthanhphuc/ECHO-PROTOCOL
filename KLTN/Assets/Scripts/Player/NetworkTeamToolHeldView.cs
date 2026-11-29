@@ -146,9 +146,15 @@ public sealed class NetworkTeamToolHeldView : MonoBehaviour
 
         int toolId = lobbyState.CarriedCoreId.IsValid || IsPushing() || EchoProtocol.Salvage.SalvageRunState.HasSelectedCargo(gameObject)
             || (EchoProtocol.MatchFlow.Zone3FuelCell.FindCarried(gameObject) != null || EchoProtocol.Networking.AlienHuntMission.IsCarrying(gameObject)) ? 0 : lobbyState.ToolId;
-        if (ShouldSuppressLocalNetworkToolView(toolId))
+        if (!EchoProtocol.Salvage.SalvageRunState.IsEquipmentSelected(gameObject) || ShouldSuppressLocalNetworkToolView(toolId))
         {
             toolId = 0;
+        }
+        var salvage=EchoProtocol.Salvage.SalvageRunState.Instance;
+        if(EchoProtocol.Salvage.SalvageSite.IsActive&&salvage!=null&&salvage.Object!=null&&salvage.Object.IsValid)
+        {
+            int seat=salvage.Seat(lobbyState.Object.InputAuthority);
+            if(seat>=0&&salvage.Crew[seat].ScannerOpen&&(!lobbyState.TryGetComponent<NetworkPlayerMovement>(out var scannerMovement)||!scannerMovement.IsHidden)&&!ShouldSuppressLocalNetworkToolView(1))toolId=1;
         }
         if (toolId == _shownToolId && (toolId == 0 || _visual != null))
         {

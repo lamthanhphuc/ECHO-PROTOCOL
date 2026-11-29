@@ -3,7 +3,7 @@ using UnityEngine.UI;
 
 namespace EchoProtocol.UI.HUD
 {
-    public enum PurgeIcon { Purge, UV, Item, Meat, Fuel, Alien, Medkit, Health, Stamina, Team, Interact, Downed, Spectate, Missions, Danger, Core, Scanner, NoiseMaker, DoorJammer, Stabilizer, Terminal, Relay, Cart }
+    public enum PurgeIcon { Purge, UV, Item, Meat, Fuel, Alien, Medkit, Health, Stamina, Team, Interact, Downed, Spectate, Missions, Danger, Core, Scanner, NoiseMaker, DoorJammer, Stabilizer, Terminal, Relay, Cart, Teammate }
 
     // Small line meshes stay sharp at every Canvas scale and require no texture atlas.
     public sealed class HUDPurgeIcon : MaskableGraphic
@@ -34,6 +34,10 @@ namespace EchoProtocol.UI.HUD
                 case PurgeIcon.Health: Path(mesh, 12,3, 3,12, 3,17, 6,20, 10,20, 12,17, 14,20, 18,20, 21,17, 21,12, 12,3); Path(mesh, 4,12, 8,12, 10,15, 13,8, 15,12, 20,12); break;
                 case PurgeIcon.Stamina: Path(mesh, 7,21, 4,17, 4,12, 8,11, 10,15, 9,20, 7,21); Path(mesh, 7,8, 5,5, 7,3, 9,6); Path(mesh, 16,18, 14,14, 14,9, 18,8, 20,12, 18,17, 16,18); Path(mesh, 17,6, 15,3, 17,1, 19,4); break;
                 case PurgeIcon.Team: Circle(mesh, 8,17,3); Circle(mesh, 17,16,2.5f); Path(mesh, 2,5, 3,10, 7,12, 11,11, 14,5); Path(mesh, 15,10, 19,10, 22,5); break;
+                case PurgeIcon.Teammate:
+                    Circle(mesh, 12, 17.5f, 3.5f);
+                    Path(mesh, 4,4, 4,7, 6,10, 9,11, 15,11, 18,10, 20,7, 20,4, 4,4);
+                    break;
                 case PurgeIcon.Interact: Path(mesh, 7,4, 3,11, 5,13, 8,10, 8,20, 10,21, 11,14, 12,22, 14,21, 14,14, 16,20, 18,19, 17,12, 20,15, 22,13, 19,5, 15,2, 10,2, 7,4); break;
                 case PurgeIcon.Downed: Circle(mesh, 12,15,7); Path(mesh, 7,10, 8,4, 16,4, 17,10); Circle(mesh, 9,15,1); Circle(mesh, 15,15,1); Path(mesh, 10,7, 10,4); Path(mesh, 14,7, 14,4); break;
                 case PurgeIcon.Spectate: Path(mesh, 2,12, 6,17, 12,20, 18,17, 22,12, 18,7, 12,4, 6,7, 2,12); Circle(mesh, 12,12,4); break;

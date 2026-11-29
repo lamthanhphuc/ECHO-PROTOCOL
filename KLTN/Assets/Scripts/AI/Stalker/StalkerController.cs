@@ -548,6 +548,7 @@ namespace EchoProtocol.AI.Stalker
         public bool InvestigateSalvageNoise(Vector3 position)
         {
             if(!EchoProtocol.Salvage.SalvageSite.IsActive || currentState==StalkerState.CHASE || currentState==StalkerState.ATTACK
+                || _worldInteractionDriver.HasActiveInteraction
                 || EchoProtocol.Salvage.SalvageRunState.EnemySafe(position)) return false;
             ClearDetectionContext();ClearTargetContext();currentState=StalkerState.SEARCH;
             RestartHeardNoiseSearchAt(position);return true;
@@ -7143,6 +7144,8 @@ namespace EchoProtocol.AI.Stalker
 
         public void TickAuthoritativeLocomotion(float deltaSeconds)
         {
+            if (EchoProtocol.Salvage.SalvageSite.IsActive && _worldInteractionDriver.HasActiveInteraction)
+                deltaSeconds = 0f;
             _navigation?.TickAuthoritativeLocomotion(deltaSeconds);
         }
 

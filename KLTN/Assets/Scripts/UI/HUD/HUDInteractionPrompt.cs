@@ -105,6 +105,13 @@ namespace EchoProtocol.UI.HUD
 
         private void Update()
         {
+            var salvage = EchoProtocol.Salvage.SalvageRunState.Instance;
+            if (EchoProtocol.Salvage.SalvageSite.IsActive && salvage != null && salvage.Object != null && salvage.Object.IsValid
+                && salvage.PhysicsHeldIndex(salvage.Seat(salvage.Runner.LocalPlayer)) >= 0)
+            {
+                HidePromptImmediate();
+                return;
+            }
             if (HUDPurgePresentation.IsPurgeScene && PlayerInteractionControlLock.HasModal)
             {
                 HidePromptImmediate();
@@ -240,6 +247,16 @@ namespace EchoProtocol.UI.HUD
                 return true;
             }
 
+            if (candidate is EchoProtocol.Salvage.SalvageScrap scrap)
+            {
+                if (scrap.CanGrip)
+                {
+                    showInteractKey = false;
+                    prompt = EchoProtocol.Settings.GameLanguage.Choose("[Giữ chuột trái]  ", "[Hold LMB]  ") + scrap.InteractionPrompt;
+                    return true;
+                }
+                if (!scrap.CanPocket) return false;
+            }
             prompt = candidate.InteractionPrompt;
             return !string.IsNullOrWhiteSpace(prompt);
         }

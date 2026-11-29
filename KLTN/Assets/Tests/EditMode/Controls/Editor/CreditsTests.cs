@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using EchoProtocol.Core;
+using EchoProtocol.Settings;
 using EchoProtocol.UI.Credits;
 using EchoProtocol.UI.Result;
 using NUnit.Framework;
@@ -18,6 +19,36 @@ namespace EchoProtocol.Tests.EditMode.Controls
     public sealed class CreditsTests
     {
         private const string ScenePath = "Assets/Scenes/AfterCredit.unity";
+
+        [Test]
+        public void SettingsCursorRequestIsSuspendedOnlyWhileCreditsAreActive()
+        {
+            var settings = new GameObject("Settings cursor owner");
+            var credits = new GameObject("Credits cursor owner");
+            var modal = new PlayerInteractionControlLock();
+            var active = typeof(CreditsController).GetProperty(nameof(CreditsController.Active));
+            var previous = CreditsController.Active;
+            try
+            {
+                modal.Acquire(settings);
+                Assert.That(PlayerInteractionControlLock.ShouldUnlockCursor, Is.True);
+                var controller = credits.AddComponent<CreditsController>();
+                typeof(CreditsController).GetField("_started", BindingFlags.Instance | BindingFlags.NonPublic)
+                    .SetValue(controller, true);
+                active.SetValue(null, controller);
+                Assert.That(PlayerInteractionControlLock.ShouldUnlockCursor, Is.False);
+                credits.SetActive(false);
+                Assert.That(modal.IsLocked, Is.True);
+                Assert.That(PlayerInteractionControlLock.ShouldUnlockCursor, Is.True);
+            }
+            finally
+            {
+                active.SetValue(null, previous);
+                modal.Release();
+                Object.DestroyImmediate(credits);
+                Object.DestroyImmediate(settings);
+            }
+        }
 
         [TestCase(false, false, false)]
         [TestCase(false, true, false)]
@@ -165,7 +196,7 @@ namespace EchoProtocol.Tests.EditMode.Controls
                 "Third-Party Assets & Attributions", "Legal & Copyright", "Special Thanks & Closing Title"
             }));
             Assert.That(data.sections.Select(section => section.id).Distinct().Count(), Is.EqualTo(16));
-            Assert.That(data.sections.SelectMany(section => section.blocks).Count(), Is.EqualTo(19));
+            Assert.That(data.sections.SelectMany(section => section.blocks).Count(), Is.EqualTo(21));
             var team = new[] { "Lâm Thanh Phúc", "Đặng Huy Hoàng", "Hứa Thành Đạt", "Nguyễn Nhật Lệ Thuyên" };
             Assert.That(data.sections[1].blocks.Single().entries.Select(entry => entry.name), Is.EqualTo(team));
             Assert.That(data.sections[10].blocks[0].entries.Select(entry => entry.name), Is.EqualTo(team));
@@ -175,8 +206,24 @@ namespace EchoProtocol.Tests.EditMode.Controls
                 "Hieusensei", "NghiEm", "MeowToxic", "Buddy", "BuBu", "Sulie Uyen", "Ji1"
             }));
             Assert.That(data.sections[11].blocks.Single().entries.Single().name, Is.EqualTo("Đào Quốc Tuấn"));
+            Assert.That(data.sections[11].titleVi, Is.EqualTo("Giảng viên hướng dẫn"));
+            Assert.That(data.sections[0].blocks.Single().holdSeconds, Is.EqualTo(4.5f));
+            Assert.That(data.sections[1].blocks.Single().holdSeconds, Is.EqualTo(5));
+            Assert.That(data.sections[11].blocks.Single().holdSeconds, Is.EqualTo(4));
+            Assert.That(data.sections[14].blocks.Single().holdSeconds, Is.EqualTo(3));
             Assert.That(data.sections[15].blocks[0].entries.Single().name, Is.EqualTo("Đào Quốc Tuấn"));
-            Assert.That(data.sections[15].blocks[1].note, Is.EqualTo("Thank you for playing."));
+            Assert.That(data.sections[15].blocks[0].holdSeconds, Is.EqualTo(6));
+            var university = data.sections[15].blocks[1];
+            Assert.That(university.entries.Single().name, Is.EqualTo("FPT University"));
+            Assert.That(university.holdSeconds, Is.EqualTo(6));
+            Assert.That(university.heading, Is.EqualTo(data.sections[15].blocks[0].heading));
+            Assert.That(university.headingVi, Is.EqualTo(data.sections[15].blocks[0].headingVi));
+            var photo = data.sections[15].blocks[2];
+            Assert.That(photo.layout, Is.EqualTo(CreditsData.Layout.TeamPhoto));
+            Assert.That(photo.photo, Is.Not.Null);
+            Assert.That(photo.holdSeconds, Is.EqualTo(5));
+            Assert.That(data.sections[15].blocks[3].holdSeconds, Is.EqualTo(4.5f));
+            Assert.That(data.sections[15].blocks[3].note, Is.EqualTo("Thank you for playing."));
         }
 
         [Test]
@@ -190,8 +237,15 @@ namespace EchoProtocol.Tests.EditMode.Controls
             Assert.That(audio.Where(entry => entry.contribution.Contains("UI Sound Effects")).Select(entry => entry.name),
                 Is.EqualTo(new[] { "Hứa Thành Đạt" }));
             var platforms = data.sections[12].blocks.Single();
-            Assert.That(platforms.holdSeconds, Is.EqualTo(5));
-            Assert.That(platforms.entries.Select(entry => entry.name), Is.EqualTo(new[] { "Unity", "Photon Engine" }));
+            Assert.That(platforms.layout, Is.EqualTo(CreditsData.Layout.Platforms));
+            Assert.That(platforms.columns, Is.EqualTo(2));
+            Assert.That(platforms.holdSeconds, Is.EqualTo(3));
+            Assert.That(platforms.entries.Select(entry => entry.name), Is.EqualTo(new[]
+            {
+                "Unity", "ASP.NET Core", "PostgreSQL", "Photon Engine", "Next.js", "MongoDB"
+            }));
+            Assert.That(platforms.entries.Last().role, Is.EqualTo("Match Events"));
+            Assert.That(platforms.entries.Last().roleVi, Is.EqualTo("Sự kiện trận"));
             var attributions = data.sections[13].blocks.SelectMany(block => block.entries).ToDictionary(entry => entry.name, entry => entry.role);
             Assert.That(attributions.Count, Is.EqualTo(11));
             Assert.That(attributions["Spacefrigate"], Is.EqualTo("Game-Ready Legacy"));
@@ -242,14 +296,54 @@ namespace EchoProtocol.Tests.EditMode.Controls
                 controller.RebuildContent(); int count = controller.Content.childCount;
                 controller.RebuildContent(); Assert.That(controller.Content.childCount, Is.EqualTo(count));
                 var labels = controller.Content.GetComponentsInChildren<TMP_Text>(true);
-                Assert.That(count, Is.EqualTo(19));
+                Assert.That(count, Is.EqualTo(21));
                 float roleSize = labels.First(label => label.name == "Role").fontSize;
                 Assert.That(labels.Where(label => label.name == "MemberName").All(label => label.fontSize > roleSize), Is.True);
                 Assert.That(controller.ThankYou, Is.Not.Null);
-                Assert.That(controller.PlannedDuration, Is.EqualTo(155.2f).Within(0.001f));
+                Assert.That(controller.PlannedDuration, Is.EqualTo(185.7f).Within(0.001f));
                 Assert.That(labels.All(label => !label.text.Contains("Voice Acting") && !label.text.Contains("Narration")), Is.True);
                 var logos = controller.Content.GetComponentsInChildren<Image>();
                 Assert.That(logos.Count(image => image.preserveAspect && image.sprite == controller.Data.logo), Is.EqualTo(2));
+            });
+        }
+
+        [TestCase(1920, 1080)]
+        [TestCase(1024, 768)]
+        public void PausedCreditsNeverShowTheAdjacentBlock(int width, int height)
+        {
+            WithCredits(controller =>
+            {
+                var canvas = controller.GetComponent<Canvas>();
+                canvas.renderMode = RenderMode.WorldSpace;
+                float scale = Mathf.Sqrt(width / 1920f * height / 1080f);
+                canvas.GetComponent<RectTransform>().sizeDelta = new Vector2(width, height) / scale;
+                controller.ApplySafeArea(new Rect(0, 0, width, height), new Vector2(width, height));
+                controller.PreviewSection(0, GameLocale.Vietnamese);
+                var data = controller.Data.sections.SelectMany(section => section.blocks).ToArray();
+                var viewport = controller.Viewport;
+
+                int universityIndex = Array.FindIndex(data,
+                    block => block.entries.Any(entry => entry.name == "FPT University"));
+                Assert.That(universityIndex, Is.GreaterThan(0));
+                var labels = controller.Content.GetChild(universityIndex).GetComponentsInChildren<TMP_Text>();
+                Assert.That(labels.Any(label => label.text == "Trường Đại học FPT"), Is.True);
+                Assert.That(labels.Any(label => label.richText && label.text.StartsWith("<i>Cùng toàn thể quý thầy cô</i>")), Is.True);
+                Assert.That(labels.Any(label => label.name == "Note" && (label.fontStyle & FontStyles.Italic) != 0), Is.True);
+                for (int i = 0; i < data.Length; i++)
+                {
+                    if (data[i].holdSeconds <= 0) continue;
+                    var card = (RectTransform)controller.Content.GetChild(i);
+                    float center = viewport.InverseTransformPoint(card.TransformPoint(card.rect.center)).y;
+                    controller.Content.anchoredPosition += Vector2.up * (viewport.rect.center.y - center);
+                    foreach (int adjacent in new[] { i - 1, i + 1 })
+                    {
+                        if (adjacent < 0 || adjacent >= data.Length) continue;
+                        var neighbor = controller.Content.GetChild(adjacent);
+                        var bounds = RectTransformUtility.CalculateRelativeRectTransformBounds(viewport, neighbor);
+                        Assert.That(bounds.min.y >= viewport.rect.yMax - .25f || bounds.max.y <= viewport.rect.yMin + .25f,
+                            Is.True, $"{neighbor.name} intrudes into {card.name} at {width}x{height}.");
+                    }
+                }
             });
         }
 
@@ -262,6 +356,7 @@ namespace EchoProtocol.Tests.EditMode.Controls
         [TestCase(1024, 768)]
         public void ReferenceLayoutFitsAllTargetResolutions(int width, int height)
         {
+            foreach (GameLocale locale in new[] { GameLocale.English, GameLocale.Vietnamese })
             WithCredits(controller =>
             {
                 var canvas = controller.GetComponent<Canvas>(); canvas.renderMode = RenderMode.WorldSpace;
@@ -269,7 +364,10 @@ namespace EchoProtocol.Tests.EditMode.Controls
                 float scale = Mathf.Sqrt(width / 1920f * height / 1080f);
                 rect.sizeDelta = new Vector2(width, height) / scale;
                 controller.ApplySafeArea(new Rect(0, 0, width, height), new Vector2(width, height));
-                controller.RebuildContent();
+                controller.PreviewSection(1, locale);
+                Assert.That(controller.ThankYou.GetComponent<TMP_Text>().text,
+                    Is.EqualTo(locale == GameLocale.Vietnamese ? "Cảm ơn bạn đã chơi!" : "Thank you for playing."));
+                Assert.That(controller.PlannedDuration, Is.EqualTo(185.7f).Within(0.001f));
                 var columns = controller.Content.Find("Development Team/Columns");
                 var left = columns.GetChild(0).GetComponentsInChildren<TMP_Text>()
                     .Where(label => label.name == "MemberName").Select(label => label.text);
@@ -286,6 +384,94 @@ namespace EchoProtocol.Tests.EditMode.Controls
                     foreach (char character in label.text.Where(c => c > 127))
                         Assert.That(label.font.HasCharacter(character, true, false), Is.True, $"{label.font.name} missing {character} in {label.text}");
                 }
+                var universityRole = controller.Content.GetComponentsInChildren<TMP_Text>().Single(label =>
+                    label.name == "Role" && (label.text.StartsWith("<i>Cùng toàn thể quý thầy cô</i>") ||
+                                             label.text.StartsWith("<i>And all our lecturers</i>")));
+                var textInfo = universityRole.textInfo;
+                var lastLine = textInfo.lineInfo[textInfo.lineCount - 1];
+                var lastLineText = new string(textInfo.characterInfo
+                    .Skip(lastLine.firstCharacterIndex)
+                    .Take(lastLine.lastCharacterIndex - lastLine.firstCharacterIndex + 1)
+                    .Select(character => character.character).ToArray()).Trim();
+                Assert.That(lastLineText, Does.EndWith(locale == GameLocale.Vietnamese
+                    ? "trưởng thành." : "personal growth."), $"{locale}, {width}x{height}");
+                Assert.That(lastLineText.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length,
+                    Is.GreaterThanOrEqualTo(4), $"{locale}, {width}x{height}: {lastLineText}");
+                var photo = controller.Content.Find("Team Photo/PhotoRow/PhotoFrame/TeamPhoto").GetComponent<Image>();
+                Assert.That(photo.preserveAspect, Is.True);
+                var picture = photo.rectTransform.rect;
+                Assert.That(picture.width, Is.GreaterThan(0).And.LessThan(controller.Viewport.rect.width));
+                Assert.That(picture.height, Is.GreaterThan(0).And.LessThan(controller.Viewport.rect.height));
+                Assert.That(picture.width / picture.height, Is.EqualTo(photo.sprite.rect.width / photo.sprite.rect.height).Within(.001f));
+            });
+        }
+
+        [Test]
+        public void ReopeningCreditsReadsSettingsAndKeepsTheRoster()
+        {
+            var previous = GameLanguage.Current;
+            const string key = "Echo.Language";
+            bool hadPreference = PlayerPrefs.HasKey(key);
+            try
+            {
+                foreach (var locale in new[] { GameLocale.English, GameLocale.Vietnamese })
+                {
+                    GameLanguage.Set(locale);
+                    WithCredits(controller =>
+                    {
+                        controller.RebuildContent();
+                        var labels = controller.Content.GetComponentsInChildren<TMP_Text>();
+                        Assert.That(labels.Any(label => label.text == (locale == GameLocale.Vietnamese
+                            ? "ĐỘI NGŨ PHÁT TRIỂN" : "DEVELOPMENT TEAM")), Is.True);
+                        Assert.That(labels.Any(label => label.text == "Nguyễn Nhật Lệ Thuyên"), Is.True);
+                        foreach (var section in controller.Data.sections)
+                        {
+                            Assert.That(section.titleVi, Is.Not.Empty);
+                            foreach (var block in section.blocks)
+                            {
+                                if (!string.IsNullOrWhiteSpace(block.heading)) Assert.That(block.headingVi, Is.Not.Empty);
+                                if (!string.IsNullOrWhiteSpace(block.note)) Assert.That(block.noteVi, Is.Not.Empty);
+                                if (block.layout == CreditsData.Layout.Attributions) continue;
+                                foreach (var entry in block.entries)
+                                {
+                                    if (!string.IsNullOrWhiteSpace(entry.role)) Assert.That(entry.roleVi, Is.Not.Empty);
+                                    if (!string.IsNullOrWhiteSpace(entry.contribution)) Assert.That(entry.contributionVi, Is.Not.Empty);
+                                }
+                            }
+                        }
+                    });
+                }
+            }
+            finally
+            {
+                GameLanguage.Set(previous);
+                if (!hadPreference) PlayerPrefs.DeleteKey(key);
+                PlayerPrefs.Save();
+            }
+        }
+
+        [Test]
+        public void MissingTranslationFallsBackAndActivePlaybackKeepsItsLanguage()
+        {
+            WithCredits(controller =>
+            {
+                var section = controller.Data.sections.Single(item => item.id == "team");
+                string translation = section.titleVi;
+                try
+                {
+                    section.titleVi = string.Empty;
+                    UnityEngine.TestTools.LogAssert.Expect(LogType.Warning,
+                        "[Credits] Missing Vietnamese translation for 'Development Team'.");
+                    controller.PreviewSection(1, GameLocale.Vietnamese);
+                    var heading = controller.Content.Find("Development Team/Heading").GetComponent<TMP_Text>();
+                    Assert.That(heading.text, Is.EqualTo("DEVELOPMENT TEAM"));
+                }
+                finally { section.titleVi = translation; }
+
+                typeof(CreditsController).GetField("_started", BindingFlags.Instance | BindingFlags.NonPublic)
+                    .SetValue(controller, true);
+                controller.PreviewSection(1, GameLocale.English);
+                Assert.That(controller.ThankYou.GetComponent<TMP_Text>().text, Is.EqualTo("Cảm ơn bạn đã chơi!"));
             });
         }
 

@@ -42,7 +42,7 @@ public sealed class SalvagePowerTests
         Assert.That(ledger.Funds, Is.Zero);
         Assert.That(ledger.TrySpendPower(75), Is.False);
         ledger.Depart(2);
-        foreach(int value in new[]{240,240,220})
+        foreach(int value in new[]{180,ledger.Quota-80})
         {
             Assert.That(ledger.TryCreate(0,value,out int i),Is.True);
             int serial=ledger.Cargo[i].Serial;Assert.That(ledger.AcceptDelivery(i,serial),Is.True);

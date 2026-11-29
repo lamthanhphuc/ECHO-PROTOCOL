@@ -352,7 +352,9 @@ namespace EchoProtocol.Networking
             if (EchoProtocol.Salvage.SalvageSite.IsActive)
             {
                 var run = EchoProtocol.Salvage.SalvageRunState.Instance;
-                if (run == null || run.Object == null || !run.Object.IsValid || run.Runner != _runner || !run.LocalMapReady) return false;
+                if (run == null || run.Object == null || !run.Object.IsValid || run.Runner != _runner
+                    || !run.CloudRecoveryRequired && (run.Seat(_runner.LocalPlayer) < 0
+                        || !run.LocalMapReady || !run.LocalTerminalReady)) return false;
             }
             else if (match == null || match.Object == null || !match.Object.IsValid || match.Runner != _runner) return false;
             if (!_runner.TryGetPlayerObject(_runner.LocalPlayer, out var player) || !player.HasInputAuthority) return false;

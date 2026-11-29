@@ -413,15 +413,15 @@ namespace EchoProtocol.UI.MainMenu
                     category == StoreCategory.Pet,
                     _previewMode);
             }
-            StyleCategoryButton(
+            StoreReferencePresentation.SelectCategory(
                 _characterButton,
                 category == StoreCategory.Character);
 
-            StyleCategoryButton(
+            StoreReferencePresentation.SelectCategory(
                 _teamToolButton,
                 category == StoreCategory.TeamTool);
 
-            StyleCategoryButton(
+            StoreReferencePresentation.SelectCategory(
                 _petButton,
                 category == StoreCategory.Pet);
         }
@@ -1074,28 +1074,6 @@ namespace EchoProtocol.UI.MainMenu
             }
 
             return null;
-        }
-
-
-
-        private static void StyleCategoryButton(
-            Button button,
-            bool selected)
-        {
-            if (button == null)
-                return;
-
-            // STORE_V2_PREFAB_CATEGORY_STATE
-            // Color/size/position are authored in the prefab. Runtime only
-            // toggles the already-authored Accent state.
-            Transform accent =
-                button.transform.Find("Accent");
-
-            if (accent != null)
-            {
-                accent.gameObject.SetActive(
-                    selected);
-            }
         }
 
 

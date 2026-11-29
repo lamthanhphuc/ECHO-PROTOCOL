@@ -110,7 +110,7 @@ namespace EchoProtocol.AI.Stalker.Tests
         }
 
         [Test]
-        public void STK_WorldInteraction_AlreadyOpenDoorAndDestroyedJammerCompleteImmediately()
+        public void STK_WorldInteraction_AlreadyOpenDoorAndRemovedJammerCompleteImmediately()
         {
             var source = File.ReadAllText(DriverPath);
             var begin = MethodBody(source, "public StalkerWorldInteractionStartResult TryBegin");
@@ -118,7 +118,7 @@ namespace EchoProtocol.AI.Stalker.Tests
 
             StringAssert.Contains("if (!door.BlocksTraversal)", begin);
             StringAssert.Contains("return StalkerWorldInteractionStartResult.Completed;", begin);
-            StringAssert.Contains("if (!_jammer.IsActive)", tick);
+            StringAssert.Contains("if (_jammer == null || !_jammer.IsActive)", tick);
             StringAssert.Contains("completed = true;", tick);
         }
 

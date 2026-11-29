@@ -9,6 +9,9 @@ namespace EchoProtocol.Networking.Authority
         [Serializable] public sealed class PendingMatchResultRecord : ISerializationCallbackReceiver
         {
             public string matchId, ownerId;
+            public string salvageCheckpointJson;
+            public bool requiresSafeBoundary;
+            public long salvageCheckpointRevision;
             public long notBeforeUtc, nextLeaseUtc;
             public SubmitMatchResultRequestDto request;
             public bool rejected;
@@ -47,7 +50,9 @@ namespace EchoProtocol.Networking.Authority
             float remaining = _backendMatchStartedAtRealtime < 0 ? 0 : Mathf.Max(0,
                 MinimumBackendMatchResultAgeSeconds - (Time.realtimeSinceStartup - _backendMatchStartedAtRealtime));
             _resultQueue.items.Add(new PendingMatchResultRecord { matchId = MatchId.ToString("D"),
-                ownerId = AuthSession.CurrentUserId, request = request,
+                ownerId = AuthSession.CurrentUserId, request = request,requiresSafeBoundary=request.salvageEvidence,
+                salvageCheckpointJson=request.salvageEvidence?EchoProtocol.Salvage.SalvageRunState.Instance?.GetFinalCheckpointJson():null,
+                salvageCheckpointRevision=request.salvageEvidence?(EchoProtocol.Salvage.SalvageRunState.Instance?.NextCloudSequence()??DateTime.UtcNow.Ticks):0,
                 notBeforeUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + (long)Math.Ceiling(remaining) });
             SaveResultOutbox();
             _pendingBackendMatchResult = false;
@@ -115,6 +120,7 @@ namespace EchoProtocol.Networking.Authority
             if (_outboxSending || _api == null || !AuthSession.IsAuthenticated) return;
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             var entry = _resultQueue.items.Find(x => !x.rejected && !x.saved && x.ownerId == AuthSession.CurrentUserId
+                && (x.request==null||!x.request.salvageEvidence||!HasBinding||x.matchId==MatchId.ToString("D"))
                 && x.nextAttemptUtc <= now && (x.notBeforeUtc <= now || x.nextLeaseUtc <= now));
             if (entry == null) return;
             if (!Guid.TryParse(entry.matchId, out var id) || entry.request == null)
@@ -138,12 +144,31 @@ namespace EchoProtocol.Networking.Authority
                 if (entry.notBeforeUtc > DateTimeOffset.UtcNow.ToUnixTimeSeconds()) return;
                 // Submit even after lease renewal fails: an earlier request may have committed
                 // before its response was lost. Backend checks exact replay before lease expiry.
+                if(entry.requiresSafeBoundary&&string.IsNullOrEmpty(entry.salvageCheckpointJson))
+                {
+                    var safe=await _api.GetSalvageCheckpointForResultAsync(id);
+                    string json=safe?.IsSuccess==true?safe.Data?.data?.stateJson:null;
+                    if(string.IsNullOrEmpty(json)){entry.nextAttemptUtc=DateTimeOffset.UtcNow.ToUnixTimeSeconds()+15;SaveResultOutbox();return;}
+                    entry.salvageCheckpointJson=EchoProtocol.Salvage.SalvageRunState.RebindSafeBoundaryOwner(json);SaveResultOutbox();
+                }
+                if(!string.IsNullOrEmpty(entry.salvageCheckpointJson))
+                {
+                    entry.salvageCheckpointRevision=Math.Max(entry.salvageCheckpointRevision+1,DateTime.UtcNow.Ticks);
+                    SaveResultOutbox();
+                    var checkpoint=await _api.SaveSalvageCheckpointAsync(id,entry.salvageCheckpointJson,entry.salvageCheckpointRevision,entry.request.salvageRunFailed,entry.request);
+                    if(checkpoint==null||!checkpoint.IsSuccess)
+                    {
+                        entry.lastErrorCode=checkpoint?.ErrorCode??"CHECKPOINT_UNAVAILABLE";
+                        entry.rejected=checkpoint!=null&&IsPermanentResultFailure(checkpoint.StatusCode,entry.lastErrorCode,true)&&checkpoint.StatusCode!=409;
+                        entry.nextAttemptUtc=DateTimeOffset.UtcNow.ToUnixTimeSeconds()+5;SaveResultOutbox();SetResultSaveStatus(GetResultSaveStatus(entry.matchId));return;
+                    }
+                }
                 var result = await _api.SubmitResultAsync(id, entry.request);
                 if (!AuthSession.IsAuthenticated || entry.ownerId != AuthSession.CurrentUserId) return;
                 if (IsSuccessful(result))
                 {
                     entry.saved = true;
-                    entry.request = null;
+                    entry.request = null;entry.salvageCheckpointJson=null;
                     entry.lastErrorCode = "";
                     if (MatchId == id) { _pendingBackendMatchResult = false; IsHostBinding = false; }
                     int savedCount = _resultQueue.items.FindAll(item => item.saved).Count;

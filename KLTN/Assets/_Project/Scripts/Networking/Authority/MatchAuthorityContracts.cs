@@ -28,6 +28,7 @@ namespace EchoProtocol.Networking.Authority
         public string balanceVersion;
         public string balanceHash;
         public string matchDataPolicy;
+        public string rewardPolicyVersion;
     }
 
     [Serializable]
@@ -130,6 +131,7 @@ namespace EchoProtocol.Networking.Authority
     {
         public string mapId;
         public string difficulty;
+        public bool supportsSalvageDaily;
     }
 
     [Serializable]
@@ -161,6 +163,7 @@ namespace EchoProtocol.Networking.Authority
     {
         public bool usedDebugCheats;
         public bool salvageEvidence;
+        public bool salvageRunFailed;
         public int salvageCompletedLevels,salvageCompletedDays;
         public int evidenceVersion = 2;
         public string outcome;
@@ -173,6 +176,7 @@ namespace EchoProtocol.Networking.Authority
     {
         public bool usedDebugCheats;
         public int evidenceVersion,salvageCompletedLevels,salvageCompletedDays;
+        public bool salvageRunFailed;
         public string outcome;
         public float objectiveCompletion;
         public SubmitMatchResultPlayerDto[] players;

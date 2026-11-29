@@ -33,6 +33,7 @@ public sealed class MatchAuthorityResponse
     public string? BalanceHash { get; set; }
     public string? BalanceBuildVersion { get; set; }
     public string MatchDataPolicy { get; set; } = "STANDARD";
+    public string? RewardPolicyVersion { get; set; }
 }
 
 public sealed class MatchRosterPlayerResponse
@@ -44,6 +45,8 @@ public sealed class MatchRosterPlayerResponse
 
 public sealed class StartMatchAuthorityRequest
 {
+    public bool SupportsSalvageDaily { get; set; }
+
     [StringLength(64)]
     public string? MapId { get; set; }
 

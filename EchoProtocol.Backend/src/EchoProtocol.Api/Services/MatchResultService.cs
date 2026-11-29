@@ -100,7 +100,7 @@ public sealed class MatchResultService : IMatchResultService
 
             bool salvage=MatchContentCatalog.IsSalvage(match.MapId);
             if(salvage ? request.SalvageCompletedLevels is null || request.SalvageCompletedDays is null
-                || !SalvageRewardPolicy.ValidEvidence(request.SalvageCompletedLevels.Value,request.SalvageCompletedDays.Value)
+                || !(match.RewardPolicyVersion==SalvageDailyRewardPolicy.PolicyVersion ? SalvageDailyRewardPolicy.ValidEvidence(request.SalvageCompletedLevels.Value,request.SalvageCompletedDays.Value) : SalvageRewardPolicy.ValidEvidence(request.SalvageCompletedLevels.Value,request.SalvageCompletedDays.Value))
                 || request.EvidenceVersion!=2 || request.Players.Any(p=>p.EvidenceComplete!=true)
                 : request.SalvageCompletedLevels.HasValue || request.SalvageCompletedDays.HasValue || request.SalvageRunFailed)
                 return Failure("Invalid Salvage result evidence",ErrorCodes.MatchResultInvalidPayload);
@@ -144,6 +144,17 @@ public sealed class MatchResultService : IMatchResultService
             var checkpoint = salvage
                 ? await _db.SalvageCheckpoints.SingleOrDefaultAsync(x => x.MatchId == matchId, cancellationToken)
                 : null;
+            if(salvage && match.RewardPolicyVersion==SalvageDailyRewardPolicy.PolicyVersion)
+            {
+                if(checkpoint==null)return Failure("Daily result requires its verified checkpoint",ErrorCodes.MatchResultInvalidPayload);
+                try
+                {
+                    using var document=JsonDocument.Parse(checkpoint.StateJson);
+                    if(!SalvageDailyCheckpoint.Valid(document.RootElement,request)||checkpoint.Failed!=request.SalvageRunFailed)
+                        return Failure("Daily result does not match checkpoint",ErrorCodes.MatchResultInvalidPayload);
+                }
+                catch(JsonException){return Failure("Invalid daily checkpoint",ErrorCodes.MatchResultInvalidPayload);}
+            }
             var result = new MatchResult
             {
                 MatchId = match.MatchId,
@@ -358,7 +369,7 @@ public sealed class MatchResultService : IMatchResultService
             return document.RootElement.ValueKind == JsonValueKind.Object
                 && document.RootElement.TryGetProperty("cycle", out var cycle)
                 && cycle.ValueKind == JsonValueKind.Number && cycle.TryGetInt32(out int level)
-                && level > 0 ? level : null;
+                && level > 0 ? (document.RootElement.TryGetProperty("version",out var version) && version.GetInt32()==2 ? Math.Max(0,level-1)+(document.RootElement.TryGetProperty("completed",out var done)&&done.GetBoolean()&&document.RootElement.TryGetProperty("sold",out var sold)&&document.RootElement.TryGetProperty("quota",out var quota)&&sold.GetInt32()>=quota.GetInt32()?1:0) : level) : null;
         }
         catch (JsonException) { return null; }
     }

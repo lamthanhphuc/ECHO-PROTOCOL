@@ -18,6 +18,7 @@ namespace EchoProtocol.Networking
         INetworkTraversalBlocker
     {
         private const float SpawnVisualGraceSeconds = 3f;
+        public const float ActiveLifetimeSeconds = 10f;
 
         [SerializeField, Min(0.01f)] private float _breakDurationSeconds = 3f;
         [SerializeField] private Collider _blockingCollider;
@@ -28,8 +29,10 @@ namespace EchoProtocol.Networking
         public NetworkDoorJammerState State { get; private set; }
 
         [Networked] public NetworkId DoorId { get; private set; }
+        [Networked] private TickTimer ExpirationTimer { get; set; }
 
         private NetworkDoorJammerState _offlineState = NetworkDoorJammerState.NotDeployed;
+        private float _offlineExpiresAt;
         private bool _forceActivePresentation;
         private float _spawnVisualGraceUntil;
 
@@ -60,7 +63,9 @@ namespace EchoProtocol.Networking
 
         public void InitializeOffline()
         {
+            if (_offlineState == NetworkDoorJammerState.Active) return;
             _offlineState = NetworkDoorJammerState.Active;
+            _offlineExpiresAt = Time.time + ActiveLifetimeSeconds;
             if (_blockingCollider != null)
             {
                 _blockingCollider.enabled = true;
@@ -81,6 +86,7 @@ namespace EchoProtocol.Networking
             {
                 State = NetworkDoorJammerState.NotDeployed;
                 DoorId = default;
+                ExpirationTimer = TickTimer.None;
             }
 
             ApplyReplicatedState();
@@ -115,8 +121,7 @@ namespace EchoProtocol.Networking
             {
                 case NetworkDoorJammerState.NotDeployed:
                     DoorId = doorId;
-                    State = NetworkDoorJammerState.Active;
-                    ApplyReplicatedState();
+                    ActivateAuthoritative();
                     return true;
                 case NetworkDoorJammerState.Active:
                     return DoorId == doorId;
@@ -146,14 +151,25 @@ namespace EchoProtocol.Networking
             }
 
             DoorId = default;
-            State = NetworkDoorJammerState.Active;
-            ApplyReplicatedState();
+            ActivateAuthoritative();
             return true;
+        }
+
+        private void ActivateAuthoritative()
+        {
+            State = NetworkDoorJammerState.Active;
+            ExpirationTimer = TickTimer.CreateFromSeconds(Runner, ActiveLifetimeSeconds);
+            ApplyReplicatedState();
         }
 
         public bool CompleteBreakAuthoritative()
         {
             return TryDestroyAuthoritative();
+        }
+
+        internal void RestoreDoorReference(NetworkId doorId)
+        {
+            if (Object.HasStateAuthority) DoorId = doorId;
         }
 
         public void EnsureVisualActive()
@@ -169,7 +185,24 @@ namespace EchoProtocol.Networking
 
         public override void FixedUpdateNetwork()
         {
+            if (Object.HasStateAuthority && State == NetworkDoorJammerState.Active && ExpirationTimer.Expired(Runner))
+            {
+                DeactivateAuthoritative(false);
+                Runner.Despawn(Object);
+                return;
+            }
             ApplyReplicatedState();
+        }
+
+        private void Update()
+        {
+            if ((Object == null || !Object.IsValid) && _offlineState == NetworkDoorJammerState.Active && Time.time >= _offlineExpiresAt)
+            {
+                _offlineState = NetworkDoorJammerState.Destroyed;
+                if (_blockingCollider != null) _blockingCollider.enabled = false;
+                if (_visualRoot != null) _visualRoot.gameObject.SetActive(false);
+                Destroy(gameObject);
+            }
         }
 
         public override void Render()
@@ -195,17 +228,23 @@ namespace EchoProtocol.Networking
                 return false;
             }
 
+            DeactivateAuthoritative(true);
+            return true;
+        }
+
+        private void DeactivateAuthoritative(bool playBreakAudio)
+        {
             if (State != NetworkDoorJammerState.Destroyed)
             {
                 _forceActivePresentation = false;
                 _spawnVisualGraceUntil = 0f;
                 State = NetworkDoorJammerState.Destroyed;
+                ExpirationTimer = TickTimer.None;
                 ApplyReplicatedState();
-                RpcPlayBreakAudio();
+                if (playBreakAudio) RpcPlayBreakAudio();
             }
 
             TryReconcileDoorRelationAuthoritative();
-            return true;
         }
 
         [Rpc(RpcSources.StateAuthority, RpcTargets.All)]

@@ -10,5 +10,6 @@ public interface ILeaderboardService
         string difficulty,
         int page,
         int pageSize,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        bool salvageDays = false);
 }

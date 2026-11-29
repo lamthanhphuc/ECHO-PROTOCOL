@@ -91,6 +91,12 @@ namespace EchoProtocol.Salvage
                     Connect(a,b,direction,false);
                     used.Add((p.Parent,p.ParentSocket));used.Add((i,p.EntrySocket));
                 }
+                var loop=SalvageMapLayout.LoopConnection(plan,Rooms);
+                var loopA=SalvageMapLayout.SocketPoint(plan[loop.From],Rooms[plan[loop.From].Module].Sockets[loop.FromSocket]);
+                var loopB=SalvageMapLayout.SocketPoint(plan[loop.To],Rooms[plan[loop.To].Module].Sockets[loop.ToSocket]);
+                int loopDirection=SalvageMapLayout.SocketDirection(plan[loop.From],Rooms[plan[loop.From].Module].Sockets[loop.FromSocket]);
+                if(Vector3.Distance(loopA+SalvageMapLayout.Direction(loopDirection)*Vector3.Distance(loopA,loopB),loopB)>.05f)throw new InvalidOperationException("Loop doorways are not aligned.");
+                Connect(loopA,loopB,loopDirection,false);used.Add((loop.From,loop.FromSocket));used.Add((loop.To,loop.ToSocket));
                 // Every unused exit leads to a finished corridor alcove, never an opening into the void.
                 for(int i=0;i<plan.Count;i++)
                 {

@@ -396,11 +396,11 @@ public sealed class AlienHuntSceneTests
         player.transform.position = platform.transform.position + Vector3.up*.1f;
         Physics.SyncTransforms();
         Assert.That(mission.Act(actor,player.transform,-2,-1),Is.True);
-        var baitBox = mission.Actors[31].GetComponent<BoxCollider>();
-        var baitBottomOffset = (baitBox.center.y - baitBox.size.y * .5f)
-            * mission.Actors[31].transform.lossyScale.y;
-        Assert.That(mission.Read(31).Position.y + baitBottomOffset,
-            Is.EqualTo(platform.GetComponent<Collider>().bounds.max.y).Within(.01f));
+        var meatCollider = mission.Actors[31].GetComponent<BoxCollider>();
+        Assert.That(meatCollider, Is.Not.Null);
+        float meatBottom = mission.Read(31).Position.y
+            + (meatCollider.center.y - meatCollider.size.y * .5f) * meatCollider.transform.lossyScale.y;
+        Assert.That(meatBottom, Is.EqualTo(platform.GetComponent<BoxCollider>().bounds.max.y).Within(.01f));
         // An alien cannot be stranded on that isolated floor.
         var isolatedAlien=mission.Read(4); isolatedAlien.Stage=(int)AlienStage.Stunned; isolatedAlien.Remaining=30;
         write.Invoke(mission,new object[]{4,isolatedAlien});
