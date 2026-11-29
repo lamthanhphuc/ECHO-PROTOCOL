@@ -53,10 +53,13 @@ public sealed class AdaptiveMatchAuditTests
         Assert.Null(Property<int?>(player, "Tier"));
     }
 
-    [Fact]
-    public void RuntimePlanListsAllTwelveKeysAndRequiresReceiptForBehaviorVerification()
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("ChaseSpeed", false)]
+    [InlineData("SupportTool", true)]
+    public void RuntimePlanListsAllTwelveKeysAndDistinguishesReceiptFromVerifiedGameplay(string changedKey, bool gameplayVerified)
     {
-        var row = new AEDV02Decision { ApprovalStatus = "APPROVED", ApplyStatus = "PENDING", PlanRevision = 4 };
+        var row = new AEDV02Decision { ApprovalStatus = "APPROVED", ApplyStatus = "PENDING", PlanRevision = 4, ChangedKey = changedKey };
         var values = Enumerable.Range(0, 12).Select(x => (double)x).ToArray();
 
         var result = Build(null, row, values, hostApplied: false);
@@ -74,7 +77,7 @@ public sealed class AdaptiveMatchAuditTests
         Assert.True(IsVerifiedReceipt(row));
         var verified = Property<object>(Build(null, row, values, hostApplied: true), "RuntimePlan");
         Assert.True(Property<bool>(verified, "HostApplied"));
-        Assert.True(Property<bool>(verified, "BehaviorallyVerified"));
+        Assert.Equal(gameplayVerified, Property<bool>(verified, "BehaviorallyVerified"));
     }
 
     [Fact]

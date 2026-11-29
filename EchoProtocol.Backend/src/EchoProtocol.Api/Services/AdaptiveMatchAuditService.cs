@@ -108,15 +108,15 @@ public sealed class AdaptiveMatchAuditService(AppDbContext db, ITelemetryEventRe
             }
             var hostApplied = x.ApplyStatus is "APPLIED" or "FAILED_EFFECT" || x.ApplyStatus == "PENDING" &&
                 accepted is not null && AEDV02DecisionService.HasAcceptedCommit(accepted, x, null);
-            var behaviorallyVerified = IsVerifiedReceipt(x);
+            var isApplied = IsVerifiedReceipt(x);
             return new
             {
                 x.DecisionId, x.PhaseOrdinal, x.DecisionPoint, x.TargetPhaseName, x.ChangedKey, x.PolicyVersion, x.CatalogVersion,
                 x.ApprovalStatus, x.ApplyStatus, x.ReasonCode, x.CreatedAtUtc, x.ExpectedPlanRevision, x.PlanRevision,
                 EligibilityStatus = x.ApprovalStatus == "APPROVED" ? "ELIGIBLE" : "REJECTED",
                 IsEligible = x.ApprovalStatus == "APPROVED", IsRejected = x.ApprovalStatus == "HOLD",
-                IsApproved = x.ApprovalStatus == "APPROVED", IsApplied = behaviorallyVerified,
-                BehaviorallyVerified = behaviorallyVerified,
+                IsApproved = x.ApprovalStatus == "APPROVED", IsApplied = isApplied,
+                BehaviorallyVerified = isApplied && RequiresVerifiedMaterialization(x),
                 HostAppliedRevision = hostApplied ? x.PlanRevision : (int?)null,
                 Changes = keys.Select((key, index) => new { Key = key, Before = before[index], After = after[index] })
                     .Where(change => change.Before != change.After).ToArray(),
@@ -189,7 +189,7 @@ public sealed class AdaptiveMatchAuditService(AppDbContext db, ITelemetryEventRe
         IReadOnlyDictionary<string, double?> values = keys.Select((key, index) => (key,
                 Value: planValues is { Length: >= 12 } ? (double?)planValues[index] : null))
             .ToDictionary(x => x.key, x => x.Value, StringComparer.Ordinal);
-        var verified = planRow != null && IsVerifiedReceipt(planRow);
+        var verified = planRow != null && IsVerifiedReceipt(planRow) && RequiresVerifiedMaterialization(planRow);
         var runtimePlan = new AdaptiveRuntimePlanEvidence(planRow?.PlanRevision ?? source?.PlanRevision,
             planRow?.PlanFingerprint, hostApplied, verified, values);
         return new(source?.Fingerprint, source?.PhaseOrdinal, source?.PlanRevision, source?.PlanFingerprint, source == null ? null : complete,
@@ -208,6 +208,10 @@ public sealed class AdaptiveMatchAuditService(AppDbContext db, ITelemetryEventRe
         }
         catch (JsonException) { return null; }
     }
+
+    // SupportTool confirmation requires an accepted lifecycle and the spawned instance in the world.
+    // Other receipts establish plan, consumer parameter, or reservation readback.
+    private static bool RequiresVerifiedMaterialization(AEDV02Decision row) => row.ChangedKey == "SupportTool";
 
     internal static bool IsVerifiedReceipt(AEDV02Decision row) => row.ApprovalStatus == "APPROVED" && row.ApplyStatus == "APPLIED" &&
         row.ReceiptId is { } receipt && receipt != Guid.Empty && row.EffectEventId is { } effect && effect != Guid.Empty &&

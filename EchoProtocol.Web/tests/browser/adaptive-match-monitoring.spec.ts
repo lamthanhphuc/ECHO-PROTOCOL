@@ -21,7 +21,7 @@ test("adaptive action monitoring does not report an unverified Applied effect", 
     .toBe("REJECTED");
 });
 
-test("adaptive match panel renders UNKNOWN evidence and APPLIED_UNVERIFIED distinctly", async ({ page }) => {
+test("adaptive match panel distinguishes unknown evidence and applied parameters from verified gameplay", async ({ page }) => {
   const require = createRequire(path.join(process.cwd(), "package.json"));
   const loader = require("node:module") as {
     _extensions: Record<string, (module: { _compile: (source: string, filename: string) => void }, filename: string) => void>;
@@ -54,7 +54,8 @@ test("adaptive match panel renders UNKNOWN evidence and APPLIED_UNVERIFIED disti
       changedKey: "ChaseSpeed", policyVersion: "policy", catalogVersion: "catalog", approvalStatus: "APPROVED", applyStatus: "APPLIED",
       eligibilityStatus: "APPROVED", isEligible: true, isRejected: false, isApproved: true, isApplied: true, behaviorallyVerified: false,
       reasonCode: "", createdAtUtc: "2026-11-29T00:00:00Z", expectedPlanRevision: 1, planRevision: 2, hostAppliedRevision: 2,
-      changes: [], clientObservations: [], applyReceipt: null }],
+      changes: [{ key: "ChaseSpeed", before: 7.5, after: 7 }], clientObservations: [],
+      applyReceipt: { receiptId: "receipt-1", effectEventId: "effect-1", appliedTick: 10, appliedAtUtc: "2026-11-29T00:00:00Z" } }],
     evidence: { sourceFingerprint: null, phaseOrdinal: 1, sourcePlanRevision: 1, sourcePlanFingerprint: null,
       pressureComplete: false, pressureStatus: "VERIFIED_PARTIAL", missingChannels: ["ResourceAccess"], completeTierStatus: "UNAVAILABLE",
       players: [{ userId: "player-1", verifiedScore: null, conservativeLowerBound: null,
@@ -65,5 +66,7 @@ test("adaptive match panel renders UNKNOWN evidence and APPLIED_UNVERIFIED disti
   await page.setContent(renderToStaticMarkup(React.createElement(AdaptiveMatchPanel, { audit, matchId: "match-1" })).replaceAll("<details", "<details open"));
   await expect(page.locator("body")).toContainText("UNKNOWN");
   await expect(page.locator("body")).toContainText("APPLIED_UNVERIFIED");
-  await expect(page.locator("body")).toContainText("Applied chưa đủ bằng chứng");
+  await expect(page.locator("body")).toContainText("Áp dụng đã xác nhận · Hiệu ứng gameplay chưa xác minh");
+  await expect(page.locator("body")).toContainText("Thay đổi có biên nhận áp dụng");
+  await expect(page.locator("body")).not.toContainText("BEHAVIOR_VERIFIED");
 });

@@ -4,7 +4,7 @@ import type { AdaptiveMatchAudit } from "@/lib/types/adaptive";
 import { formatAdminDate as formatDate } from "@/lib/utils/format";
 import { ProfileReprocessButton } from "./profile-reprocess-button";
 
-function hasVerifiedEffect(item: AdaptiveMatchAudit["decisions"][number]) {
+function hasVerifiedApplyReceipt(item: AdaptiveMatchAudit["decisions"][number]) {
   const receipt = item.applyReceipt;
   const validId = (id: string | undefined) => !!id && id !== "00000000-0000-0000-0000-000000000000";
   return item.approvalStatus === "APPROVED" && item.applyStatus === "APPLIED"
@@ -18,11 +18,11 @@ function decisionLabel(item: AdaptiveMatchAudit["decisions"][number], hostEviden
   if (item.approvalStatus === "HOLD") return "HOLD · Giữ nguyên";
   if (item.applyStatus === "FAILED_EFFECT") return "Host đã commit · Hiệu ứng thất bại";
   if (item.applyStatus === "ABORTED") return "Đã hủy (Aborted)";
-  if (item.applyStatus === "APPLIED") return hasVerifiedEffect(item)
-    ? item.changedKey ? "Hiệu ứng đã xác nhận" : "Receipt hợp lệ · Chưa xác nhận thay đổi riêng"
+  if (item.applyStatus === "APPLIED") return hasVerifiedApplyReceipt(item)
+    ? item.behaviorallyVerified ? "Hiệu ứng gameplay đã xác minh" : "Áp dụng đã xác nhận · Hiệu ứng gameplay chưa xác minh"
     : "Applied chưa đủ bằng chứng";
   if (item.applyStatus === "PENDING") return item.hostAppliedRevision === item.planRevision
-    ? "Host đã commit · Chờ xác nhận hiệu ứng"
+    ? "Host đã commit · Chờ xác nhận áp dụng"
     : hostEvidenceUnavailable ? "Đã duyệt · Chưa đọc được bằng chứng Host commit" : "Đã duyệt · Chưa ghi nhận Host commit";
   return "Chưa có bằng chứng áp dụng";
 }
@@ -101,14 +101,14 @@ export function AdaptiveMatchPanel({ audit, matchId }: { audit: AdaptiveMatchAud
           <p className="muted">Giai đoạn {item.phaseOrdinal} · {formatDate(item.createdAtUtc)}</p>
           <p>Trạng thái · {adaptiveDecisionStage(item)} · Điều kiện · {item.isRejected ? "Bị từ chối (HOLD)" : item.isEligible ? "Đủ điều kiện và được duyệt" : "Chưa được duyệt"} · Áp dụng đã xác minh · {item.isApplied ? "Có" : "Chưa"} · Hiệu ứng gameplay · {item.behaviorallyVerified ? "Đã xác minh" : "Chưa xác minh"}</p>
           {adaptiveReasons[item.reasonCode] && <p>{adaptiveReasons[item.reasonCode]}</p>}
-          {item.changes.length > 0 && <p>{hasVerifiedEffect(item) && item.changedKey ? "Thay đổi có biên nhận hiệu ứng" : item.approvalStatus === "HOLD" ? "Đề xuất bị giữ lại" : "Đề xuất chưa có bằng chứng hiệu ứng hợp lệ"}</p>}
+          {item.changes.length > 0 && <p>{hasVerifiedApplyReceipt(item) ? "Thay đổi có biên nhận áp dụng" : item.approvalStatus === "HOLD" ? "Đề xuất bị giữ lại" : "Đề xuất chưa có biên nhận áp dụng hợp lệ"}</p>}
           {item.changes.length > 0
             ? <ul className="list-disc pl-5">{item.changes.map((change) => <li key={change.key}>
               {adaptiveParameterLabels[change.key] ?? "Thông số khác"} · {change.before} → {change.after}
             </li>)}</ul>
             : <p>{item.changedKey === "SupportTool" ? "Hành động hỗ trợ công cụ." : "Giữ nguyên thông số."}</p>}
           <p>{item.clientObservations.length > 0 ? `Đã có báo cáo quan sát từ máy người chơi · ${item.clientObservations.length} báo cáo` : "Chưa có báo cáo quan sát từ máy người chơi"}</p>
-          <p>Biên nhận từ chủ phòng · {hasVerifiedEffect(item) ? formatDate(item.applyReceipt!.appliedAtUtc) : "Chưa đủ bằng chứng"}</p>
+          <p>Biên nhận từ chủ phòng · {hasVerifiedApplyReceipt(item) ? formatDate(item.applyReceipt!.appliedAtUtc) : "Chưa đủ bằng chứng"}</p>
           <details className="muted text-xs">
             <summary className="cursor-pointer">Chi tiết kỹ thuật</summary>
             <p>Quy tắc {item.policyVersion} · {item.catalogVersion} · Lần trước {item.expectedPlanRevision} · Host {item.hostAppliedRevision ?? "—"}</p>
