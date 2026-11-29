@@ -3,6 +3,7 @@ using EchoProtocol.AI.Common.AED;
 using EchoProtocol.Api.Common;
 using EchoProtocol.Api.Data;
 using EchoProtocol.Api.Data.Telemetry;
+using EchoProtocol.Api.DTOs.Scenarios;
 using EchoProtocol.Api.Entities;
 using EchoProtocol.Api.Enums;
 using Microsoft.EntityFrameworkCore;
@@ -15,6 +16,17 @@ internal sealed record AdaptiveSourceStatus(Guid MatchId, string ReasonCode, Dat
 {
     public static object CacheKey(Guid matchId) => (typeof(AdaptiveSourceStatus), matchId);
 }
+
+internal sealed record AdaptivePressureComponentEvidence(string Channel, double? Value);
+internal sealed record AdaptivePlayerPressureEvidence(Guid UserId, double? VerifiedScore, double? ConservativeLowerBound,
+    AdaptivePressureComponentEvidence[] Components, int? Tier, string TierStatus);
+internal sealed record AdaptiveRuntimePlanEvidence(int? Revision, string? Fingerprint, bool HostApplied, bool BehaviorallyVerified,
+    IReadOnlyDictionary<string, double?> Values);
+internal sealed record AdaptiveSupportEvidence(int OrdinaryActions, int EmergencyActions);
+internal sealed record AdaptiveMatchEvidenceDiagnostics(string? SourceFingerprint, int? PhaseOrdinal, int? SourcePlanRevision,
+    string? SourcePlanFingerprint, bool? PressureComplete,
+    string PressureStatus, string[] MissingChannels, string CompleteTierStatus, AdaptivePlayerPressureEvidence[] Players,
+    AdaptiveRuntimePlanEvidence? RuntimePlan, AdaptiveSupportEvidence Support);
 
 public sealed class AdaptiveMatchAuditService(AppDbContext db, ITelemetryEventRepository telemetry,
     ILogger<AdaptiveMatchAuditService> logger, IMemoryCache cache)
@@ -43,6 +55,11 @@ public sealed class AdaptiveMatchAuditService(AppDbContext db, ITelemetryEventRe
                              orderby item.ObservedAtUtc
                              select item).ToListAsync(ct);
         var clientsByDecision = clients.ToLookup(x => x.DecisionId);
+        var latestSourceJson = await db.Set<AEDV02VerifiedSource>().AsNoTracking().Where(x => x.MatchId == matchId)
+            .OrderByDescending(x => x.VerifiedAtUtc).Select(x => x.ReconstructedJson).FirstOrDefaultAsync(ct);
+        AEDV02SourceResult? latestSource = null;
+        try { if (latestSourceJson != null) latestSource = JsonSerializer.Deserialize<AEDV02SourceResult>(latestSourceJson); }
+        catch (JsonException) { }
         IReadOnlyList<TelemetryEventDocument>? accepted = null;
         var pending = ledger.Any(x => x.ApplyStatus == "PENDING");
         if (pending)
@@ -91,10 +108,15 @@ public sealed class AdaptiveMatchAuditService(AppDbContext db, ITelemetryEventRe
             }
             var hostApplied = x.ApplyStatus is "APPLIED" or "FAILED_EFFECT" || x.ApplyStatus == "PENDING" &&
                 accepted is not null && AEDV02DecisionService.HasAcceptedCommit(accepted, x, null);
+            var behaviorallyVerified = IsVerifiedReceipt(x);
             return new
             {
                 x.DecisionId, x.PhaseOrdinal, x.DecisionPoint, x.TargetPhaseName, x.ChangedKey, x.PolicyVersion, x.CatalogVersion,
                 x.ApprovalStatus, x.ApplyStatus, x.ReasonCode, x.CreatedAtUtc, x.ExpectedPlanRevision, x.PlanRevision,
+                EligibilityStatus = x.ApprovalStatus == "APPROVED" ? "ELIGIBLE" : "REJECTED",
+                IsEligible = x.ApprovalStatus == "APPROVED", IsRejected = x.ApprovalStatus == "HOLD",
+                IsApproved = x.ApprovalStatus == "APPROVED", IsApplied = behaviorallyVerified,
+                BehaviorallyVerified = behaviorallyVerified,
                 HostAppliedRevision = hostApplied ? x.PlanRevision : (int?)null,
                 Changes = keys.Select((key, index) => new { Key = key, Before = before[index], After = after[index] })
                     .Where(change => change.Before != change.After).ToArray(),
@@ -102,6 +124,23 @@ public sealed class AdaptiveMatchAuditService(AppDbContext db, ITelemetryEventRe
                 ApplyReceipt = x.ReceiptId == null ? null : new { x.ReceiptId, x.EffectEventId, x.AppliedTick, x.AppliedAtUtc }
             };
         }).ToArray();
+        var latestPlanRow = ledger.LastOrDefault(x => x.ApprovalStatus == "APPROVED");
+        var latestPlanValues = latestPlanRow == null ? null : ReadPlanValues(latestPlanRow);
+        var ordinarySupport = 0; var emergencySupport = 0;
+        foreach (var row in ledger.Where(x => x.ApprovalStatus == "APPROVED" && x.ApplyStatus != "ABORTED" && x.ChangedKey == "SupportTool"))
+        {
+            try
+            {
+                var kind = JsonSerializer.Deserialize<AEDV02DecisionRequest>(row.ProposalJson)?.Support?.Kind;
+                if (kind == "ORDINARY") ordinarySupport++;
+                else if (kind == "EMERGENCY") emergencySupport++;
+            }
+            catch (JsonException) { }
+        }
+        var latestHostApplied = latestPlanRow != null && (latestPlanRow.ApplyStatus is "APPLIED" or "FAILED_EFFECT" ||
+            latestPlanRow.ApplyStatus == "PENDING" && accepted is not null && AEDV02DecisionService.HasAcceptedCommit(accepted, latestPlanRow, null));
+        var evidence = BuildEvidenceDiagnostics(latestSource, latestPlanRow, latestPlanValues,
+            new AdaptiveSupportEvidence(ordinarySupport, emergencySupport), latestHostApplied);
         var profile = await db.MatchProfileProcessingJobs.AsNoTracking().Where(x => x.MatchId == matchId)
             .Select(x => new { x.Status, x.Attempts, x.LastError, x.NextAttemptAtUtc, x.ProfileTuningVersion }).SingleOrDefaultAsync(ct);
         var mayReprocess = match.Status == MatchAuthorityStatus.Ended && match.MatchDataPolicy != RemoteFixedBalanceContract.TestOnly &&
@@ -124,7 +163,53 @@ public sealed class AdaptiveMatchAuditService(AppDbContext db, ITelemetryEventRe
                 Source = match.BalanceSource, Version = match.BalanceVersion,
                 Hash = match.BalanceHash, match.MatchDataPolicy, BuildVersion = match.BalanceBuildVersion
             },
-            preMatch, decisions, profile, teamProfile, mayReprocess, SourceStatus = sourceStatus, HostEvidenceUnavailable = pending && accepted is null
+            preMatch, decisions, profile, teamProfile, mayReprocess, evidence, SourceStatus = sourceStatus, HostEvidenceUnavailable = pending && accepted is null
         });
     }
+
+    internal static AdaptiveMatchEvidenceDiagnostics BuildEvidenceDiagnostics(AEDV02SourceResult? source,
+        AEDV02Decision? planRow, double[]? planValues, AdaptiveSupportEvidence support, bool hostApplied)
+    {
+        var complete = source?.PressureComplete == true;
+        var missing = source?.MissingChannels ?? [];
+        bool resourceOnlyMissing = !complete && missing.Length == 1 && missing[0] == "ResourceAccess";
+        var players = source?.PlayerPressure.OrderBy(x => x.Key).Select(item =>
+        {
+            var raw = source.PressureComponents.GetValueOrDefault(item.Key) ?? [];
+            var components = Enum.GetNames<AEDV02PressureChannel>().Select((channel, index) =>
+                new AdaptivePressureComponentEvidence(channel,
+                    index < raw.Length && !(channel == nameof(AEDV02PressureChannel.Resource) && missing.Contains("ResourceAccess", StringComparer.Ordinal))
+                        ? raw[index] : null)).ToArray();
+            return new AdaptivePlayerPressureEvidence(item.Key, complete ? item.Value : null,
+                resourceOnlyMissing ? item.Value : null, components,
+                complete ? AEDV02PilotPolicy.Tier(item.Value) : null,
+                complete ? "VERIFIED" : "UNAVAILABLE_COMPLETE_PRESSURE_REQUIRED");
+        }).ToArray() ?? [];
+        var keys = Enum.GetNames<AEDV02Key>().Take(12).ToArray();
+        IReadOnlyDictionary<string, double?> values = keys.Select((key, index) => (key,
+                Value: planValues is { Length: >= 12 } ? (double?)planValues[index] : null))
+            .ToDictionary(x => x.key, x => x.Value, StringComparer.Ordinal);
+        var verified = planRow != null && IsVerifiedReceipt(planRow);
+        var runtimePlan = new AdaptiveRuntimePlanEvidence(planRow?.PlanRevision ?? source?.PlanRevision,
+            planRow?.PlanFingerprint, hostApplied, verified, values);
+        return new(source?.Fingerprint, source?.PhaseOrdinal, source?.PlanRevision, source?.PlanFingerprint, source == null ? null : complete,
+            source == null ? "UNAVAILABLE" : complete ? "VERIFIED_COMPLETE" : "VERIFIED_PARTIAL",
+            missing, complete ? "AVAILABLE" : "UNAVAILABLE_COMPLETE_PRESSURE_REQUIRED", players, runtimePlan, support);
+    }
+
+    private static double[]? ReadPlanValues(AEDV02Decision row)
+    {
+        var resolved = AEDV02DecisionService.ReadResolvedValues(row);
+        if (resolved is { Length: 13 }) return resolved[..12];
+        try
+        {
+            var values = JsonSerializer.Deserialize<double[]>(row.PlanValuesJson);
+            return values is { Length: >= 12 } ? values[..12] : null;
+        }
+        catch (JsonException) { return null; }
+    }
+
+    internal static bool IsVerifiedReceipt(AEDV02Decision row) => row.ApprovalStatus == "APPROVED" && row.ApplyStatus == "APPLIED" &&
+        row.ReceiptId is { } receipt && receipt != Guid.Empty && row.EffectEventId is { } effect && effect != Guid.Empty &&
+        row.AppliedTick is >= 0 && row.AppliedAtUtc.HasValue;
 }

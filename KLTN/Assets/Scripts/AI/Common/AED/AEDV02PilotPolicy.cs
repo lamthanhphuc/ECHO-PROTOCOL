@@ -35,6 +35,28 @@ namespace EchoProtocol.AI.Common.AED
         public static double RevealTrackSeconds(int tier) => tier == 0 ? .45 : tier == 1 ? .40 : tier == 3 ? .25 : tier == 4 ? .20 : .35;
         public static double RevealGraceSeconds(int tier) => tier == 0 ? 1.25 : tier == 1 ? 1.35 : tier == 3 ? 1.80 : tier == 4 ? 2.20 : 1.50;
         public static bool Finite(double value) => !double.IsNaN(value) && !double.IsInfinity(value);
+
+        public static AEDV02PressureChannel ReliefChannel(AEDV02Key key) => key switch
+        {
+            AEDV02Key.DetectionAcquireSeconds or AEDV02Key.PostChaseCooldownSeconds or AEDV02Key.HearingMultiplier or
+                AEDV02Key.SearchSeconds or AEDV02Key.ChaseSpeed or AEDV02Key.SpecialCooldownSeconds or AEDV02Key.CabinetAmbushEnabled
+                => AEDV02PressureChannel.Stalker,
+            AEDV02Key.Zone1MinionCap or AEDV02Key.Zone2MinionCap or AEDV02Key.Zone3AdaptiveMinionCap
+                => AEDV02PressureChannel.Minion,
+            AEDV02Key.OptionalToolBudget or AEDV02Key.ResourceGrade => AEDV02PressureChannel.Resource,
+            _ => throw new ArgumentOutOfRangeException(nameof(key))
+        };
+
+        public static AEDV02Key? SelectReliefKey(IReadOnlyDictionary<AEDV02Key, double> evidence, int planRevision)
+        {
+            if (evidence == null || planRevision < 0) return null;
+            int count = Enum.GetValues(typeof(AEDV02Key)).Length;
+            int offset = planRevision % count;
+            var candidates = evidence.Where(x => Enum.IsDefined(typeof(AEDV02Key), x.Key) && Finite(x.Value) && x.Value > 0)
+                .OrderByDescending(x => x.Value)
+                .ThenBy(x => ((int)x.Key - offset + count) % count).ToArray();
+            return candidates.Length == 0 ? null : candidates[0].Key;
+        }
     }
 
     public enum AEDV02PressureChannel { Stalker, Minion, Down, Resource, Objective }

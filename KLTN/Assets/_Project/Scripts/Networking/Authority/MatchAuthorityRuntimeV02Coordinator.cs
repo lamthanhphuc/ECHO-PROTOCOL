@@ -197,27 +197,9 @@ namespace EchoProtocol.Networking.Authority
             if (!AEDv2Authority.TryGetV02(MatchId, out previous, out revision) || source?.players == null ||
                 source.planRevision != revision || source.planFingerprint != previous.Fingerprint() || source.rosterIdentity != AEDv2RosterIdentity ||
                 !DateTime.TryParse(source.sourceEndedAtUtc, out var ended) || DateTime.UtcNow - ended.ToUniversalTime() > TimeSpan.FromSeconds(V02EvidenceMaxAge)) return false;
-            if (source.opportunityContractVersion == AEDV02PilotOpportunities.Version && !source.pressureComplete) return false;
-            if (HasAutomaticBalance && previous.ReservesCabinetBudget(source.zone) &&
-                source.recentDownUsers?.Length > 0 && V02TierAllowed(AEDV02Key.CabinetAmbushEnabled, 0))
-            { next = previous.With(AEDV02Key.CabinetAmbushEnabled, 0); return true; }
-            if (previous.TryProposeRelief(source.players.Select(x => x.components).ToArray(), source.players.Select(x => x.score).ToArray(),
-                source.recentDownUsers?.Length > 0, source.zone, out next, _v02Configuration?.reliefThreshold ?? .65, V02TierAllowed, relative: HasAutomaticBalance)) return true;
+            bool resourceAccessUnknown = source.missingChannels?.Contains("ResourceAccess", StringComparer.Ordinal) == true;
+            if (TryProposeEvidenceRelief(state, source, previous, revision, resourceAccessUnknown, out next)) return true;
             var grade = previous.Get(AEDV02Key.ResourceGrade);
-            var nextGrade = grade < 0 ? 0 : grade + 1;
-            if (HasAutomaticBalance && source.resourceNeeds?.Length > 0)
-            {
-                double optional = previous.Get(AEDV02Key.OptionalToolBudget) + 1;
-                if (V02TierAllowed(AEDV02Key.OptionalToolBudget, optional) &&
-                    EchoProtocol.TeamTools.TeamToolWorldSpawn.CanSetV02SupplyBudget(_bootstrap.Runner, MatchId, (int)optional))
-                { next = previous.With(AEDV02Key.OptionalToolBudget, optional); return true; }
-            }
-            if (source.resourceNeeds?.Length > 0 && previous.Get(AEDV02Key.ResourceGrade) < 3 &&
-                V02TierAllowed(AEDV02Key.ResourceGrade, nextGrade) &&
-                (previous.Get(AEDV02Key.ResourceGrade) < 2 || source.recentDownUsers?.Length > 0 || source.players.Any(x => x.score >= .85)) &&
-                EchoProtocol.TeamTools.TeamToolWorldSpawn.ReadV02Supply(_bootstrap.Runner, MatchId)?.Reservations.Length > 0 &&
-                state.PreviewV02ResourceGrade((int)nextGrade, out _))
-            { next = previous.With(AEDV02Key.ResourceGrade, nextGrade); return true; }
             if (!source.pressureComplete || source.opportunityContractVersion != AEDV02PilotOpportunities.Version ||
                 source.teamPressureStatus != "Verified" || source.teamPressureTier < 3 ||
                 source.players.Any(x => x.score >= (_v02Configuration?.increasePressureCeiling ?? .25)) ||
@@ -267,7 +249,7 @@ namespace EchoProtocol.Networking.Authority
             if (source.increaseAxes.Contains("Stalker") && previous.PositiveTokens(initial, HasAutomaticBalance) == 0 &&
                 previous.Get(AEDV02Key.DetectionAcquireSeconds) >= 1.25 && V02TierAllowed(AEDV02Key.DetectionAcquireSeconds, nextDetection))
             { next = previous.With(AEDV02Key.DetectionAcquireSeconds, nextDetection); return true; }
-            if (AEDV02PilotOpportunities.HasResourceManagementHistory(source.increaseAxes) && previous.PositiveTokens(initial, HasAutomaticBalance) == 0 && supply != null)
+            if (!resourceAccessUnknown && AEDV02PilotOpportunities.HasResourceManagementHistory(source.increaseAxes) && previous.PositiveTokens(initial, HasAutomaticBalance) == 0 && supply != null)
             {
                 int reduced = (int)previous.Get(AEDV02Key.OptionalToolBudget) - 1;
                 if ((HasAutomaticBalance || reduced >= 0) && V02TierAllowed(AEDV02Key.OptionalToolBudget, reduced) &&
@@ -279,6 +261,54 @@ namespace EchoProtocol.Networking.Authority
             }
             return false;
         }
+
+        private bool TryProposeEvidenceRelief(NetworkMatchState state, AEDV02SourceResultDto source,
+            AEDV02Plan previous, int revision, bool resourceAccessUnknown, out AEDV02Plan next)
+        {
+            next = null;
+            var opportunities = source.resolvedOpportunities?.Select(x => x?.ToModel()).Where(x => x != null).ToArray() ?? Array.Empty<AEDV02ResolvedOpportunity>();
+            var evidence = new Dictionary<AEDV02Key, double>();
+            double threshold = _v02Configuration?.reliefThreshold ?? .65;
+            var supply = _bootstrap?.Runner != null
+                ? EchoProtocol.TeamTools.TeamToolWorldSpawn.ReadV02Supply(_bootstrap.Runner, MatchId) : null;
+            foreach (AEDV02Key key in Enum.GetValues(typeof(AEDV02Key)))
+            {
+                if (!AEDV02PilotOpportunities.TryGetReliefTier(key, previous.Get(key), out var tier) || !V02TierAllowed(key, tier)) continue;
+                int channel = (int)AEDV02PilotPolicy.ReliefChannel(key);
+                if (channel == (int)AEDV02PressureChannel.Resource && resourceAccessUnknown) continue;
+                if (key == AEDV02Key.CabinetAmbushEnabled &&
+                    (!HasAutomaticBalance || source.zone is not (1 or 2) || !previous.ReservesCabinetBudget(source.zone))) continue;
+                if (key == AEDV02Key.Zone1MinionCap && source.zone != 1 ||
+                    key == AEDV02Key.Zone2MinionCap && source.zone != 2 ||
+                    key == AEDV02Key.Zone3AdaptiveMinionCap && source.zone != 3) continue;
+                if (key == AEDV02Key.OptionalToolBudget &&
+                    (!HasAutomaticBalance || source.resourceNeeds == null || source.resourceNeeds.Length == 0 || _bootstrap?.Runner == null ||
+                     !EchoProtocol.TeamTools.TeamToolWorldSpawn.CanSetV02SupplyBudget(_bootstrap.Runner, MatchId, (int)tier))) continue;
+                if (key == AEDV02Key.ResourceGrade &&
+                    (source.resourceNeeds == null || source.resourceNeeds.Length == 0 || _bootstrap?.Runner == null || state == null ||
+                     previous.Get(key) < 2 && source.recentDownUsers?.Length is not > 0 && source.players.All(x => x.score < .85) ||
+                     supply?.Reservations.Length is not > 0 ||
+                     !state.PreviewV02ResourceGrade((int)tier, out _))) continue;
+
+                double strongest = 0;
+                foreach (var player in source.players)
+                {
+                    if (player.components == null || player.components.Length != 5 || player.components[channel] <= 0) continue;
+                    bool causal = AEDV02PilotOpportunities.HasCausalRelief(opportunities, key,
+                        Guid.TryParse(player.userId, out var user) ? user : Guid.Empty) ||
+                        channel == (int)AEDV02PressureChannel.Stalker && source.recentDownUsers?.Contains(player.userId) == true ||
+                        channel == (int)AEDV02PressureChannel.Resource && source.resourceNeeds?.Any(x => x.userId == player.userId) == true;
+                    if (!causal && (!source.pressureComplete || player.score < threshold)) continue;
+                    strongest = Math.Max(strongest, player.components[channel] + (causal ? 1 : 0));
+                }
+                if (strongest > 0) evidence[key] = strongest;
+            }
+            var selected = AEDV02PilotPolicy.SelectReliefKey(evidence, revision);
+            if (!selected.HasValue || !AEDV02PilotOpportunities.TryGetReliefTier(selected.Value, previous.Get(selected.Value), out var selectedTier)) return false;
+            next = previous.With(selected.Value, selectedTier);
+            return true;
+        }
+
         private bool AttachV02Placement(NetworkMatchState state, AEDV02Plan previous, AEDV02Plan next, AEDV02DecisionRequestDto request)
         {
             if (previous.Get(AEDV02Key.ResourceGrade) == next.Get(AEDV02Key.ResourceGrade)) return true;

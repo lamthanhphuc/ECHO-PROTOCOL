@@ -102,7 +102,7 @@ public sealed class AEDV02Controller(AppDbContext db, AEDV02SourceVerifier sourc
             source.OpportunityContractVersion, source.TeamPressureTier, source.TeamPressureSeverity, profile.IncreaseAxes, source.ResourceNeeds, source.SupportSafeWindow,
             Math.Max(0, policy.OrdinarySupportQuota - supportKinds.Count(x => x == "ORDINARY")),
             Math.Max(0, policy.EmergencySupportQuota - supportKinds.Count(x => x == "EMERGENCY")),
-            supportRows.Length == 0 ? null : supportRows.Max(x => x.CreatedAtUtc).AddSeconds(policy.SupportCooldownSeconds))));
+            supportRows.Length == 0 ? null : supportRows.Max(x => x.CreatedAtUtc).AddSeconds(policy.SupportCooldownSeconds), source.ResolvedOpportunities)));
     }
     [HttpGet("profile")]
     public async Task<IActionResult> Profile(Guid matchId, [FromQuery] string sceneFingerprint, CancellationToken ct)

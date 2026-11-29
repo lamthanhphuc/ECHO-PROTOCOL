@@ -1,5 +1,5 @@
 import { StatusBadge } from "@/components/ui/status-badge";
-import { adaptiveParameterLabels, adaptiveReasons } from "@/lib/types/adaptive";
+import { adaptiveDecisionStage, adaptiveEvidenceValue, adaptiveParameterLabels, adaptiveReasons } from "@/lib/types/adaptive";
 import type { AdaptiveMatchAudit } from "@/lib/types/adaptive";
 import { formatAdminDate as formatDate } from "@/lib/utils/format";
 import { ProfileReprocessButton } from "./profile-reprocess-button";
@@ -28,7 +28,7 @@ function decisionLabel(item: AdaptiveMatchAudit["decisions"][number], hostEviden
 }
 
 export function AdaptiveMatchPanel({ audit, matchId }: { audit: AdaptiveMatchAudit; matchId: string }) {
-  const { baseline, preMatch, decisions, profile, teamProfile } = audit;
+  const { baseline, preMatch, decisions, profile, teamProfile, evidence } = audit;
   return <details className="panel mt-5 p-5">
     <summary className="cursor-pointer text-lg font-semibold">Cấu hình và bằng chứng theo trận</summary>
     <div className="mt-5 space-y-5">
@@ -65,6 +65,28 @@ export function AdaptiveMatchPanel({ audit, matchId }: { audit: AdaptiveMatchAud
     </section>
     <section>
       <h3 className="mb-2 font-semibold">Điều chỉnh trong trận</h3>
+      {evidence && <details className="mb-3 rounded border border-[var(--line)] p-3 text-sm">
+        <summary className="cursor-pointer font-semibold">Bằng chứng áp lực và thông số thực thi</summary>
+        <div className="mt-2 space-y-2">
+          <p>Áp lực · {evidence.pressureStatus === "VERIFIED_COMPLETE" ? "Đã xác minh đầy đủ" : evidence.pressureStatus === "VERIFIED_PARTIAL" ? "Đã xác minh một phần" : "Chưa có nguồn đã xác minh"}
+            {evidence.phaseOrdinal != null && ` · Giai đoạn ${evidence.phaseOrdinal}`}</p>
+          <p>Nguồn revision {evidence.sourcePlanRevision ?? "UNKNOWN"} · {evidence.sourcePlanFingerprint ?? "Fingerprint chưa có"} · {evidence.sourceFingerprint ?? "Nguồn chưa có"}</p>
+          {evidence.missingChannels.length > 0 && <p>Kênh thiếu · {evidence.missingChannels.join(", ")}</p>}
+          <p>Bậc áp lực đầy đủ · {evidence.completeTierStatus === "AVAILABLE" ? "Có thể xác định" : "Không khả dụng khi thiếu bằng chứng đầy đủ"}</p>
+          {evidence.players.map((player) => <div key={player.userId} className="rounded border border-[var(--line)] p-2">
+            <p>{player.userId} · {player.verifiedScore != null ? `Áp lực đã xác minh ${player.verifiedScore}` : player.conservativeLowerBound != null ? `Cận dưới bảo thủ ${player.conservativeLowerBound}` : "Điểm áp lực chưa xác minh"}
+              {player.tier != null ? ` · Bậc ${player.tier}` : " · Bậc không khả dụng"}</p>
+            <p className="muted">{player.components.map((component) => `${component.channel}: ${adaptiveEvidenceValue(component.value)}`).join(" · ")}</p>
+          </div>)}
+          {evidence.runtimePlan && <div>
+            <p>Kế hoạch revision {evidence.runtimePlan.revision ?? "UNKNOWN"} · {evidence.runtimePlan.fingerprint ?? "Fingerprint chưa có"} · Host đã áp dụng: {evidence.runtimePlan.hostApplied ? "Có" : "Chưa xác nhận"} · Hiệu ứng gameplay đã xác minh: {evidence.runtimePlan.behaviorallyVerified ? "Có" : "Chưa xác minh"}</p>
+            <ul className="grid gap-1 sm:grid-cols-2">{Object.entries(evidence.runtimePlan.values).map(([key, value]) => <li key={key}>
+              {adaptiveParameterLabels[key] ?? key} · {adaptiveEvidenceValue(value)}
+            </li>)}</ul>
+          </div>}
+          <p>Hỗ trợ thường · {evidence.support.ordinaryActions} · Hỗ trợ khẩn cấp · {evidence.support.emergencyActions}</p>
+        </div>
+      </details>}
       {audit.sourceStatus && <p className="muted mb-2 text-sm">
         Lần đánh giá gần nhất · {formatDate(audit.sourceStatus.checkedAtUtc)} ·{" "}
         {adaptiveReasons[audit.sourceStatus.reasonCode] ?? "Chưa có diễn giải"}
@@ -77,6 +99,7 @@ export function AdaptiveMatchPanel({ audit, matchId }: { audit: AdaptiveMatchAud
         </summary>
         <div className="mt-2 space-y-2 break-words">
           <p className="muted">Giai đoạn {item.phaseOrdinal} · {formatDate(item.createdAtUtc)}</p>
+          <p>Trạng thái · {adaptiveDecisionStage(item)} · Điều kiện · {item.isRejected ? "Bị từ chối (HOLD)" : item.isEligible ? "Đủ điều kiện và được duyệt" : "Chưa được duyệt"} · Áp dụng đã xác minh · {item.isApplied ? "Có" : "Chưa"} · Hiệu ứng gameplay · {item.behaviorallyVerified ? "Đã xác minh" : "Chưa xác minh"}</p>
           {adaptiveReasons[item.reasonCode] && <p>{adaptiveReasons[item.reasonCode]}</p>}
           {item.changes.length > 0 && <p>{hasVerifiedEffect(item) && item.changedKey ? "Thay đổi có biên nhận hiệu ứng" : item.approvalStatus === "HOLD" ? "Đề xuất bị giữ lại" : "Đề xuất chưa có bằng chứng hiệu ứng hợp lệ"}</p>}
           {item.changes.length > 0

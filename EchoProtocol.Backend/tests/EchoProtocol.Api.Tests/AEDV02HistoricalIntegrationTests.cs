@@ -15,6 +15,8 @@ public sealed partial class ScenarioServiceTests
 {
     [Theory, Trait("Category", "AEDV02")]
     [InlineData("valid", true)]
+    [InlineData("unrelated-incomplete-pressure", true)]
+    [InlineData("irrelevant-axis-only", false)]
     [InlineData("prematch-apply", true)]
     [InlineData("overlap", true)]
     [InlineData("stored-outcomes-forged", true)]
@@ -101,6 +103,8 @@ public sealed partial class ScenarioServiceTests
             var reconstructed = JsonSerializer.Deserialize<AEDV02SourceResult>(proof.ReconstructedJson)!;
             if (mode == "stored-null-plan") reconstructed = reconstructed with { PlanFingerprint = null! };
             if (mode == "wrong-context") reconstructed = reconstructed with { ComparisonContext = AEDV02Plan.Hash("another-context") };
+            if (mode == "unrelated-incomplete-pressure") reconstructed = reconstructed with
+                { PressureComplete = false, MissingChannels = ["ResourceAccess"] };
             if (mode == "stored-outcomes-forged") reconstructed = reconstructed with { ResolvedOpportunities = Enumerable.Range(0, 100)
                 .Select(i => new AEDV02ResolvedOpportunity { Id = "forged:" + i, UserId = current.HostId, Axis = "Stalker",
                     StartTick = 1, EndTick = 100, Resolution = "Success" }).ToArray() };
@@ -108,9 +112,11 @@ public sealed partial class ScenarioServiceTests
             if (mode == "stored-malformed-json") proof.ReconstructedJson = "{bad-json";
         }
         await current.Db.SaveChangesAsync();
+        if (mode == "unrelated-incomplete-pressure")
+            Assert.Equal("AED_V02_SOURCE_VERIFICATION_REV02_V7", AEDV02SourceVerifier.VerificationVersion);
         var history = await new AEDV02HistoricalCompetenceService(current.Db, new AcceptedEvidenceRepository(all),
             new FixedClock(mode == "expired" ? Now.AddDays(31) : Now.AddSeconds(2))).ReadAsync(current.MatchId,
-                [current.HostId, current.PlayerId], scene, "Stalker");
+                [current.HostId, current.PlayerId], scene, mode == "irrelevant-axis-only" ? "Minion" : "Stalker");
         Assert.All(history.Values, value => Assert.Equal(ready, value.ReadyForIncrease));
         if (ready) Assert.All(history.Values, value => { Assert.Equal(3, value.Matches); Assert.Equal(9, value.Resolved); Assert.Equal(1, value.Score); });
         if (mode == "prematch-apply")

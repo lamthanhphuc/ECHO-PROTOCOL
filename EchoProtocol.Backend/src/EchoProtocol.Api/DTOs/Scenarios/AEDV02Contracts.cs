@@ -31,5 +31,5 @@ public sealed record AEDV02SourceRead(string Fingerprint, int PhaseOrdinal, long
     bool PressureComplete, string[] MissingChannels, Guid[]? CabinetClueEventIds = null, string TeamPressureStatus = "Unsupported",
     string OpportunityContractVersion = "", int TeamPressureTier = -1, double TeamPressureSeverity = 0, string[]? IncreaseAxes = null,
     AEDV02ResourceNeed[]? ResourceNeeds = null, bool SupportSafeWindow = false, int OrdinarySupportRemaining = 0, int EmergencySupportRemaining = 0,
-    DateTime? NextOrdinarySupportAtUtc = null);
+    DateTime? NextOrdinarySupportAtUtc = null, AEDV02ResolvedOpportunity[]? ResolvedOpportunities = null);
 public sealed record AEDV02HistoricalProfile(string ContractVersion, string ComparisonContext, string[] IncreaseAxes);

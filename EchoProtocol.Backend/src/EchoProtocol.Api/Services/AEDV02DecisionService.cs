@@ -165,6 +165,11 @@ public sealed partial class AEDV02DecisionService(AppDbContext db, AEDV02SourceV
             }
         }
         bool adverse = changed.Any(x => AEDV02Plan.IsAdverse(x, previous.Get(x), proposed.Get(x)) && (relative && !preMatch || x != AEDV02Key.CabinetAmbushEnabled));
+        bool resourceAccessUnverified = source?.MissingChannels.Contains("ResourceAccess", StringComparer.Ordinal) == true;
+        bool requiresResourceAccess = request.Support != null || changed.Any(key => key is AEDV02Key.ResourceGrade or AEDV02Key.OptionalToolBudget);
+        bool causalRelief = !preMatch && !adverse && request.Support == null && changed.Length == 1 &&
+            HasRelevantReliefEvidence(source, changedKey, policy.ReliefThreshold);
+        if (!preMatch && resourceAccessUnverified && requiresResourceAccess) hold = "HOLD_INSUFFICIENT_EVIDENCE";
         bool preMatchLimit = false;
         if (preMatch)
         {
@@ -218,7 +223,9 @@ public sealed partial class AEDV02DecisionService(AppDbContext db, AEDV02SourceV
         if (request.ProposedReservations != null && !changed.Contains(AEDV02Key.ResourceGrade)) return Fail("AED_V02_PLACEMENT_ACTION_INVALID", ErrorCodes.ValidationError);
         if (!preMatch && source != null && hold.Length == 0)
         {
-            if (coldStart && !source.PressureComplete && request.Support?.Kind != "EMERGENCY") hold = "HOLD_EVIDENCE_INCOMPLETE";
+            if (coldStart && !source.PressureComplete && request.Support?.Kind != "EMERGENCY" &&
+                !causalRelief && !(resourceAccessUnverified && !requiresResourceAccess && source.MissingChannels.All(x => x == "ResourceAccess")))
+                hold = "HOLD_EVIDENCE_INCOMPLETE";
             int additionalZone3Minions = relative && source.Zone3MinionPopulation >= 0
                 ? Math.Max(0, source.Zone3MinionPopulation - zone3Baseline) : source.Zone3MinionPopulation;
             if (!proposed.HasWorldPressureSlot(initialOptional, additionalZone3Minions, relative)) hold = "HOLD_PRESSURE_HANDOFF_WORLD_NOT_REVERTED";
@@ -266,19 +273,19 @@ public sealed partial class AEDV02DecisionService(AppDbContext db, AEDV02SourceV
                     if (history.Values.Any(x => !x.ReadyForIncrease)) hold = "HOLD_HISTORICAL_OPPORTUNITIES_REQUIRED";
                 }
             }
-            else if (hold.Length == 0 && request.Support == null && proposed.PositiveTokens(initialOptional, relative) >= previous.PositiveTokens(initialOptional, relative))
-            {
-                int channel = (int)changedKey < 6 || changedKey == AEDV02Key.CabinetAmbushEnabled ? 0 : changedKey is AEDV02Key.Zone1MinionCap or AEDV02Key.Zone2MinionCap or AEDV02Key.Zone3AdaptiveMinionCap ? 1 : 3;
-                if ((source.RecentDownUsers.Length == 0 && source.PlayerPressure.Values.All(x => x < policy.ReliefThreshold) &&
-                    !((changedKey == AEDV02Key.ResourceGrade || relative && changedKey == AEDV02Key.OptionalToolBudget) && source.ResourceNeeds?.Length > 0)) ||
-                    source.PressureComponents.Values.All(x => x[channel] <= 0) &&
-                    !(relative && changedKey == AEDV02Key.CabinetAmbushEnabled && source.RecentDownUsers.Length > 0)) hold = "HOLD_RELIEF_CAUSE_UNVERIFIED";
-            }
-            if (hold.Length == 0 && previousRow != null && previousRow.ChangedKey.Length != 0 &&
+            else if (hold.Length == 0 && request.Support == null && !adverse && !causalRelief)
+                hold = "HOLD_RELIEF_CAUSE_UNVERIFIED";
+            bool cooldownActive = previousRow != null && previousRow.ChangedKey.Length != 0 &&
                 (previousRow.AppliedAtUtc.HasValue || previousRow.ApplyStatus == "FAILED_EFFECT") &&
-                (adverse || source.RecentDownUsers.Length == 0) &&
                 now - (previousRow.AppliedAtUtc ?? previousRow.ExpiresAtUtc) <
-                    TimeSpan.FromSeconds(adverse ? policy.IncreaseCooldownSeconds : policy.ReliefCooldownSeconds)) hold = "HOLD_PACING_COOLDOWN";
+                    TimeSpan.FromSeconds(adverse ? policy.IncreaseCooldownSeconds : policy.ReliefCooldownSeconds);
+            if (hold.Length == 0 && cooldownActive)
+            {
+                var severeEpisodes = AEDV02SourceVerifier.SevereEpisodeIds(source.ResolvedOpportunities, changedKey);
+                bool repeatedEpisode = severeEpisodes.Length != 0 &&
+                    await SevereEpisodeAlreadyConsumed(matchId, severeEpisodes, changedKey, now, policy.ReliefCooldownSeconds, ct);
+                if (adverse || severeEpisodes.Length == 0 || repeatedEpisode) hold = "HOLD_PACING_COOLDOWN";
+            }
         }
         await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
         if (!await db.ScenarioDecisions.AnyAsync(x => x.DecisionId == scenario.DecisionId && x.IsCurrent, ct))
@@ -341,6 +348,42 @@ public sealed partial class AEDV02DecisionService(AppDbContext db, AEDV02SourceV
         if (mappedSpeed.HasValue) baseline = baseline.With(AEDV02Key.ChaseSpeed, mappedSpeed.Value);
         if (canResolve != null) baseline = baseline.ForRelativePreMatch(canResolve);
         return Enum.GetValues<AEDV02Key>().All(key => key == AEDV02Key.OptionalToolBudget || proposed.Get(key) == baseline.Get(key));
+    }
+
+    private static bool HasRelevantReliefEvidence(AEDV02SourceResult? source, AEDV02Key key, double reliefThreshold)
+    {
+        if (source == null) return false;
+        int channel = (int)AEDV02PilotPolicy.ReliefChannel(key);
+        return source.PressureComponents.Any(item => item.Value is { Length: 5 } components && components[channel] > 0 &&
+            (source.PlayerPressure.GetValueOrDefault(item.Key) >= reliefThreshold ||
+             source.RecentDownUsers.Contains(item.Key) && channel == (int)AEDV02PressureChannel.Stalker ||
+             AEDV02PilotOpportunities.HasCausalRelief(source.ResolvedOpportunities ?? [], key, item.Key) ||
+             channel == (int)AEDV02PressureChannel.Resource && source.ResourceNeeds?.Any(x => x.UserId == item.Key) == true));
+    }
+
+    private async Task<bool> SevereEpisodeAlreadyConsumed(Guid matchId, string[] current, AEDV02Key key,
+        DateTime now, double cooldownSeconds, CancellationToken ct)
+    {
+        if (current.Length == 0) return false;
+        var fingerprints = await db.AEDV02Decisions.AsNoTracking().Where(x => x.MatchId == matchId &&
+                x.SourceFingerprint != string.Empty && x.CreatedAtUtc >= now.AddSeconds(-cooldownSeconds) &&
+                (x.ApplyStatus == "APPLIED" || x.ApplyStatus == "FAILED_EFFECT"))
+            .Select(x => x.SourceFingerprint).Distinct().ToArrayAsync(ct);
+        if (fingerprints.Length == 0) return false;
+        var stored = await db.AEDV02VerifiedSources.AsNoTracking().Where(x => fingerprints.Contains(x.Fingerprint))
+            .Select(x => x.ReconstructedJson).ToArrayAsync(ct);
+        var consumed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var json in stored)
+        {
+            try
+            {
+                var prior = JsonSerializer.Deserialize<AEDV02SourceResult>(json);
+                foreach (var id in AEDV02SourceVerifier.SevereEpisodeIds(prior?.ResolvedOpportunities, key))
+                    consumed.Add(id);
+            }
+            catch (JsonException) { return true; }
+        }
+        return current.Any(consumed.Contains);
     }
 
     public async Task<ServiceResult<AEDV02DecisionResult>> ConfirmAsync(Guid caller, Guid matchId, Guid decisionId, AEDV02ReceiptRequest receipt, CancellationToken ct = default)

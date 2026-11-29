@@ -67,7 +67,8 @@ public sealed partial class AEDV02SourceVerifier
     }
 
     internal static AEDV02ResolvedOpportunity[] ResolveOpportunities(IReadOnlyList<TelemetryEventDocument> accepted,
-        List<(TelemetryEventDocument Event, AEDV02WorldSample Sample)> frames, AEDV02SceneManifest? manifest = null)
+        List<(TelemetryEventDocument Event, AEDV02WorldSample Sample)> frames, AEDV02SceneManifest? manifest = null,
+        string? relevantAxis = null)
     {
         var results = new List<AEDV02ResolvedOpportunity>();
         if (frames.Count < 2 || !TryReadImpacts(accepted, frames, out var impacts)) return [];
@@ -182,8 +183,14 @@ public sealed partial class AEDV02SourceVerifier
                             ? "Success" : failure ? "Failure" : "Censored" });
             }
         }
-        return results.ToArray();
+        return results.Where(x => relevantAxis == null || x.Axis == relevantAxis).ToArray();
     }
+
+    internal static string[] SevereEpisodeIds(IEnumerable<AEDV02ResolvedOpportunity>? opportunities, AEDV02Key key) =>
+        opportunities?.Where(x => AEDV02PilotOpportunities.IsSevereFailure(x) &&
+                (x.Axis == AEDV02PilotOpportunities.ReliefAxis(key) ||
+                 x.Axis == "Objective" && AEDV02PilotOpportunities.ReliefAxis(key) is "Stalker" or "Minion"))
+            .Select(x => x.Id).Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToArray() ?? [];
 
     private static bool IsThreatFree(AEDV02WorldSample sample, Guid user)
     {

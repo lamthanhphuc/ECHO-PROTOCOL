@@ -1,12 +1,73 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
+using System.Text;
 
 namespace EchoProtocol.AI.Common.AED
 {
     public static class AEDV02ResourcePlacement
     {
+        public static Func<double[], double[], AEDV02DoorSource[], bool?> CreateReachabilityCache(AEDV02SceneManifest manifest)
+        {
+            var results = new Dictionary<string, bool?>(StringComparer.Ordinal);
+            return (from, to, doors) =>
+            {
+                if (manifest == null || from == null || to == null || doors == null) return null;
+                string identity = ReachabilityIdentity(from, to, doors);
+                if (!results.TryGetValue(identity, out var reachable))
+                    results.Add(identity, reachable = manifest.TryReachableGeometry(from, to, doors, out var found) ? found : null);
+                return reachable;
+            };
+        }
+
+        private static string ReachabilityIdentity(double[] from, double[] to, AEDV02DoorSource[] doors)
+        {
+            var key = new StringBuilder();
+            void Append(string value) => key.Append(value.Length.ToString(CultureInfo.InvariantCulture)).Append(':').Append(value);
+            Append(from.Length.ToString(CultureInfo.InvariantCulture));
+            foreach (double value in from) Append(value.ToString("R", CultureInfo.InvariantCulture));
+            Append(to.Length.ToString(CultureInfo.InvariantCulture));
+            foreach (double value in to) Append(value.ToString("R", CultureInfo.InvariantCulture));
+            Append(doors.Length.ToString(CultureInfo.InvariantCulture));
+            foreach (var door in doors) { Append(door?.DoorId ?? string.Empty); Append(door?.State ?? string.Empty); }
+            return key.ToString();
+        }
+
+        public static bool? CanDeliverFromMarker(AEDV02SceneManifest manifest, AEDV02SceneMarker marker,
+            AEDV02PlayerSource recipient, AEDV02DoorSource[] doors,
+            Func<double[], double[], AEDV02DoorSource[], bool?>? reachable = null)
+        {
+            if (manifest == null || marker == null || recipient == null || doors == null) return null;
+            reachable ??= CreateReachabilityCache(manifest);
+            return reachable(new[] { marker.X, marker.Y, marker.Z },
+                new[] { recipient.X, recipient.Y, recipient.Z }, doors);
+        }
+
+        public static bool HasMaterialPlacementEffect(AEDV02SceneManifest manifest, AEDV02WorldSample world,
+            IEnumerable<AEDV02ResourceNeed> verifiedNeeds, AEDV02ProposedReservation[] proposed, int zone,
+            Func<double[], double[], AEDV02DoorSource[], bool?>? reachable = null)
+        {
+            if (manifest == null || world?.Supply == null || world.Players == null || world.Doors == null ||
+                verifiedNeeds == null || proposed == null || zone is < 1 or > 3) return false;
+            reachable ??= CreateReachabilityCache(manifest);
+            foreach (var need in verifiedNeeds.Where(x => x != null && x.UserId != Guid.Empty && x.CauseEventId != Guid.Empty &&
+                x.ToolId is 1 or 2 or 3 or 4 or 6))
+            {
+                var recipient = world.Players.SingleOrDefault(x => x.UserId == need.UserId);
+                if (recipient == null) continue;
+                foreach (var placement in proposed.Where(x => x.Zone == zone && x.ToolId == need.ToolId &&
+                    !world.Supply.Reservations.Any(old => old.Zone == x.Zone && old.ToolId == x.ToolId && old.MarkerId == x.MarkerId)))
+                {
+                    var marker = manifest.Markers.SingleOrDefault(x => x.Id == placement.MarkerId && x.Zone == zone &&
+                        x.Kind == "TOOL" && x.AllowedToolIds.Contains(need.ToolId));
+                    if (marker != null && CanDeliverFromMarker(manifest, marker, recipient, world.Doors, reachable) == true) return true;
+                }
+            }
+            return false;
+        }
+
         public static bool ValidateProposed(AEDV02SceneManifest manifest, AEDV02WorldSample world,
             AEDV02ProposedReservation[] proposed, int grade, bool relative = false)
         {
@@ -48,23 +109,43 @@ namespace EchoProtocol.AI.Common.AED
         private static double Distance(AEDV02SceneMarker marker, double x, double y, double z) =>
             Math.Sqrt((marker.X - x) * (marker.X - x) + (marker.Y - y) * (marker.Y - y) + (marker.Z - z) * (marker.Z - z));
 
-        public static bool? UsableSupply(AEDV02SceneManifest manifest, AEDV02WorldSample world, AEDV02PlayerSource need, int toolId)
+        public static bool? UsableSupply(AEDV02SceneManifest manifest, AEDV02WorldSample world, AEDV02PlayerSource need, int toolId,
+            Func<double[], double[], AEDV02DoorSource[], bool?>? reachable = null)
         {
+            if (manifest == null || world == null || need == null || !world.IsValid() || toolId is < 1 or > 6)
+                return null;
+            reachable ??= CreateReachabilityCache(manifest);
             var candidates = world.Tools.Where(x => x.ToolId == toolId && x.RemainingCharges != 0 && x.CarrierMinionId.Length == 0 && x.Location is "World" or "Player").ToArray();
             if (candidates.Length == 0) return false;
             if (candidates.Any(x => x.Location == "Player" && x.OwnerUserId == need.UserId && need.LifeState == "ALIVE" && !need.IsCaught)) return true;
             bool unknown = false;
-            foreach (var helper in world.Players.Where(x => x.LifeState == "ALIVE" && !x.IsCaught))
+            var helpers = world.Players.Where(x => x.LifeState == "ALIVE" && !x.IsCaught).ToArray();
+            if (need.LifeState == "ALIVE" && !need.IsCaught && helpers.All(x => x.UserId != need.UserId))
+                helpers = helpers.Append(need).ToArray();
+            foreach (var helper in helpers)
                 foreach (var tool in candidates.Where(x => x.Location == "World" || x.OwnerUserId == helper.UserId))
                 {
-                    bool knownTool = tool.Location == "Player" || manifest.TryReachableGeometry(new[] { helper.X, helper.Y, helper.Z },
-                        new[] { tool.X, tool.Y, tool.Z }, world.Doors, out _);
-                    bool toTool = tool.Location == "Player" || manifest.HasReachableGeometry(new[] { helper.X, helper.Y, helper.Z }, new[] { tool.X, tool.Y, tool.Z }, world.Doors);
-                    bool knownNeed = manifest.TryReachableGeometry(new[] { tool.X, tool.Y, tool.Z }, new[] { need.X, need.Y, need.Z }, world.Doors, out bool toNeed);
-                    if (knownTool && knownNeed && toTool && toNeed) return true;
-                    unknown |= !knownTool || !knownNeed;
+                    var toTool = tool.Location == "Player" ? true : reachable(new[] { helper.X, helper.Y, helper.Z },
+                        new[] { tool.X, tool.Y, tool.Z }, world.Doors);
+                    var route = HasSupplyRoute(toTool, new[] { tool.X, tool.Y, tool.Z }, need, world.Doors, reachable);
+                    if (route == true) return true;
+                    unknown |= !route.HasValue;
                 }
             return unknown ? (bool?)null : false;
+        }
+
+        public static bool? CanDeliverFromPosition(Func<double[], double[], AEDV02DoorSource[], bool?> reachable,
+            double[] source, AEDV02PlayerSource recipient, AEDV02DoorSource[] doors) =>
+            reachable == null || source == null || recipient == null || doors == null ? null :
+                reachable(source, new[] { recipient.X, recipient.Y, recipient.Z }, doors);
+
+        public static bool? HasSupplyRoute(bool? helperToSupply, double[] supplyPosition, AEDV02PlayerSource recipient,
+            AEDV02DoorSource[] doors, Func<double[], double[], AEDV02DoorSource[], bool?> reachable)
+        {
+            if (helperToSupply == false) return false;
+            var supplyToRecipient = CanDeliverFromPosition(reachable, supplyPosition, recipient, doors);
+            if (supplyToRecipient == false) return false;
+            return helperToSupply == true && supplyToRecipient == true ? true : null;
         }
         public static bool AllowsRole(int grade, string role) => grade == 0 || grade == 2 ||
             grade == -1 && role == "SideRoom" || grade is 1 or 3 && role is "MainRoute" or "FirstRoom" or "ObjectiveRoute";

@@ -14,6 +14,42 @@ namespace EchoProtocol.AI.Common.AED
             Array.AsReadOnly(new[] { "Stalker", "Minion", "Tool", ResourceManagementAxis });
         public static bool HasResourceManagementHistory(IEnumerable<string> axes) =>
             axes?.Contains(ResourceManagementAxis) == true;
+        public static bool HasCausalRelief(IEnumerable<AEDV02ResolvedOpportunity> opportunities, AEDV02Key key, Guid user) =>
+            user != Guid.Empty && opportunities != null && opportunities.Any(x => x?.IsValid() == true && x.UserId == user &&
+                x.Resolution == "Failure" && (x.Axis == ReliefAxis(key) ||
+                    x.Axis == "Objective" && ReliefAxis(key) is "Stalker" or "Minion"));
+        public static string ReliefAxis(AEDV02Key key) => key switch
+        {
+            AEDV02Key.DetectionAcquireSeconds or AEDV02Key.PostChaseCooldownSeconds or AEDV02Key.HearingMultiplier or
+                AEDV02Key.SearchSeconds or AEDV02Key.ChaseSpeed or AEDV02Key.SpecialCooldownSeconds or AEDV02Key.CabinetAmbushEnabled => "Stalker",
+            AEDV02Key.Zone1MinionCap or AEDV02Key.Zone2MinionCap or AEDV02Key.Zone3AdaptiveMinionCap => "Minion",
+            AEDV02Key.ResourceGrade or AEDV02Key.OptionalToolBudget => ResourceManagementAxis,
+            _ => throw new ArgumentOutOfRangeException(nameof(key))
+        };
+        public static bool TryGetReliefTier(AEDV02Key key, double current, out double tier)
+        {
+            tier = current;
+            var values = AEDV02Plan.AllowedValues(key);
+            int index = -1;
+            for (int i = 0; i < values.Count; i++) if (values[i] == current) { index = i; break; }
+            if (index < 0) return false;
+            double target = key switch
+            {
+                AEDV02Key.DetectionAcquireSeconds or AEDV02Key.PostChaseCooldownSeconds or AEDV02Key.SpecialCooldownSeconds or
+                    AEDV02Key.ResourceGrade or AEDV02Key.OptionalToolBudget => values[values.Count - 1],
+                AEDV02Key.HearingMultiplier or AEDV02Key.SearchSeconds or AEDV02Key.ChaseSpeed or
+                    AEDV02Key.Zone1MinionCap or AEDV02Key.Zone2MinionCap or AEDV02Key.Zone3AdaptiveMinionCap => values[0],
+                AEDV02Key.CabinetAmbushEnabled => 0,
+                _ => throw new ArgumentOutOfRangeException(nameof(key))
+            };
+            int targetIndex = -1;
+            for (int i = 0; i < values.Count; i++) if (values[i] == target) { targetIndex = i; break; }
+            if (targetIndex == index) return false;
+            tier = values[index + Math.Sign(targetIndex - index)];
+            return true;
+        }
+        public static bool IsSevereFailure(AEDV02ResolvedOpportunity opportunity) => opportunity?.IsValid() == true &&
+            opportunity.Resolution == "Failure" && opportunity.Axis is "Stalker" or "Minion" or "Objective" or "Teamwork" or "Tool" or ResourceManagementAxis;
         public const double MinimumExposureSeconds = 5;
         public const double SafeResolutionSeconds = 10;
         public const double LongChaseSeconds = 20;

@@ -1,0 +1,102 @@
+using System.Text.Json;
+using System.Reflection;
+using EchoProtocol.Api.DTOs.Scenarios;
+using EchoProtocol.Api.Entities;
+using EchoProtocol.Api.Services;
+using Xunit;
+
+namespace EchoProtocol.Api.Tests;
+
+public sealed class AdaptiveMatchAuditTests
+{
+    [Fact]
+    public void PartialResourceEvidence_IsReportedAsLowerBoundAndNeverAsUnknownZeroOrTier()
+    {
+        var user = Guid.NewGuid();
+        var source = JsonSerializer.Deserialize<AEDV02SourceResult>(JsonSerializer.Serialize(new
+        {
+            Fingerprint = "verified-source", PhaseOrdinal = 1, PressureComplete = false,
+            MissingChannels = new[] { "ResourceAccess" },
+            PlayerPressure = new Dictionary<Guid, double> { [user] = .42 },
+            PressureComponents = new Dictionary<Guid, double[]> { [user] = new[] { .5, .2, .1, 0d, .3 } }
+        }), new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+
+        var result = Build(source, null, null);
+        var player = Assert.Single(Property<object[]>(result, "Players"));
+
+        Assert.Equal("VERIFIED_PARTIAL", Property<string>(result, "PressureStatus"));
+        Assert.Equal(new[] { "ResourceAccess" }, Property<string[]>(result, "MissingChannels"));
+        Assert.Equal("UNAVAILABLE_COMPLETE_PRESSURE_REQUIRED", Property<string>(result, "CompleteTierStatus"));
+        Assert.Null(Property<double?>(player, "VerifiedScore"));
+        Assert.Equal(.42, Property<double?>(player, "ConservativeLowerBound"));
+        Assert.Null(Property<int?>(player, "Tier"));
+        Assert.Equal("UNAVAILABLE_COMPLETE_PRESSURE_REQUIRED", Property<string>(player, "TierStatus"));
+        var components = Property<object[]>(player, "Components");
+        Assert.Null(Property<double?>(Assert.Single(components, x => Property<string>(x, "Channel") == "Resource"), "Value"));
+        Assert.Equal(.5, Property<double?>(Assert.Single(components, x => Property<string>(x, "Channel") == "Stalker"), "Value"));
+    }
+
+    [Fact]
+    public void IncompleteObservation_DoesNotClaimAConservativeLowerBound()
+    {
+        var user = Guid.NewGuid();
+        var source = JsonSerializer.Deserialize<AEDV02SourceResult>(JsonSerializer.Serialize(new
+        {
+            PressureComplete = false, MissingChannels = new[] { "MinimumObservation" },
+            PlayerPressure = new Dictionary<Guid, double> { [user] = .31 },
+            PressureComponents = new Dictionary<Guid, double[]> { [user] = new[] { .2, .1, 0d, 0d, .3 } }
+        }), new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+
+        var player = Assert.Single(Property<object[]>(Build(source, null, null), "Players"));
+        Assert.Null(Property<double?>(player, "VerifiedScore"));
+        Assert.Null(Property<double?>(player, "ConservativeLowerBound"));
+        Assert.Null(Property<int?>(player, "Tier"));
+    }
+
+    [Fact]
+    public void RuntimePlanListsAllTwelveKeysAndRequiresReceiptForBehaviorVerification()
+    {
+        var row = new AEDV02Decision { ApprovalStatus = "APPROVED", ApplyStatus = "PENDING", PlanRevision = 4 };
+        var values = Enumerable.Range(0, 12).Select(x => (double)x).ToArray();
+
+        var result = Build(null, row, values, hostApplied: false);
+        var plan = Property<object>(result, "RuntimePlan");
+
+        Assert.Equal(12, Property<System.Collections.IDictionary>(plan, "Values").Count);
+        Assert.False(Property<bool>(plan, "BehaviorallyVerified"));
+        Assert.False(Property<bool>(plan, "HostApplied"));
+        Assert.False(IsVerifiedReceipt(row));
+        var support = Property<object>(result, "Support");
+        Assert.Equal(2, Property<int>(support, "OrdinaryActions"));
+        Assert.Equal(1, Property<int>(support, "EmergencyActions"));
+        row.ApplyStatus = "APPLIED";
+        row.ReceiptId = Guid.NewGuid(); row.EffectEventId = Guid.NewGuid(); row.AppliedTick = 10; row.AppliedAtUtc = DateTime.UtcNow;
+        Assert.True(IsVerifiedReceipt(row));
+        var verified = Property<object>(Build(null, row, values, hostApplied: true), "RuntimePlan");
+        Assert.True(Property<bool>(verified, "HostApplied"));
+        Assert.True(Property<bool>(verified, "BehaviorallyVerified"));
+    }
+
+    [Fact]
+    public void MissingPlanReportsAllTwelveKeysAsUnknown()
+    {
+        var plan = Property<object>(Build(null, null, null), "RuntimePlan");
+        var values = Property<System.Collections.IDictionary>(plan, "Values");
+        Assert.Equal(12, values.Count);
+        Assert.All(values.Values.Cast<object?>(), Assert.Null);
+        Assert.Null(Property<int?>(plan, "Revision"));
+    }
+
+    private static object Build(AEDV02SourceResult? source, AEDV02Decision? row, double[]? values, bool hostApplied = false)
+    {
+        var support = typeof(AdaptiveMatchAuditService).Assembly.GetType("EchoProtocol.Api.Services.AdaptiveSupportEvidence", true)!;
+        var supportValue = Activator.CreateInstance(support, 2, 1)!;
+        return typeof(AdaptiveMatchAuditService).GetMethod("BuildEvidenceDiagnostics", BindingFlags.Static | BindingFlags.NonPublic)!
+            .Invoke(null, new object?[] { source, row, values, supportValue, hostApplied })!;
+    }
+
+    private static bool IsVerifiedReceipt(AEDV02Decision row) => (bool)typeof(AdaptiveMatchAuditService)
+        .GetMethod("IsVerifiedReceipt", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, new object[] { row })!;
+
+    private static T Property<T>(object target, string name) => (T)target.GetType().GetProperty(name)!.GetValue(target)!;
+}

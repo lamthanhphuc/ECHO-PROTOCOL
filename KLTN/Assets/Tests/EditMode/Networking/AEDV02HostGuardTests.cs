@@ -126,6 +126,128 @@ namespace EchoProtocol.Networking.Tests
             Assert.That(plan.Get(AEDV02Key.DetectionAcquireSeconds), Is.EqualTo(1.25));
         }
 
+        [TestCase("independent-relief", true)]
+        [TestCase("relevant-cause-with-other-gap", true)]
+        [TestCase("other-evidence-missing", false)]
+        [TestCase("resource-action", false)]
+        [TestCase("adverse-action", false)]
+        [TestCase("competing-actions", true)]
+        public void V02_HostEligibilityScopesUnknownResourceAccess(string scenario, bool proposed)
+        {
+            Assert.That(Commit(Payload(AEDV02Plan.Normal(), 0), true, true, true, true), Is.True);
+            var source = Source(scenario);
+            var gameObject = new GameObject("V02EligibilityTest");
+            try
+            {
+                var runtimeType = Type.GetType("EchoProtocol.Networking.Authority.MatchAuthorityRuntime, Assembly-CSharp", true);
+                var runtime = gameObject.AddComponent(runtimeType);
+                runtimeType.GetField("<MatchId>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(runtime, _match);
+                runtimeType.GetField("<LastVerifiedV02Source>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(runtime, source);
+                var method = runtimeType.GetMethod("TryProposeV02", BindingFlags.Instance | BindingFlags.NonPublic);
+                var args = new object[] { null, null, null, 0, null };
+
+                Assert.That(method.Invoke(runtime, args), Is.EqualTo(proposed), scenario);
+                if (proposed)
+                {
+                    var next = (AEDV02Plan)args[2];
+                    Assert.That(next.Fingerprint(), Is.Not.EqualTo(AEDV02Plan.Normal().Fingerprint()));
+                    Assert.That(next.Get(AEDV02Key.ResourceGrade), Is.EqualTo(AEDV02Plan.Normal().Get(AEDV02Key.ResourceGrade)));
+                    Assert.That(next.Get(AEDV02Key.OptionalToolBudget), Is.EqualTo(AEDV02Plan.Normal().Get(AEDV02Key.OptionalToolBudget)));
+                    if (scenario == "competing-actions") Assert.That(ChangedKey(next), Is.EqualTo(AEDV02Key.Zone1MinionCap));
+                }
+            }
+            finally { UnityEngine.Object.DestroyImmediate(gameObject); }
+        }
+
+        [Test]
+        public void V02_IncompletePressureCannotPopulateRuntimeTierCache()
+        {
+            Assert.That(Commit(Payload(AEDV02Plan.Normal(), 0), true, true, true, true), Is.True);
+            var source = Source("independent-relief");
+            var accepted = Authority.GetMethod("AcceptV02Source");
+            var sourcePlayers = (Array)source.GetType().GetField("players").GetValue(source);
+            var playerUserId = Guid.Parse((string)sourcePlayers.GetValue(0).GetType().GetField("userId").GetValue(sourcePlayers.GetValue(0)));
+            Assert.That(accepted.Invoke(null, new object[] { _match, source, _roster, new[] { playerUserId }, _now }), Is.EqualTo(false));
+            var pressure = new object[] { _match, playerUserId, _now, null };
+            Assert.That(Authority.GetMethod("TryGetV02Pressure").Invoke(null, pressure), Is.EqualTo(false));
+            Assert.That(Authority.GetMethod("V02StableTier").Invoke(null,
+                new object[] { _match, playerUserId, _now, 100d }), Is.EqualTo(-1));
+        }
+
+        [TestCase(0L, 120L, 10, true)]
+        [TestCase(0L, 121L, 10, false)]
+        [TestCase(10L, 9L, 10, false)]
+        [TestCase(0L, 1L, 0, false)]
+        public void V02_CabinetReservationTtlUsesMonotonicTicks(long clueTick, long nowTick, int tickRate, bool fresh)
+        {
+            var runtime = Type.GetType("EchoProtocol.AI.Stalker.Networking.StalkerFusionRuntime, Assembly-CSharp", true);
+            Assert.That(runtime.GetMethod("IsCabinetReservationFresh", BindingFlags.Static | BindingFlags.NonPublic)
+                .Invoke(null, new object[] { clueTick, nowTick, tickRate }), Is.EqualTo(fresh));
+        }
+
+        private object Source(string scenario)
+        {
+            var source = Activator.CreateInstance(Type.GetType("EchoProtocol.AI.AED.AEDV02SourceResultDto, Assembly-CSharp", true));
+            var playerType = Type.GetType("EchoProtocol.AI.AED.AEDV02PlayerPressureDto, Assembly-CSharp", true);
+            var player = Activator.CreateInstance(playerType);
+            double[] components = scenario switch
+            {
+                "independent-relief" or "relevant-cause-with-other-gap" => new[] { 1d, 0d, 0d, 0d, 0d },
+                "competing-actions" => new[] { .3d, .8d, 0d, 0d, 0d },
+                "resource-action" => new[] { 0d, 0d, 0d, 1d, 0d },
+                _ => new double[5]
+            };
+            Set(player, "components", components);
+            Set(player, "score", .2d);
+            var user = Guid.NewGuid().ToString("D"); Set(player, "userId", user);
+            var players = Array.CreateInstance(playerType, 1); players.SetValue(player, 0);
+            Set(source, "players", players);
+            Set(source, "phaseOrdinal", 1); Set(source, "startTick", 0L); Set(source, "endTick", 1800L);
+            Set(source, "zone", scenario == "competing-actions" ? 1 : 0);
+            Set(source, "rosterIdentity", string.Empty); Set(source, "planRevision", 1);
+            Set(source, "planFingerprint", AEDV02Plan.Normal().Fingerprint());
+            Set(source, "sourceEndedAtUtc", DateTime.UtcNow.ToString("O"));
+            Set(source, "pressureComplete", false); Set(source, "opportunityContractVersion", AEDV02PilotOpportunities.Version);
+            Set(source, "missingChannels", scenario is "other-evidence-missing" or "relevant-cause-with-other-gap"
+                ? new[] { "ResourceAccess", "MinionDeaths" } : new[] { "ResourceAccess" });
+            if (scenario == "resource-action")
+            {
+                var needType = Type.GetType("EchoProtocol.AI.AED.AEDV02ResourceNeedDto, Assembly-CSharp", true);
+                var need = Activator.CreateInstance(needType);
+                var needs = Array.CreateInstance(needType, 1); needs.SetValue(need, 0);
+                Set(source, "resourceNeeds", needs);
+            }
+            if (scenario == "adverse-action")
+            {
+                Set(source, "increaseAxes", new[] { "Minion" });
+                Set(source, "teamPressureStatus", "Verified"); Set(source, "teamPressureTier", 3);
+            }
+            if (scenario is "independent-relief" or "relevant-cause-with-other-gap" or "competing-actions" or "resource-action")
+            {
+                var opportunityType = Type.GetType("EchoProtocol.AI.AED.AEDV02ResolvedOpportunityDto, Assembly-CSharp", true);
+                var opportunities = Array.CreateInstance(opportunityType, scenario == "competing-actions" ? 2 : 1);
+                var axes = scenario == "competing-actions" ? new[] { "Stalker", "Minion" } :
+                    new[] { scenario == "resource-action" ? "ResourceManagement" : "Stalker" };
+                for (int i = 0; i < axes.Length; i++)
+                {
+                    var opportunity = Activator.CreateInstance(opportunityType);
+                    Set(opportunity, "id", axes[i] + ":episode-1"); Set(opportunity, "userId", user);
+                    Set(opportunity, "axis", axes[i]); Set(opportunity, "resolution", "Failure");
+                    Set(opportunity, "startTick", 1L); Set(opportunity, "endTick", 2L);
+                    opportunities.SetValue(opportunity, i);
+                }
+                Set(source, "resolvedOpportunities", opportunities);
+            }
+            return source;
+        }
+
+        private static AEDV02Key ChangedKey(AEDV02Plan next)
+        {
+            var normal = AEDV02Plan.Normal().ToArray(); var values = next.ToArray();
+            for (int i = 0; i < values.Length; i++) if (values[i] != normal[i]) return (AEDV02Key)i;
+            return default;
+        }
+
         private bool Commit((object Request, object Approval) data, bool host, bool adaptiveNormal, bool enabled, bool safe) =>
             (bool)Authority.GetMethod("CommitV02").Invoke(null, new object[] { _match, data.Request, data.Approval, _roster, host, adaptiveNormal, enabled, safe, _now, null, null });
         private (object Request, object Approval) Payload(AEDV02Plan plan, int previousRevision)

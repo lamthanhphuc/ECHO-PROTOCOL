@@ -51,7 +51,7 @@ public sealed class AEDV02HistoricalCompetenceService(AppDbContext db, ITelemetr
             AEDV02SourceResult? reconstructed;
             try { reconstructed = JsonSerializer.Deserialize<AEDV02SourceResult>(proof.ReconstructedJson); }
             catch (JsonException) { continue; }
-            if (reconstructed == null || !reconstructed.PressureComplete || reconstructed.OpportunityContractVersion != AEDV02PilotOpportunities.Version ||
+            if (reconstructed == null || reconstructed.OpportunityContractVersion != AEDV02PilotOpportunities.Version ||
                 reconstructed.ComparisonContext != context || reconstructed.Fingerprint != proof.Fingerprint ||
                 reconstructed.RosterIdentity != proof.RosterIdentity || !AEDV02WorldSample.Hash(reconstructed.PlanFingerprint)) continue;
             if (!cache.TryGetValue(proof.MatchId, out var events)) cache.Add(proof.MatchId, events = await telemetry.LoadAcceptedMatchEventsAsync(proof.MatchId, ct));
@@ -82,7 +82,8 @@ public sealed class AEDV02HistoricalCompetenceService(AppDbContext db, ITelemetr
                     proof.RosterIdentity + "|" + sceneFingerprint + "|" + string.Join('|', sourceRange.Select(x => x.Id + ":" + x.EventSequence + ":" + x.SemanticFingerprint + ":" + x.ValueJson.ToJson())));
                 if (fingerprint != proof.Fingerprint) continue;
                 // Rebuild from accepted events again: admin/legacy normalized observation rows confer no competence.
-                foreach (var opportunity in AEDV02SourceVerifier.ResolveOpportunities(events, frames, manifest))
+                foreach (var opportunity in AEDV02SourceVerifier.ResolveOpportunities(events, frames, manifest, axis)
+                    .Where(x => x.IsValid() && users.Contains(x.UserId)))
                     observations.Add(new AEDV02HistoricalOpportunity { MatchId = proof.MatchId, Context = context,
                         ContractVersion = AEDV02PilotOpportunities.Version, SourceFingerprint = fingerprint,
                         EndedAtUtc = terminal.Ts, Opportunity = opportunity });

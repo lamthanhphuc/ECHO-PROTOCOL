@@ -13,6 +13,26 @@ namespace EchoProtocol.Api.Tests;
 
 public sealed partial class ScenarioServiceTests
 {
+    [Fact]
+    public void AdaptiveAdmin_QualificationPilotIsIsolatedFromProductionDefaults()
+    {
+        Assert.Equal(.65, AdaptiveConfigurationService.DefaultPilot.ReliefThreshold);
+        Assert.Equal(AEDV02PilotPolicy.DownRecoverySeconds, AdaptiveConfigurationService.DefaultPilot.DownRecoverySeconds);
+
+        var qualification = AdaptiveConfigurationService.QualificationPilot;
+        Assert.Equal(.45, qualification.ReliefThreshold);
+        Assert.Equal(40, qualification.DownRecoverySeconds);
+        Assert.Equal(30, qualification.ObservationSeconds);
+        Assert.Equal(120, qualification.WindowSeconds);
+        Assert.Equal(10, qualification.EvidenceMaxAgeSeconds);
+        Assert.Equal(.25, qualification.IncreasePressureCeiling);
+        Assert.Equal(90, qualification.ReliefCooldownSeconds);
+        Assert.Equal(180, qualification.IncreaseCooldownSeconds);
+        Assert.Equal(30, qualification.ResourceLossNeedSeconds);
+        Assert.Equal(30, AdaptiveConfigurationService.DefaultPilot.ObservationSeconds);
+        Assert.Equal(.65, AdaptiveConfigurationService.DefaultPilot.ReliefThreshold);
+    }
+
     [Theory]
     [InlineData(true, false, 6.75, 1)]
     [InlineData(false, false, 7.5, 0)]

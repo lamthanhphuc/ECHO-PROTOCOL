@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using EchoProtocol.AI.Common.AED;
 using NUnit.Framework;
@@ -136,6 +137,41 @@ public sealed class AEDV02PilotPolicyTests
         Assert.That(changed, Is.EqualTo(key));
         Assert.That(AEDV02Plan.IsAdverse(key, previous.Get(key), next.Get(key)), Is.False);
         Assert.That(previous.Fingerprint(), Is.EqualTo(AEDV02Plan.Normal().Fingerprint()));
+    }
+
+    [Test]
+    public void EveryPlanKeyHasARelevantEvidenceAndValidSingleStepPlanPath()
+    {
+        var normal = AEDV02Plan.Normal();
+        foreach (AEDV02Key key in Enum.GetValues(typeof(AEDV02Key)))
+        {
+            var previous = key == AEDV02Key.Zone3AdaptiveMinionCap || key == AEDV02Key.CabinetAmbushEnabled
+                ? normal.With(key, 1) : normal;
+            double current = previous.Get(key);
+            Assert.That(AEDV02PilotOpportunities.TryGetReliefTier(key, current, out var next), Is.True, key.ToString());
+            Assert.That(AEDV02Plan.AllowedValues(key).Contains(next), Is.True, key.ToString());
+            Assert.That(AEDV02Plan.IsAdverse(key, current, next), Is.False, key.ToString());
+            int initialOptionalBudget = key == AEDV02Key.OptionalToolBudget ? 2 : 0;
+            Assert.That(previous.With(key, next).TryValidateChange(previous, AEDV02DecisionPoint.SAFE_WINDOW, false, initialOptionalBudget,
+                out var changed, out _, key == AEDV02Key.Zone3AdaptiveMinionCap), Is.True, key.ToString());
+            Assert.That(changed, Is.EqualTo(key));
+            var axis = AEDV02PilotOpportunities.ReliefAxis(key);
+            var channel = AEDV02PilotPolicy.ReliefChannel(key);
+            Assert.That(axis, Is.EqualTo(channel == AEDV02PressureChannel.Stalker ? "Stalker" :
+                channel == AEDV02PressureChannel.Minion ? "Minion" : "ResourceManagement"), key.ToString());
+        }
+    }
+
+    [Test]
+    public void ReliefSelectionUsesEvidenceThenRotatesEqualEvidenceDeterministically()
+    {
+        var tied = new Dictionary<AEDV02Key, double>
+        { [AEDV02Key.ChaseSpeed] = 1, [AEDV02Key.Zone1MinionCap] = 1 };
+        Assert.That(AEDV02PilotPolicy.SelectReliefKey(tied, 0), Is.EqualTo(AEDV02Key.ChaseSpeed));
+        Assert.That(AEDV02PilotPolicy.SelectReliefKey(tied, 0), Is.EqualTo(AEDV02Key.ChaseSpeed));
+        Assert.That(AEDV02PilotPolicy.SelectReliefKey(tied, 6), Is.EqualTo(AEDV02Key.Zone1MinionCap));
+        tied[AEDV02Key.Zone1MinionCap] = 2;
+        Assert.That(AEDV02PilotPolicy.SelectReliefKey(tied, 0), Is.EqualTo(AEDV02Key.Zone1MinionCap));
     }
 
     [Test]

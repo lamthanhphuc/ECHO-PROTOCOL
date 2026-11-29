@@ -15,6 +15,12 @@ namespace EchoProtocol.Networking.Authority
 {
     public sealed partial class MatchAuthorityRuntime
     {
+        internal static bool V02ResourceAccessIsOnlyMissingEvidence(AEDV02SourceResultDto source) =>
+            source != null && !source.pressureComplete &&
+            source.opportunityContractVersion == AEDV02PilotOpportunities.Version &&
+            source.missingChannels?.Length > 0 &&
+            source.missingChannels.All(channel => string.Equals(channel, "ResourceAccess", StringComparison.Ordinal));
+
         public string V02CurrentSourcePhase => _currentTelemetryPhase;
         public bool V02CollectToolOutcomes => HasStateAuthority && _telemetryMatchActive && _researchCaptureEnabled &&
             RequestedScenarioResolutionMode == ScenarioResolutionMode.Adaptive && Difficulty == EchoProtocol.Gameplay.MatchDifficulty.Normal;

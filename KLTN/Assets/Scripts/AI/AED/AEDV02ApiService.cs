@@ -20,6 +20,17 @@ namespace EchoProtocol.AI.AED
     { public int phaseOrdinal; public long startTick; public long endTick; public string sceneManifestFingerprint; public bool allowEmergencyWindow; }
     [Serializable] public sealed class AEDV02PlayerPressureDto
     { public string userId; public double score; public double[] components; public int tier; public string episodeId; }
+    [Serializable] public sealed class AEDV02ResolvedOpportunityDto
+    {
+        public string id, userId, axis, resolution;
+        public int toolId;
+        public long startTick, endTick;
+        public EchoProtocol.AI.Common.AED.AEDV02ResolvedOpportunity ToModel() => new EchoProtocol.AI.Common.AED.AEDV02ResolvedOpportunity
+        {
+            Id = id, UserId = Guid.TryParse(userId, out var user) ? user : Guid.Empty, Axis = axis,
+            ToolId = toolId, Resolution = resolution, StartTick = startTick, EndTick = endTick
+        };
+    }
     [Serializable] public sealed class AEDV02SourceResultDto
     {
         public string fingerprint; public int phaseOrdinal; public long startTick; public long endTick;
@@ -32,6 +43,7 @@ namespace EchoProtocol.AI.AED
         public string opportunityContractVersion; public int teamPressureTier = -1; public double teamPressureSeverity;
         public string[] increaseAxes;
         public AEDV02ResourceNeedDto[] resourceNeeds; public bool supportSafeWindow;
+        public AEDV02ResolvedOpportunityDto[] resolvedOpportunities;
         public int ordinarySupportRemaining, emergencySupportRemaining; public string nextOrdinarySupportAtUtc;
     }
     [Serializable] public sealed class AEDV02ResourceNeedDto { public string userId, causeEventId; public int toolId; public bool downed; }

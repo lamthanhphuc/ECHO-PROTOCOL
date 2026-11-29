@@ -16,6 +16,7 @@ public sealed partial class AEDV02SourceVerifier
         outcomes = [];
         if (accepted == null || frames == null || frames.Count < 2 || manifest?.IsValid() != true ||
             !TryReadImpacts(accepted, frames, out var impacts)) return false;
+        var reachability = AEDV02ResourcePlacement.CreateReachabilityCache(manifest);
 
         var first = frames[0];
         var last = frames[^1];
@@ -123,9 +124,9 @@ public sealed partial class AEDV02SourceVerifier
                     observed.After.Tick >= observed.Action.Tick)
                 {
                     bool? beforeSupply = AEDV02ResourcePlacement.UsableSupply(
-                        manifest, observed.Before, beforeNeed!, impact.ToolId);
+                        manifest, observed.Before, beforeNeed!, impact.ToolId, reachability);
                     bool? afterSupply = AEDV02ResourcePlacement.UsableSupply(
-                        manifest, observed.After, afterNeed!, impact.ToolId);
+                        manifest, observed.After, afterNeed!, impact.ToolId, reachability);
                     var beforeTool = observed.Before.Tools.SingleOrDefault(
                         x => x.InstanceId == observed.Action.ToolInstanceId);
                     var afterTool = observed.After.Tools.SingleOrDefault(
