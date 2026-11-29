@@ -47,7 +47,7 @@ namespace EchoProtocol.AI.Common.AED
 
         public static bool HasMaterialPlacementEffect(AEDV02SceneManifest manifest, AEDV02WorldSample world,
             IEnumerable<AEDV02ResourceNeed> verifiedNeeds, AEDV02ProposedReservation[] proposed, int zone,
-            Func<double[], double[], AEDV02DoorSource[], bool?>? reachable = null)
+            Func<double[], double[], AEDV02DoorSource[], bool?>? reachable = null, bool adverse = false)
         {
             if (manifest == null || world?.Supply == null || world.Players == null || world.Doors == null ||
                 verifiedNeeds == null || proposed == null || zone is < 1 or > 3) return false;
@@ -62,7 +62,11 @@ namespace EchoProtocol.AI.Common.AED
                 {
                     var marker = manifest.Markers.SingleOrDefault(x => x.Id == placement.MarkerId && x.Zone == zone &&
                         x.Kind == "TOOL" && x.AllowedToolIds.Contains(need.ToolId));
-                    if (marker != null && CanDeliverFromMarker(manifest, marker, recipient, world.Doors, reachable) == true) return true;
+                    if (marker == null || !world.Supply.Reservations.Any(old => old.Zone == zone && old.ToolId == need.ToolId &&
+                        manifest.Markers.Any(previous => previous.Id == old.MarkerId && previous.Zone == zone &&
+                            (adverse ? previous.ResourceRole != "SideRoom" && marker.ResourceRole == "SideRoom"
+                                : previous.ResourceRole == "SideRoom" && marker.ResourceRole is ("MainRoute" or "FirstRoom" or "ObjectiveRoute"))))) continue;
+                    if (CanDeliverFromMarker(manifest, marker, recipient, world.Doors, reachable) == true) return true;
                 }
             }
             return false;

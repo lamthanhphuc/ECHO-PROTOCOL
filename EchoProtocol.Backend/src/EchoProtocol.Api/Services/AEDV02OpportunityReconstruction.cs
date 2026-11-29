@@ -42,7 +42,14 @@ public sealed partial class AEDV02SourceVerifier
             if (impact.Kind == "MINION_SLOW" && (impact.UntilTick <= impact.Tick || consequence.SlowUntilTick != impact.UntilTick)) return false;
             if (impact.Kind == "MINION_CORE_DROP" && (!victim.ObjectiveUnitId.StartsWith("core:", StringComparison.Ordinal) ||
                 consequence.ObjectiveState == "OPERATING" && consequence.ObjectiveUnitId == victim.ObjectiveUnitId)) return false;
-            if (impact.Kind == "MINION_TOOL_LOSS" && (victim.HeldToolInstanceId != impact.ToolInstanceId ||
+            if (impact.Kind == "MINION_TOOL_LOSS" && (!accepted.Any(e => e.EventType == "TEAM_TOOL_LIFECYCLE" &&
+                    e.EventSequence > before.Event.EventSequence && e.EventSequence < item.EventSequence &&
+                    e.ValueJson["context"]["authorityTick"].ToInt64() == impact.Tick &&
+                    e.ValueJson["data"]["action"] == "DROP" &&
+                    e.ValueJson["data"]["parentInstanceId"] == victim.HeldToolInstanceId &&
+                    e.ValueJson["data"]["instanceId"] == impact.ToolInstanceId &&
+                    e.ValueJson["data"]["toolId"].ToInt32() == impact.ToolId &&
+                    e.ValueJson["data"]["ownerUserId"] == impact.UserId.ToString("D")) ||
                 !after.World.Tools.Any(x => x.InstanceId == impact.ToolInstanceId && x.ToolId == impact.ToolId && x.CarrierMinionId == impact.EntityId) ||
                 !accepted.Any(x => x.EventType == "AED_V02_TOOL_CARRIER" && x.EventSequence < item.EventSequence &&
                     x.ValueJson["data"]["carrier"]["ToolInstanceId"] == impact.ToolInstanceId &&

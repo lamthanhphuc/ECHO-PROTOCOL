@@ -146,12 +146,12 @@ namespace EchoProtocol.Networking.Tests
                 runtimeType.GetField("<MatchId>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(runtime, _match);
                 runtimeType.GetField("<LastVerifiedV02Source>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(runtime, source);
                 var method = runtimeType.GetMethod("TryProposeV02", BindingFlags.Instance | BindingFlags.NonPublic);
-                var args = new object[] { null, null, null, 0, null };
+                var args = new object[] { null, 0, null, null, 0, null };
 
                 Assert.That(method.Invoke(runtime, args), Is.EqualTo(proposed), scenario);
                 if (proposed)
                 {
-                    var next = (AEDV02Plan)args[2];
+                    var next = (AEDV02Plan)args[3];
                     Assert.That(next.Fingerprint(), Is.Not.EqualTo(AEDV02Plan.Normal().Fingerprint()));
                     Assert.That(next.Get(AEDV02Key.ResourceGrade), Is.EqualTo(AEDV02Plan.Normal().Get(AEDV02Key.ResourceGrade)));
                     Assert.That(next.Get(AEDV02Key.OptionalToolBudget), Is.EqualTo(AEDV02Plan.Normal().Get(AEDV02Key.OptionalToolBudget)));

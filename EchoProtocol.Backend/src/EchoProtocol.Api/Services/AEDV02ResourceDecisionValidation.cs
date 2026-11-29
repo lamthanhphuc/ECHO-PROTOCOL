@@ -52,15 +52,16 @@ public sealed partial class AEDV02DecisionService
         return string.Empty;
     }
 
-    private async Task<bool> ValidatePlacement(Guid match, AEDV02ProposedReservation[]? proposed, AEDV02SourceResult source, int grade, string json, CancellationToken ct, bool relative = false)
+    private async Task<bool> ValidatePlacement(Guid match, AEDV02ProposedReservation[]? proposed, AEDV02SourceResult source, int grade,
+        int placementZone, bool adverse, string json, CancellationToken ct, bool relative = false)
     {
-        if (proposed == null) return false;
+        if (proposed == null || placementZone != source.Zone + 1 || placementZone > 3) return false;
         var manifest = JsonSerializer.Deserialize<AEDV02SceneManifest>(json)!;
         var world = await ReadSourceWorld(match, source, ct);
         return world != null && source.ResourceNeeds is { Length: > 0 } needs &&
             AEDV02ResourcePlacement.ValidateProposed(manifest, world, proposed, grade, relative) &&
-            AEDV02ResourcePlacement.HasMaterialPlacementEffect(manifest, world, needs, proposed, source.Zone,
-                AEDV02ResourcePlacement.CreateReachabilityCache(manifest));
+            AEDV02ResourcePlacement.HasMaterialPlacementEffect(manifest, world, needs.Where(x => !x.Downed), proposed, placementZone,
+                AEDV02ResourcePlacement.CreateReachabilityCache(manifest), adverse);
     }
 
     private async Task<AEDV02WorldSample?> ReadSourceWorld(Guid match, AEDV02SourceResult source, CancellationToken ct)

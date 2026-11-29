@@ -217,7 +217,10 @@ public sealed partial class AEDV02DecisionService(AppDbContext db, AEDV02SourceV
         if (!preMatch && source != null && hold.Length == 0 && request.Support != null)
             hold = await ValidateSupport(matchId, request.Support, source, content.ManifestJson, policy, ct);
         if (!preMatch && source != null && changed.Contains(AEDV02Key.ResourceGrade) && hold.Length == 0 &&
-            !await ValidatePlacement(matchId, request.ProposedReservations, source, (int)proposed.Get(AEDV02Key.ResourceGrade), content.ManifestJson, ct, relative)) hold = "HOLD_RESOURCE_PLACEMENT_SOURCE_REQUIRED";
+            (point != AEDV02DecisionPoint.PHASE_BOUNDARY ||
+             !await ValidatePlacement(matchId, request.ProposedReservations, source, (int)proposed.Get(AEDV02Key.ResourceGrade),
+                 AEDV02PhaseMap.LogicalPhase(request.TargetPhaseName), adverse, content.ManifestJson, ct, relative)))
+            hold = "HOLD_RESOURCE_PLACEMENT_SOURCE_REQUIRED";
         if (!preMatch && source != null && changed.Contains(AEDV02Key.ResourceGrade) && proposed.Get(AEDV02Key.ResourceGrade) == 3 &&
             source.RecentDownUsers.Length == 0 && source.PlayerPressure.Values.All(x => x < .85)) hold = "HOLD_RESOURCE_EMERGENCY_NOT_VERIFIED";
         if (request.ProposedReservations != null && !changed.Contains(AEDV02Key.ResourceGrade)) return Fail("AED_V02_PLACEMENT_ACTION_INVALID", ErrorCodes.ValidationError);

@@ -191,7 +191,7 @@ namespace EchoProtocol.Networking.Authority
             catch (Exception ex) { V02Log("DECISION_HOLD", "HOLD_BACKEND_REQUEST_FAILED:" + ex.GetType().Name); QueueV02Abort(match, request); return null; }
         }
 
-        private bool TryProposeV02(NetworkMatchState state, out AEDV02Plan previous, out AEDV02Plan next, out int revision, out AEDV02SourceResultDto source)
+        private bool TryProposeV02(NetworkMatchState state, int placementZone, out AEDV02Plan previous, out AEDV02Plan next, out int revision, out AEDV02SourceResultDto source)
         {
             source = LastVerifiedV02Source; next = null;
             if (!AEDv2Authority.TryGetV02(MatchId, out previous, out revision) || source?.players == null ||
@@ -199,7 +199,7 @@ namespace EchoProtocol.Networking.Authority
                 !DateTime.TryParse(source.sourceEndedAtUtc, out var ended) || DateTime.UtcNow - ended.ToUniversalTime() > TimeSpan.FromSeconds(V02EvidenceMaxAge) ||
                 !ValidReliefPressureSource(source)) return false;
             bool resourceAccessUnknown = source.missingChannels?.Contains("ResourceAccess", StringComparer.Ordinal) == true;
-            if (TryProposeEvidenceRelief(state, source, previous, revision, resourceAccessUnknown, out next)) return true;
+            if (TryProposeEvidenceRelief(state, source, previous, revision, resourceAccessUnknown, placementZone, out next)) return true;
             var grade = previous.Get(AEDV02Key.ResourceGrade);
             if (!source.pressureComplete || source.opportunityContractVersion != AEDV02PilotOpportunities.Version ||
                 source.teamPressureStatus != "Verified" || source.teamPressureTier < 3 ||
@@ -256,7 +256,9 @@ namespace EchoProtocol.Networking.Authority
                 if ((HasAutomaticBalance || reduced >= 0) && V02TierAllowed(AEDV02Key.OptionalToolBudget, reduced) &&
                     EchoProtocol.TeamTools.TeamToolWorldSpawn.CanSetV02SupplyBudget(_bootstrap.Runner, MatchId, reduced))
                 { next = previous.With(AEDV02Key.OptionalToolBudget, reduced); return true; }
-                if (supply.Reservations.Length > 0 && grade > -1 && V02TierAllowed(AEDV02Key.ResourceGrade, grade - 1) &&
+                if (placementZone == source.zone + 1 && placementZone <= 3 &&
+                    source.resourceNeeds?.Any(x => !x.downed) == true && supply.Reservations.Any(x => x.Zone == placementZone) &&
+                    grade > -1 && V02TierAllowed(AEDV02Key.ResourceGrade, grade - 1) &&
                     state.PreviewV02ResourceGrade((int)grade - 1, out _))
                 { next = previous.With(AEDV02Key.ResourceGrade, grade - 1); return true; }
             }
@@ -264,7 +266,7 @@ namespace EchoProtocol.Networking.Authority
         }
 
         private bool TryProposeEvidenceRelief(NetworkMatchState state, AEDV02SourceResultDto source,
-            AEDV02Plan previous, int revision, bool resourceAccessUnknown, out AEDV02Plan next)
+            AEDV02Plan previous, int revision, bool resourceAccessUnknown, int placementZone, out AEDV02Plan next)
         {
             next = null;
             var opportunities = source.resolvedOpportunities?.Select(x => x?.ToModel()).Where(x => x != null).ToArray() ?? Array.Empty<AEDV02ResolvedOpportunity>();
@@ -286,9 +288,10 @@ namespace EchoProtocol.Networking.Authority
                     (!HasAutomaticBalance || source.resourceNeeds == null || source.resourceNeeds.Length == 0 || _bootstrap?.Runner == null ||
                      !EchoProtocol.TeamTools.TeamToolWorldSpawn.CanSetV02SupplyBudget(_bootstrap.Runner, MatchId, (int)tier))) continue;
                 if (key == AEDV02Key.ResourceGrade &&
-                    (source.resourceNeeds == null || source.resourceNeeds.Length == 0 || _bootstrap?.Runner == null || state == null ||
+                    (placementZone != source.zone + 1 || placementZone > 3 ||
+                     source.resourceNeeds?.Any(x => !x.downed) != true || _bootstrap?.Runner == null || state == null ||
                      !ResourceGradeEmergencySatisfied((int)tier, source) ||
-                     supply?.Reservations.Length is not > 0 ||
+                     supply?.Reservations.Any(x => x.Zone == placementZone) != true ||
                      !state.PreviewV02ResourceGrade((int)tier, out _))) continue;
 
                 double strongest = 0;
@@ -371,7 +374,7 @@ namespace EchoProtocol.Networking.Authority
             if (TryBuildV02SupportRequest(state, out var supportRequest))
             { _v02EvaluatedSource = supportRequest.sourceFingerprint; ApplyV02DecisionAsync(state, supportRequest, null); return; }
             if (
-                !state.IsV02SafeWindow() || !TryProposeV02(state, out var previous, out var next, out var revision, out var source) ||
+                !state.IsV02SafeWindow() || !TryProposeV02(state, 0, out var previous, out var next, out var revision, out var source) ||
                 source.fingerprint == _v02EvaluatedSource) return;
             _v02EvaluatedSource = source.fingerprint;
             var request = BuildV02Request(previous, next, revision, AEDV02DecisionPoint.SAFE_WINDOW, ++_v02WindowSequence,
@@ -384,7 +387,7 @@ namespace EchoProtocol.Networking.Authority
         {
             if (!V02GameplayActive || BackendAdaptiveInputSnapshotProvider.Current == null) return false;
             if (_v02DecisionBusy || _v02PendingApproval != null || !state.IsV02SafeWindow() ||
-                !TryProposeV02(state, out var previous, out var next, out var revision, out var source)) return false;
+                !TryProposeV02(state, AEDV02PhaseMap.LogicalPhase(targetPhase), out var previous, out var next, out var revision, out var source)) return false;
             var request = BuildV02Request(previous, next, revision, AEDV02DecisionPoint.PHASE_BOUNDARY, 0,
                 targetPhase, source, source.sceneManifestFingerprint);
             if (!AttachV02Placement(state, previous, next, request)) return false;

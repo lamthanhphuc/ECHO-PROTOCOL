@@ -448,6 +448,59 @@ public sealed partial class ScenarioServiceTests
             request3 with { DecisionId = Guid.NewGuid(), ExpectedPlanRevision = 3, PreviousPlanFingerprint = plan3.Fingerprint(), WindowSequence = 3 })).Message);
     }
 
+    [Theory, Trait("Category", "AEDV02")]
+    [InlineData("future-relief", true)]
+    [InlineData("current-zone", false)]
+    [InlineData("downed-recipient", false)]
+    [InlineData("wrong-direction", false)]
+    public async Task V02_PlacementServiceValidatesUnspawnedTransitionReservation(string mode, bool expected)
+    {
+        await using var f = await ValidV02Fixture();
+        var (accepted, _) = await V02WorldEvidence(f, geometry: true, planRevision: 1);
+        var events = accepted.ToList();
+        var last = events.Last(x => x.EventType == "AED_V02_WORLD_SAMPLE");
+        var world = JsonSerializer.Deserialize<AEDV02WorldSample>(last.ValueJson["data"]["world"].ToJson())!;
+        var user = world.Players[0].UserId;
+        var oldId = AEDV02Plan.Hash("future-old");
+        var newId = AEDV02Plan.Hash("future-new");
+        var manifest = new AEDV02SceneManifest { SceneVersion = "transition-test", MinimumToolSpacing = 0, Markers = [
+            new AEDV02SceneMarker { Id = "Z2_ENTRY", Zone = 2, Kind = "ENTRY", X = 4, Z = 1 },
+            new AEDV02SceneMarker { Id = oldId, Zone = 2, Kind = "TOOL", AllowedToolIds = [3], ResourceRole = "SideRoom", X = 6, Z = 1 },
+            new AEDV02SceneMarker { Id = newId, Zone = 2, Kind = "TOOL", AllowedToolIds = [3],
+                ResourceRole = mode == "wrong-direction" ? "SideRoom" : "MainRoute", X = 5, Z = 1 },
+            new AEDV02SceneMarker { Id = AEDV02Plan.Hash("safe"), Zone = 2, Kind = "SAFE_ROOM",
+                X = 71, Z = 71, InteractionBounds = [70, -1, 70, 72, 3, 72] }
+        ], NavCells = [new AEDV02NavCell { Id = 0, A = [0, 0, 0], B = [10, 0, 0], C = [0, 0, 10] }] };
+        world.Players[0].X = 5; world.Players[0].Z = 2;
+        world.Supply = new AEDV02SupplySource { SpawnedZones = [1], Reservations = [
+            new AEDV02SupplyReservation { Zone = 2, ToolId = 3, MarkerId = oldId } ] };
+        Assert.True(world.IsValid());
+        last.ValueJson["data"]["world"] = BsonDocument.Parse(JsonSerializer.Serialize(world));
+        var repository = new MutableV02Repository(events);
+        var service = new AEDV02DecisionService(f.Db, new AEDV02SourceVerifier(f.Db, repository, new FixedClock(Now)), repository,
+            new FixedClock(Now), Options.Create(new AEDV02PilotSettings { Enabled = true }));
+        var source = new AEDV02SourceResult(AEDV02Plan.Hash("transition-source"), world.PhaseOrdinal, 600, world.Tick,
+            world.RosterIdentity, world.SceneManifestFingerprint, new() { [user] = .5 }, new() { [user] = [0, 0, 0, 0, .5] },
+            new() { [user] = "resource:1" }, [], true, world.LogicalPhase, world.Zone, world.PhaseName,
+            world.PlanRevision, world.PlanFingerprint, Now, true, [], ResourceNeeds: [new AEDV02ResourceNeed {
+                UserId = user, CauseEventId = Guid.NewGuid(), ToolId = 3, Downed = mode == "downed-recipient" }]);
+        var method = typeof(AEDV02DecisionService).GetMethod("ValidatePlacement", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var proposed = new[] { new AEDV02ProposedReservation { Zone = 2, ToolId = 3, MarkerId = newId } };
+        if (mode == "future-relief")
+        {
+            Assert.True(manifest.TryIsInsideSafeRoom(5, 0, 1, out var inside));
+            Assert.False(inside);
+            Assert.True(manifest.TryPathIntersectsSafeRoom([[4, 0, 1], [5, 0, 1]], out var intersects));
+            Assert.False(intersects);
+            Assert.True(manifest.HasReachableGeometry([4, 0, 1], [5, 0, 1], world.Doors));
+            Assert.True(AEDV02ResourcePlacement.ValidateProposed(manifest, world, proposed, 1));
+            Assert.True(AEDV02ResourcePlacement.HasMaterialPlacementEffect(manifest, world, source.ResourceNeeds!, proposed, 2));
+        }
+        var result = await (Task<bool>)method.Invoke(service, [f.MatchId, proposed, source, 1,
+            mode == "current-zone" ? 1 : 2, false, JsonSerializer.Serialize(manifest), CancellationToken.None, false])!;
+        Assert.Equal(expected, result);
+    }
+
     private static AEDV02DecisionRequest V02Request(Fixture f, ScenarioDecisionResponse scenario, string manifest, AEDV02Plan plan,
         int revision, AEDV02SourceResult? source, int sequence)
     {

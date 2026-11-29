@@ -24,6 +24,9 @@ public sealed class AEDV02ResourcePlacementRegressionTests
     [InlineData("same-placement", false)]
     [InlineData("wrong-recipient", false)]
     [InlineData("unknown-route", false)]
+    [InlineData("wrong-relief-direction", false)]
+    [InlineData("adverse-direction", true)]
+    [InlineData("wrong-adverse-direction", false)]
     public void PlacementNeedsRecipientSpecificMaterialEffect(string mode, bool expected)
     {
         var user = Guid.NewGuid();
@@ -31,8 +34,12 @@ public sealed class AEDV02ResourcePlacementRegressionTests
         var oldId = AEDV02Plan.Hash("old-marker");
         var newId = AEDV02Plan.Hash("new-marker");
         var recipient = new AEDV02PlayerSource { UserId = user, X = 1, Y = 0, Z = 1 };
-        var manifest = new AEDV02SceneManifest { Markers = [new AEDV02SceneMarker {
-            Id = newId, Zone = 2, Kind = "TOOL", AllowedToolIds = [3], X = 8, Y = 0, Z = 8 }] };
+        bool sideward = mode is "wrong-relief-direction" or "adverse-direction";
+        var manifest = new AEDV02SceneManifest { Markers = [
+            new AEDV02SceneMarker { Id = oldId, Zone = 2, Kind = "TOOL", AllowedToolIds = [3],
+                ResourceRole = sideward ? "MainRoute" : "SideRoom" },
+            new AEDV02SceneMarker { Id = newId, Zone = 2, Kind = "TOOL", AllowedToolIds = [3],
+                ResourceRole = sideward ? "SideRoom" : "MainRoute", X = 8, Y = 0, Z = 8 }] };
         var world = new AEDV02WorldSample { Players = [recipient], Doors = [], Supply = new AEDV02SupplySource {
             Reservations = [new AEDV02SupplyReservation { Zone = 2, ToolId = 3, MarkerId = oldId }] } };
         var need = new AEDV02ResourceNeed { UserId = mode == "wrong-recipient" ? Guid.NewGuid() : user,
@@ -42,7 +49,8 @@ public sealed class AEDV02ResourcePlacementRegressionTests
         bool? Reach(double[] from, double[] to, AEDV02DoorSource[] doors) =>
             mode == "unknown-route" ? null : from[0] == 8 && to[0] == 1;
 
-        Assert.Equal(expected, AEDV02ResourcePlacement.HasMaterialPlacementEffect(manifest, world, [need], proposed, 2, Reach));
+        Assert.Equal(expected, AEDV02ResourcePlacement.HasMaterialPlacementEffect(manifest, world, [need], proposed, 2, Reach,
+            mode is "adverse-direction" or "wrong-adverse-direction"));
     }
 
     [Theory]
