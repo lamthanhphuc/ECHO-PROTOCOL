@@ -6,7 +6,8 @@ export default defineConfig({
   testDir: "./tests/browser",
   use: { baseURL },
   webServer: {
-    command: "npm run start -- --hostname 127.0.0.1 --port 3421",
+    command: "node .next/standalone/server.js",
     url: baseURL,
+    env: { HOSTNAME: "127.0.0.1", PORT: "3421" },
   },
 });

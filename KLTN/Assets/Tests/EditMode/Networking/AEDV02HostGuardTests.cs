@@ -132,6 +132,8 @@ namespace EchoProtocol.Networking.Tests
         [TestCase("resource-action", false)]
         [TestCase("adverse-action", false)]
         [TestCase("competing-actions", true)]
+        [TestCase("partial-score-relief", true)]
+        [TestCase("invalid-pressure-value", false)]
         public void V02_HostEligibilityScopesUnknownResourceAccess(string scenario, bool proposed)
         {
             Assert.That(Commit(Payload(AEDV02Plan.Normal(), 0), true, true, true, true), Is.True);
@@ -157,6 +159,22 @@ namespace EchoProtocol.Networking.Tests
                 }
             }
             finally { UnityEngine.Object.DestroyImmediate(gameObject); }
+        }
+
+        [Test]
+        public void V02_ResourceGradeEmergencyEvidenceIsRequiredOnlyForGradeThree()
+        {
+            var runtimeType = Type.GetType("EchoProtocol.Networking.Authority.MatchAuthorityRuntime, Assembly-CSharp", true);
+            var gate = runtimeType.GetMethod("ResourceGradeEmergencySatisfied", BindingFlags.Static | BindingFlags.NonPublic);
+            Assert.That(gate, Is.Not.Null);
+            var source = Source("independent-relief");
+            var player = ((Array)source.GetType().GetField("players").GetValue(source)).GetValue(0);
+            Set(player, "score", .2d);
+            Assert.That(gate.Invoke(null, new[] { (object)1, source }), Is.EqualTo(true));
+            Assert.That(gate.Invoke(null, new[] { (object)2, source }), Is.EqualTo(true));
+            Assert.That(gate.Invoke(null, new[] { (object)3, source }), Is.EqualTo(false));
+            Set(player, "score", .85d);
+            Assert.That(gate.Invoke(null, new[] { (object)3, source }), Is.EqualTo(true));
         }
 
         [Test]
@@ -193,12 +211,13 @@ namespace EchoProtocol.Networking.Tests
             double[] components = scenario switch
             {
                 "independent-relief" or "relevant-cause-with-other-gap" => new[] { 1d, 0d, 0d, 0d, 0d },
+                "partial-score-relief" => new[] { .8d, 0d, 0d, 0d, 0d },
                 "competing-actions" => new[] { .3d, .8d, 0d, 0d, 0d },
                 "resource-action" => new[] { 0d, 0d, 0d, 1d, 0d },
                 _ => new double[5]
             };
             Set(player, "components", components);
-            Set(player, "score", .2d);
+            Set(player, "score", scenario == "partial-score-relief" ? .8d : scenario == "invalid-pressure-value" ? double.NaN : .2d);
             var user = Guid.NewGuid().ToString("D"); Set(player, "userId", user);
             var players = Array.CreateInstance(playerType, 1); players.SetValue(player, 0);
             Set(source, "players", players);

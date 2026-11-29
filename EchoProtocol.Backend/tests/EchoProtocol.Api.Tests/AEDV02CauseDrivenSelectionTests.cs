@@ -74,4 +74,21 @@ public sealed class AEDV02CauseDrivenSelectionTests
         Assert.False(AEDV02PilotOpportunities.HasCausalRelief(new[] { success }, AEDV02Key.ChaseSpeed, user));
         Assert.False(AEDV02PilotOpportunities.HasCausalRelief(new[] { failure }, AEDV02Key.Zone1MinionCap, user));
     }
+
+    [Fact]
+    public void PartialResourceAccessPressureAllowsOnlyRelevantNonResourceScoreRelief()
+    {
+        var user = Guid.NewGuid();
+        var components = new double[5]; components[(int)AEDV02PressureChannel.Stalker] = .8;
+        var source = new AEDV02SourceResult("source", 1, 0, 1, "roster", "scene",
+            new Dictionary<Guid, double> { [user] = .8 }, new Dictionary<Guid, double[]> { [user] = components },
+            new Dictionary<Guid, string>(), [], true, 1, 1, "CORE_COLLECTION", 0, AEDV02Plan.Normal().Fingerprint(),
+            DateTime.UtcNow, false, ["ResourceAccess"], OpportunityContractVersion: AEDV02PilotOpportunities.Version);
+        var eligibility = typeof(AEDV02DecisionService).GetMethod("HasRelevantReliefEvidence", BindingFlags.NonPublic | BindingFlags.Static)!;
+        Assert.True((bool)eligibility.Invoke(null, new object[] { source, AEDV02Key.ChaseSpeed, .65 })!);
+        Assert.False((bool)eligibility.Invoke(null, new object[] { source, AEDV02Key.ResourceGrade, .65 })!);
+        Assert.False((bool)eligibility.Invoke(null, new object[] { source with { MissingChannels = ["ResourceAccess", "MinimumObservation"] }, AEDV02Key.ChaseSpeed, .65 })!);
+        var invalidComponents = new double[5]; invalidComponents[0] = double.NaN;
+        Assert.False((bool)eligibility.Invoke(null, new object[] { source with { PressureComponents = new Dictionary<Guid, double[]> { [user] = invalidComponents } }, AEDV02Key.ChaseSpeed, .65 })!);
+    }
 }

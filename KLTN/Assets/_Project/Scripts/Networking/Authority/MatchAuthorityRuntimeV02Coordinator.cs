@@ -196,7 +196,8 @@ namespace EchoProtocol.Networking.Authority
             source = LastVerifiedV02Source; next = null;
             if (!AEDv2Authority.TryGetV02(MatchId, out previous, out revision) || source?.players == null ||
                 source.planRevision != revision || source.planFingerprint != previous.Fingerprint() || source.rosterIdentity != AEDv2RosterIdentity ||
-                !DateTime.TryParse(source.sourceEndedAtUtc, out var ended) || DateTime.UtcNow - ended.ToUniversalTime() > TimeSpan.FromSeconds(V02EvidenceMaxAge)) return false;
+                !DateTime.TryParse(source.sourceEndedAtUtc, out var ended) || DateTime.UtcNow - ended.ToUniversalTime() > TimeSpan.FromSeconds(V02EvidenceMaxAge) ||
+                !ValidReliefPressureSource(source)) return false;
             bool resourceAccessUnknown = source.missingChannels?.Contains("ResourceAccess", StringComparer.Ordinal) == true;
             if (TryProposeEvidenceRelief(state, source, previous, revision, resourceAccessUnknown, out next)) return true;
             var grade = previous.Get(AEDV02Key.ResourceGrade);
@@ -286,19 +287,22 @@ namespace EchoProtocol.Networking.Authority
                      !EchoProtocol.TeamTools.TeamToolWorldSpawn.CanSetV02SupplyBudget(_bootstrap.Runner, MatchId, (int)tier))) continue;
                 if (key == AEDV02Key.ResourceGrade &&
                     (source.resourceNeeds == null || source.resourceNeeds.Length == 0 || _bootstrap?.Runner == null || state == null ||
-                     previous.Get(key) < 2 && source.recentDownUsers?.Length is not > 0 && source.players.All(x => x.score < .85) ||
+                     !ResourceGradeEmergencySatisfied((int)tier, source) ||
                      supply?.Reservations.Length is not > 0 ||
                      !state.PreviewV02ResourceGrade((int)tier, out _))) continue;
 
                 double strongest = 0;
                 foreach (var player in source.players)
                 {
-                    if (player.components == null || player.components.Length != 5 || player.components[channel] <= 0) continue;
+                    if (player.components == null || player.components.Length != 5 || player.components.Any(x => !AEDV02PilotPolicy.Finite(x) || x < 0 || x > 1) ||
+                        !AEDV02PilotPolicy.Finite(player.score) || player.score < 0 || player.score > 1 || player.components[channel] <= 0) continue;
                     bool causal = AEDV02PilotOpportunities.HasCausalRelief(opportunities, key,
                         Guid.TryParse(player.userId, out var user) ? user : Guid.Empty) ||
                         channel == (int)AEDV02PressureChannel.Stalker && source.recentDownUsers?.Contains(player.userId) == true ||
                         channel == (int)AEDV02PressureChannel.Resource && source.resourceNeeds?.Any(x => x.userId == player.userId) == true;
-                    if (!causal && (!source.pressureComplete || player.score < threshold)) continue;
+                    bool scoreEligible = source.pressureComplete && player.score >= threshold ||
+                        V02ResourceAccessIsOnlyMissingEvidence(source) && channel != (int)AEDV02PressureChannel.Resource && player.score >= threshold;
+                    if (!causal && !scoreEligible) continue;
                     strongest = Math.Max(strongest, player.components[channel] + (causal ? 1 : 0));
                 }
                 if (strongest > 0) evidence[key] = strongest;
@@ -307,6 +311,20 @@ namespace EchoProtocol.Networking.Authority
             if (!selected.HasValue || !AEDV02PilotOpportunities.TryGetReliefTier(selected.Value, previous.Get(selected.Value), out var selectedTier)) return false;
             next = previous.With(selected.Value, selectedTier);
             return true;
+        }
+
+        private static bool ResourceGradeEmergencySatisfied(int targetGrade, AEDV02SourceResultDto source) =>
+            targetGrade != 3 || source.recentDownUsers?.Length > 0 || source.players.Any(x => x.score >= .85);
+
+        private static bool ValidReliefPressureSource(AEDV02SourceResultDto source)
+        {
+            if (source.players.Length == 0 || source.pressureComplete && source.missingChannels?.Length > 0) return false;
+            if (!source.pressureComplete && (source.missingChannels == null || source.missingChannels.Length == 0 ||
+                source.missingChannels.Distinct(StringComparer.Ordinal).Count() != source.missingChannels.Length ||
+                source.missingChannels.Any(x => x is not ("ResourceAccess" or "MinimumObservation" or "ResourceNeedOutsideRevive" or "ObjectiveThreatInterruption" or "MinionDeaths")))) return false;
+            return source.players.All(x => x != null && Guid.TryParse(x.userId, out var user) && user != Guid.Empty &&
+                AEDV02PilotPolicy.Finite(x.score) && x.score is >= 0 and <= 1 && x.components is { Length: 5 } &&
+                x.components.All(value => AEDV02PilotPolicy.Finite(value) && value is >= 0 and <= 1));
         }
 
         private bool AttachV02Placement(NetworkMatchState state, AEDV02Plan previous, AEDV02Plan next, AEDV02DecisionRequestDto request)

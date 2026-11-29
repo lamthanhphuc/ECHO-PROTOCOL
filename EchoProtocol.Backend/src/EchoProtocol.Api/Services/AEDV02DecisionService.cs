@@ -352,10 +352,21 @@ public sealed partial class AEDV02DecisionService(AppDbContext db, AEDV02SourceV
 
     private static bool HasRelevantReliefEvidence(AEDV02SourceResult? source, AEDV02Key key, double reliefThreshold)
     {
-        if (source == null) return false;
+        if (source == null || source.MissingChannels == null || source.PressureComponents == null ||
+            source.PlayerPressure == null || source.RecentDownUsers == null ||
+            !double.IsFinite(reliefThreshold) || reliefThreshold is < 0 or > 1 ||
+            source.PressureComplete && source.MissingChannels.Length != 0 ||
+            !source.PressureComplete && (source.MissingChannels.Length == 0 || source.MissingChannels.Any(x =>
+                x is not ("ResourceAccess" or "MinimumObservation" or "ResourceNeedOutsideRevive" or "ObjectiveThreatInterruption" or "MinionDeaths")) ||
+                source.MissingChannels.Distinct(StringComparer.Ordinal).Count() != source.MissingChannels.Length)) return false;
         int channel = (int)AEDV02PilotPolicy.ReliefChannel(key);
-        return source.PressureComponents.Any(item => item.Value is { Length: 5 } components && components[channel] > 0 &&
-            (source.PlayerPressure.GetValueOrDefault(item.Key) >= reliefThreshold ||
+        return source.PressureComponents.Any(item => item.Key != Guid.Empty && item.Value is { Length: 5 } components &&
+            components.All(x => double.IsFinite(x) && x is >= 0 and <= 1) && components[channel] > 0 &&
+            source.PlayerPressure.TryGetValue(item.Key, out var score) && double.IsFinite(score) && score is >= 0 and <= 1 &&
+            (source.PressureComplete && score >= reliefThreshold ||
+             !source.PressureComplete && source.MissingChannels.All(x => x == "ResourceAccess") &&
+                source.OpportunityContractVersion == AEDV02PilotOpportunities.Version &&
+                channel != (int)AEDV02PressureChannel.Resource && score >= reliefThreshold ||
              source.RecentDownUsers.Contains(item.Key) && channel == (int)AEDV02PressureChannel.Stalker ||
              AEDV02PilotOpportunities.HasCausalRelief(source.ResolvedOpportunities ?? [], key, item.Key) ||
              channel == (int)AEDV02PressureChannel.Resource && source.ResourceNeeds?.Any(x => x.UserId == item.Key) == true));
