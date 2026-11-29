@@ -100,6 +100,25 @@ namespace EchoProtocol.Networking.Tests
             finally { UnityEngine.Object.DestroyImmediate(player); }
         }
 
+        [Test]
+        public void AEDV02_UnityBakedBoundaryPointResolvesWithFloatPrecisionTolerance()
+        {
+            var source = Type.GetType("EchoProtocol.AI.AED.AEDV02SceneSource, Assembly-CSharp", true);
+            var args = new object[] { null, null };
+            Assert.That(source.GetMethod("TryLoad").Invoke(null, args), Is.True);
+            var manifest = (AEDV02SceneManifest)args[0];
+            var edge = new[] { 32.25101, 1.05000091, -123.116188 };
+            var down = new[] { 36.85519, 1.163795, -118.47784 };
+            var doors = manifest.DoorIds.Select(id => new AEDV02DoorSource { DoorId = id, State = "OPEN" }).ToArray();
+
+            Assert.That(manifest.NavCells.Any(cell => cell.Contains(edge)), Is.True);
+            Assert.That(manifest.TryReachableGeometry(edge, down, doors, out var reachable), Is.True);
+            Assert.That(reachable, Is.True);
+            Assert.That(manifest.NavCells.Any(cell => cell.Contains(new[] { 1000d, 1.3, 1000d })), Is.False);
+            Assert.That(manifest.NavCells.Any(cell => cell.Contains(new[] { 35.834446d, 6.300647, -77.35453d })), Is.False);
+            Assert.That(manifest.TryReachableGeometry(edge, down, Array.Empty<AEDV02DoorSource>(), out _), Is.False);
+        }
+
         private static Vector3 GroundPosition(CharacterController character)
         {
             Assert.That(TryGroundPosition(character, out var position), Is.True);
