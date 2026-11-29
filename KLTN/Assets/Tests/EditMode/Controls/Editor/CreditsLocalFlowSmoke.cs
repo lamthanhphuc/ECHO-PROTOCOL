@@ -119,23 +119,28 @@ namespace EchoProtocol.Tests.EditMode.Controls
                 Assert.That(media.GetComponent<UnityEngine.UI.AspectRatioFitter>().aspectMode,
                     Is.EqualTo(UnityEngine.UI.AspectRatioFitter.AspectMode.FitInParent));
                 Assert.That(report.alpha, Is.Zero, map);
-                bool headless = SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null;
-                bool linux = Application.platform == RuntimePlatform.LinuxEditor;
-                float deadline = Time.realtimeSinceStartup + 6f;
-                while (overlay != null && !footage.enabled && Time.realtimeSinceStartup < deadline) yield return null;
-                if ((linux || headless) && (overlay == null || !footage.enabled || footage.texture == null))
+                if (Application.platform == RuntimePlatform.LinuxEditor)
                 {
-                    Assert.That(Resources.Load<UnityEngine.Video.VideoClip>("Cinematics/Endings/" + map), Is.Not.Null);
-                    if (overlay != null)
-                        overlay.Find("Skip").GetComponent<UnityEngine.UI.Button>().onClick.Invoke();
-                    deadline = Time.realtimeSinceStartup + 6f;
-                    while (overlay != null && Time.realtimeSinceStartup < deadline) yield return null;
+                    // The Linux runner can fail to import the clip altogether. If it
+                    // can import it, exercise the playback error path explicitly.
+                    var player = overlay.GetComponent<UnityEngine.Video.VideoPlayer>();
+                    if (player != null)
+                    {
+                        var ending = overlay.GetComponent("ResultEndingPresentation");
+                        ending.GetType().GetMethod("OnVideoError", BindingFlags.Instance | BindingFlags.NonPublic)
+                            .Invoke(ending, new object[] { player, "Simulated decoder failure" });
+                    }
+                    Assert.That(footage.enabled, Is.False, map);
+                    float fallbackDeadline = Time.realtimeSinceStartup + 12f;
+                    while (overlay != null && Time.realtimeSinceStartup < fallbackDeadline) yield return null;
                     Assert.That(overlay == null, Is.True, $"Media fallback did not exit for {map}.");
                     Assert.That(report.alpha, Is.EqualTo(1f));
                     Assert.That(ResultSession.Current, Is.SameAs(snapshot));
                     yield return SceneManager.UnloadSceneAsync(_result);
                     continue;
                 }
+                float deadline = Time.realtimeSinceStartup + 6f;
+                while (overlay != null && !footage.enabled && Time.realtimeSinceStartup < deadline) yield return null;
                 Assert.That(overlay != null && footage.enabled && footage.texture != null, Is.True, $"Video did not decode for {map}.");
                 if (map is "Scene_A" or "Scene_B")
                 {
