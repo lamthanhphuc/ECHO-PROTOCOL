@@ -27,6 +27,27 @@ namespace EchoProtocol.Networking.Authority
         private readonly Dictionary<AEDV02Key, string> _v02HudEligibility = new Dictionary<AEDV02Key, string>();
         private string _v02HudLifecycle = "Proposed UNKNOWN | Approved UNKNOWN | Host committed UNKNOWN | Parameter UNKNOWN | Receipt UNKNOWN | Gameplay UNKNOWN";
         private string _v02HudSuccess = "UNKNOWN";
+        private double[] _v02HudReceiptedValues;
+        private int _v02HudReceiptedRevision;
+        private readonly List<string> _v02HudChanges = new List<string>();
+        private void RecordV02HudReceipt(AEDV02DecisionResultDto decision)
+        {
+            if (decision?.applyStatus != "APPLIED" || decision.resolvedValues?.Length != 12 ||
+                decision.planRevision <= _v02HudReceiptedRevision) return;
+            var values = decision.resolvedValues;
+            if (_v02HudReceiptedValues != null)
+                for (int i = 0; i < values.Length; i++)
+                {
+                    if (Math.Abs(values[i] - _v02HudReceiptedValues[i]) < .0001) continue;
+                    var key = (AEDV02Key)i;
+                    string label = HudStalkerKeys.Contains(key) ? HudStalkerLabel(key) : key.ToString();
+                    _v02HudChanges.Add("rev " + decision.planRevision + "  " + label + ": " +
+                        HudValue(_v02HudReceiptedValues[i]) + " -> " + HudValue(values[i]) + "  [receipt verified]");
+                }
+            while (_v02HudChanges.Count > 4) _v02HudChanges.RemoveAt(0);
+            _v02HudReceiptedValues = (double[])values.Clone();
+            _v02HudReceiptedRevision = decision.planRevision;
+        }
         private string _v02HudEpisode = "UNKNOWN";
         private void HudEligibility(AEDV02Key key, string reason) => _v02HudEligibility[key] = reason;
         private bool _v02HudVisible;
@@ -103,6 +124,7 @@ namespace EchoProtocol.Networking.Authority
                 _v02HudDecisionPoint = "UNKNOWN";
                 _v02HudTrigger = _v02HudAction = _v02HudSuccess = _v02HudEpisode = "UNKNOWN";
                 _v02HudEligibility.Clear();
+                _v02HudChanges.Clear(); _v02HudReceiptedValues = null; _v02HudReceiptedRevision = 0;
                 _v02HudLifecycle = "UNKNOWN";
                 _v02HudTriggerAt = _v02HudAppliedAt = null;
                 _v02HudReceipt = _v02HudLastAdjustment = "UNVERIFIED";
@@ -174,6 +196,7 @@ namespace EchoProtocol.Networking.Authority
 
         private void RecordV02DebugDecision(string stage, string reason, AEDV02DecisionResultDto decision)
         {
+            if (stage == "APPLY_RECEIPT") RecordV02HudReceipt(decision);
             if (stage == "PROPOSED") _v02HudLifecycle = "Proposed YES | Approved PENDING | Host committed NO | Parameter UNVERIFIED | Receipt NO | Gameplay UNKNOWN";
             if (stage == "DECISION" && decision?.approvalStatus == "APPROVED") _v02HudLifecycle = "Proposed YES | Approved YES | Host committed PENDING | Parameter UNVERIFIED | Receipt NO | Gameplay UNKNOWN";
             if (stage == "HOST_COMMITTED") _v02HudLifecycle = "Proposed YES | Approved YES | Host committed YES | Parameter PENDING | Receipt NO | Gameplay UNKNOWN";
@@ -227,6 +250,7 @@ namespace EchoProtocol.Networking.Authority
         private static double?[] HudConsumerValues(StalkerFusionRuntime stalker, bool host)
         {
             var values = new double?[HudStalkerKeys.Length];
+            if (stalker == null) return values;
             for (int i = 0; i < values.Length; i++)
             {
                 double actual;
@@ -254,10 +278,12 @@ namespace EchoProtocol.Networking.Authority
                 string[] lines =
                 {
                     "AED  /  " + mode + "  /  Ctrl+Shift+9 details",
-                    "Last change: " + _v02HudSuccess,
+                    "Applied changes:\n" + (_v02HudChanges.Count == 0 ? "No in-match receipt yet" : string.Join("\n", _v02HudChanges)),
+                    "Stalker live:\n" + string.Join("\n", HudConsumerValues(HudStalker(), IsHostBinding)
+                        .Select((value, i) => HudStalkerLabel(HudStalkerKeys[i]) + ": " + HudValue(value))),
                     "Now: " + HudWindowLabel(V02SourceHoldReason ?? _v02HudReason),
                     "Safe window: " + HudWindowLabel(window),
-                    "Receipt: " + _v02HudReceipt
+                    "Values above have application receipts; gameplay effect needs observation."
                 };
                 var label = new GUIStyle(GUI.skin.label) { fontSize = 17, wordWrap = true, padding = new RectOffset() };
                 float[] heights = lines.Select(line => label.CalcHeight(new GUIContent(line), width - 24f) + 6f).ToArray();
@@ -449,7 +475,8 @@ namespace EchoProtocol.Networking.Authority
             return new Rect(width - margin - 980f * scale, margin, 980f * scale,
                 Mathf.Clamp(height - 2f * margin, 0f, 620f));
         }
-        private static string HudValue(double? value) => value.HasValue ? value.Value.ToString("0.00") : "UNKNOWN";
+        private static string HudValue(double? value) => value.HasValue
+            ? value.Value.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) : "UNKNOWN";
         private static string HudWindowLabel(string reason) => reason switch
         {
             "OPEN" => "open",

@@ -37,6 +37,41 @@ namespace EchoProtocol.Networking.Tests
         private const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
 
         [Test]
+        public void ReceiptHistoryIncludesMinionAndStalkerChangesAndSurvivesHold()
+        {
+            var go = new GameObject("AED receipt history");
+            try
+            {
+                var runtime = go.AddComponent(Runtime);
+                var dto = Type.GetType("EchoProtocol.AI.AED.AEDV02DecisionResultDto, Assembly-CSharp", true);
+                var record = Runtime.GetMethod("RecordV02HudReceipt", Hidden);
+                var initial = new double[12];
+                initial[0] = 1.25; initial[1] = 18; initial[6] = 3;
+                object Decision(int revision, double[] values)
+                {
+                    var item = Activator.CreateInstance(dto);
+                    dto.GetField("applyStatus").SetValue(item, "APPLIED");
+                    dto.GetField("planRevision").SetValue(item, revision);
+                    dto.GetField("resolvedValues").SetValue(item, values);
+                    return item;
+                }
+                record.Invoke(runtime, new[] { Decision(1, initial) });
+                var next = (double[])initial.Clone(); next[0] = 1.38;
+                record.Invoke(runtime, new[] { Decision(2, next) });
+                next = (double[])next.Clone(); next[6] = 2; next[1] = 19.8;
+                record.Invoke(runtime, new[] { Decision(4, next) });
+                Runtime.GetMethod("RecordV02DebugDecision", Hidden).Invoke(runtime, new object[] { "HOST_COMMIT_REJECTED", "HOLD_SAFE_WINDOW_CLOSED", null });
+                var history = (System.Collections.Generic.List<string>)Runtime.GetField("_v02HudChanges", Hidden).GetValue(runtime);
+                Assert.That(history.Count, Is.EqualTo(3));
+                Assert.That(history[0], Does.Contain("Detect"));
+                Assert.That(history[1], Does.Contain("After-chase"));
+                Assert.That(history[2], Does.Contain("Zone1MinionCap"));
+                Assert.That(history[2], Does.Contain("3.00 -> 2.00"));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(go); }
+        }
+
+        [Test]
         public void LastSuccessfulRuntimeChangeSurvivesRejectedDecisionAndUnknownGameplayStaysUnknown()
         {
             var go = new GameObject("AED success history");
