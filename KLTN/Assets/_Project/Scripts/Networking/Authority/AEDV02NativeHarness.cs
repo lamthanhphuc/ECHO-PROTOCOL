@@ -163,11 +163,14 @@ namespace EchoProtocol.Networking.Authority
             foreach (var stalker in stalkers)
                 for (int key = 0; key < values.Length; key++)
                 {
-                    bool read = _config.role == "Host" ? stalker.TryReadV02ConsumerValue((AEDV02Key)key, out values[key]) :
-                        stalker.TryReadReplicatedV02ConsumerValue((AEDV02Key)key, out values[key]);
+                    var parameter = (AEDV02Key)key;
+                    double expected = state.TryReadV02ResolvedValue(match, plan, parameter, out var resolved)
+                        ? resolved : plan.Get(parameter);
+                    bool read = _config.role == "Host" ? stalker.TryReadV02ConsumerValue(parameter, out values[key]) :
+                        stalker.TryReadReplicatedV02ConsumerValue(parameter, out values[key]);
                     observed &= read && stalker.V02ConsumerMatchId.ToString() == match.ToString("D") &&
                         stalker.V02ConsumerRevision == revision && stalker.V02ConsumerFingerprint.ToString() == plan.Fingerprint() &&
-                        Math.Abs(values[key] - plan.Get((AEDV02Key)key)) < .000001;
+                        Math.Abs(values[key] - expected) < .000001;
                 }
             float presentedSpeed = 0; int animatorState = 0;
             if (_config.role == "Client")

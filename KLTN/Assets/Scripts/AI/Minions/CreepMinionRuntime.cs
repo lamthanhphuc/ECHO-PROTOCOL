@@ -253,6 +253,7 @@ namespace EchoProtocol.AI.Minions
         [Networked] private TickTimer FleeTimer { get; set; }
 
         [Networked] public NetworkBool IsDying { get; private set; }
+        internal bool HasPendingV02DiveContact => ToolDivePhase == 2 && !ReplicatedToolContactResolved && TargetPlayer.IsRealPlayer;
         [Networked] private TickTimer DeathTimer { get; set; }
 
         public CreepMinionAttackKind AttackKind =>
@@ -1833,6 +1834,7 @@ namespace EchoProtocol.AI.Minions
                 if (distance > DisruptorAttackRange || !HasLineOfSight(playerObject)) return;
                 var disruptorMovement = playerObject.GetComponent<NetworkPlayerMovement>();
                 if (disruptorMovement == null) return;
+                if (!IsPurgeCatfish) MatchAuthorityRuntime.Instance?.CaptureV02WorldForAction();
                 CommitAttack(CreepMinionAttackKind.MeleeSlow);
                 if (IsPurgeCatfish)
                 {
@@ -2024,9 +2026,10 @@ namespace EchoProtocol.AI.Minions
             if (!ReplicatedToolContactResolved && (ToolDiveTimer.RemainingTime(Runner) ?? 0f) <= StealClipSeconds() * 0.45f)
 
             {
+                bool canHit = Vector3.Distance(transform.position, target.transform.position) <= 2.5f && HasLineOfSight(target);
+                if (canHit) MatchAuthorityRuntime.Instance?.CaptureV02WorldForAction();
                 ReplicatedToolContactResolved = true;
-                if (Vector3.Distance(transform.position, target.transform.position) <= 2.5f
-                    && HasLineOfSight(target))
+                if (canHit)
                 {
                     if (ReplicatedToolDiveStealRequested
                         && (!IsInsidePlayerViewCone(target, transform.position)

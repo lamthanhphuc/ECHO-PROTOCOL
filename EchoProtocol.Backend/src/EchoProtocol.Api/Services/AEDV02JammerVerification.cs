@@ -11,9 +11,20 @@ public sealed partial class AEDV02SourceVerifier
     {
         opportunities = [];
         if (frames.Count < 2) return false;
+        var last = frames[^1].Event;
+        var throughWindow = accepted.Where(x => x.MatchId == last.MatchId && x.EventSequence <= last.EventSequence).ToArray();
+        return TryReadImpacts(throughWindow, frames, out var impacts) &&
+            TryResolveVerifiedJammerOpportunities(throughWindow, frames, manifest, impacts, out opportunities);
+    }
+
+    private static bool TryResolveVerifiedJammerOpportunities(IReadOnlyList<TelemetryEventDocument> accepted,
+        List<(TelemetryEventDocument Event, AEDV02WorldSample Sample)> frames, AEDV02SceneManifest manifest,
+        IReadOnlyDictionary<Guid, AEDV02CausalImpact> impacts, out AEDV02ResolvedOpportunity[] opportunities)
+    {
+        opportunities = [];
+        if (frames.Count < 2) return false;
         var last = frames[^1];
         accepted = accepted.Where(x => x.MatchId == last.Event.MatchId && x.EventSequence <= last.Event.EventSequence).ToArray();
-        if (!TryReadImpacts(accepted, frames, out var impacts)) return false;
         if (frames.SelectMany(x => x.Sample.Jammers).GroupBy(x => x.Occurrence).Any(x => x.Select(j => j.NetworkId).Distinct().Count() != 1)) return false;
         var results = new Dictionary<string, AEDV02ResolvedOpportunity>();
         foreach (var deployment in frames.SelectMany(f => f.Sample.Jammers.Select(j => (Frame: f, Jammer: j))).GroupBy(x => x.Jammer.NetworkId))

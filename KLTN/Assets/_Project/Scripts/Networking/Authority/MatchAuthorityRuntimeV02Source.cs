@@ -199,7 +199,8 @@ namespace EchoProtocol.Networking.Authority
             { _v02CarrierEvidenceReason = "TOOL_CARRIER_EMISSION_FAILED"; _v02CarrierEvidenceInvalid = true; }
         }
 
-        internal void CaptureV02ScannerWorld() => TickV02WorldSource(NetworkMatchState.Instance, captureOnly: true);
+        internal void CaptureV02ScannerWorld() => CaptureV02WorldForAction();
+        internal void CaptureV02WorldForAction() => TickV02WorldSource(NetworkMatchState.Instance, captureOnly: true);
 
         private void TickV02WorldSource(NetworkMatchState matchState, bool captureOnly = false)
         {
@@ -483,7 +484,8 @@ namespace EchoProtocol.Networking.Authority
                 Players = players.ToArray(), Tools = tools.ToArray(), Doors = doors, Jammers = jammers.ToArray(), Scans = scans.ToArray(), Scannables = scannables,
                 Supply = EchoProtocol.TeamTools.TeamToolWorldSpawn.ReadV02Supply(runner, MatchId),
                 Stalkers = stalkerSources.ToArray(),
-                Minions = minions.Select(x => Threat(x.Object, x.IsDying ? "DYING" : x.State == CreepMinionState.Roam ? "IDLE" : x.State.ToString().ToUpperInvariant(), x.TargetPlayer, (int)x.Zone)).ToArray() };
+                Minions = minions.Select(x => Threat(x.Object, x.IsDying ? "DYING" : x.HasPendingV02DiveContact ? "HARASS" :
+                    x.State == CreepMinionState.Roam ? "IDLE" : x.State.ToString().ToUpperInvariant(), x.TargetPlayer, (int)x.Zone)).ToArray() };
             if (!sample.IsValid()) return false;
             var stabilizers = new List<NetworkPlayerInteractor>();
             foreach (var player in runner.ActivePlayers)

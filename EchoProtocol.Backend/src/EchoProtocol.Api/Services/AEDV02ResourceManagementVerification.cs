@@ -14,8 +14,17 @@ public sealed partial class AEDV02SourceVerifier
         out AEDV02ResolvedOpportunity[] outcomes)
     {
         outcomes = [];
-        if (accepted == null || frames == null || frames.Count < 2 || manifest?.IsValid() != true ||
-            !TryReadImpacts(accepted, frames, out var impacts)) return false;
+        return accepted != null && frames is { Count: >= 2 } && TryReadImpacts(accepted, frames, out var impacts) &&
+            TryResolveVerifiedResourceManagementOpportunities(accepted, frames, manifest, impacts, out outcomes);
+    }
+
+    private static bool TryResolveVerifiedResourceManagementOpportunities(
+        IReadOnlyList<TelemetryEventDocument> accepted,
+        List<(TelemetryEventDocument Event, AEDV02WorldSample Sample)> frames, AEDV02SceneManifest manifest,
+        IReadOnlyDictionary<Guid, AEDV02CausalImpact> impacts, out AEDV02ResolvedOpportunity[] outcomes)
+    {
+        outcomes = [];
+        if (manifest?.IsValid() != true) return false;
         var reachability = AEDV02ResourcePlacement.CreateReachabilityCache(manifest);
 
         var first = frames[0];
@@ -54,7 +63,7 @@ public sealed partial class AEDV02SourceVerifier
                 x.EventSequence < item.EventSequence).ToArray();
             if (lifecycleEvents.Length != 1 || !MatchesLifecycle(lifecycleEvents[0], action)) return false;
             if (!AEDPhase8LifecycleReconcilerV1.TryReconstruct(accepted, item.MatchId, lifecycleEvents[0].EventSequence,
-                    roster, false, out var toolState, out _, out _) ||
+                    roster, false, out var toolState, out _, out _, includeConsumedTools: action.Action == "CONSUME") ||
                 !toolState.TryGetValue(action.ToolInstanceId, out var lifecycleTool) ||
                 lifecycleTool.ToolId != action.ToolId || !MatchesLifecycleState(lifecycleTool, action))
                 return false;

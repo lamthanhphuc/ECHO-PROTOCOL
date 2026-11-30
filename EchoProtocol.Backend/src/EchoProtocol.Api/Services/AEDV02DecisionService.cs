@@ -347,7 +347,7 @@ public sealed partial class AEDV02DecisionService(AppDbContext db, AEDV02SourceV
         };
         db.AEDV02Decisions.Add(decision);
         try { await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct); }
-        catch (Exception ex) when (ex is DbUpdateException || ex is Npgsql.PostgresException { SqlState: "40001" or "40P01" or "23505" })
+        catch (Exception ex) when (IsLedgerWriteConflict(ex))
         {
             db.Entry(decision).State = EntityState.Detached;
             return Fail("AED_V02_LEDGER_CONFLICT");
@@ -490,7 +490,7 @@ public sealed partial class AEDV02DecisionService(AppDbContext db, AEDV02SourceV
         decision.ReceiptId = receipt.ReceiptId; decision.EffectEventId = receipt.EffectEventId; decision.AppliedTick = receipt.AppliedTick;
         decision.ApplyStatus = "APPLIED"; decision.AppliedAtUtc = clock.GetUtcNow().UtcDateTime;
         try { await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct); }
-        catch (Exception ex) when (ex is DbUpdateException || ex is Npgsql.PostgresException { SqlState: "40001" or "40P01" or "23505" })
+        catch (Exception ex) when (IsLedgerWriteConflict(ex))
         { db.Entry(decision).State = EntityState.Detached; return Fail("AED_V02_RECEIPT_CONFLICT"); }
         return ServiceResult<AEDV02DecisionResult>.Success(Map(decision, false));
     }
@@ -528,7 +528,7 @@ public sealed partial class AEDV02DecisionService(AppDbContext db, AEDV02SourceV
                 db.Set<AEDV02Cancellation>().Add(cancellation);
             }
             try { await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct); }
-            catch (Exception ex) when (ex is DbUpdateException || ex is Npgsql.PostgresException { SqlState: "40001" or "40P01" or "23505" })
+            catch (Exception ex) when (IsLedgerWriteConflict(ex))
             { db.Entry(cancellation).State = EntityState.Detached; return Fail("AED_V02_RECEIPT_CONFLICT"); }
             return ServiceResult<AEDV02DecisionResult>.Success(Map(new AEDV02Decision { DecisionId = decisionId, MatchId = matchId,
                 ApprovalStatus = "CANCELLED", ApplyStatus = "ABORTED", ReasonCode = "CANCELLED_BEFORE_APPROVAL", PlanValuesJson = "[]" }, cancelledReplay));
@@ -543,10 +543,18 @@ public sealed partial class AEDV02DecisionService(AppDbContext db, AEDV02SourceV
         row.ApplyStatus = committed ? "FAILED_EFFECT" : "ABORTED";
         if (row.ApplyStatus == "FAILED_EFFECT") row.ReasonCode = "COMMITTED_EFFECT_FAILED";
         try { await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct); }
-        catch (Exception ex) when (ex is DbUpdateException || ex is Npgsql.PostgresException { SqlState: "40001" or "40P01" or "23505" })
+        catch (Exception ex) when (IsLedgerWriteConflict(ex))
         { db.Entry(row).State = EntityState.Detached; return Fail("AED_V02_RECEIPT_CONFLICT"); }
         return ServiceResult<AEDV02DecisionResult>.Success(Map(row, replay));
     }
+    internal static bool IsLedgerWriteConflict(Exception exception)
+    {
+        // Npgsql can wrap a serialization failure in InvalidOperationException on SaveChanges.
+        for (Exception? cause = exception; cause != null; cause = cause.InnerException)
+            if (cause is Npgsql.PostgresException { SqlState: "40001" or "40P01" or "23505" }) return true;
+        return exception is DbUpdateException;
+    }
+
     private static ServiceResult<AEDV02DecisionResult> Fail(string reason, string code = ErrorCodes.ScenarioApplyConflict) => ServiceResult<AEDV02DecisionResult>.Failure(reason, code);
     internal static AEDV02DecisionResult Map(AEDV02Decision x, bool replay) => new(x.DecisionId, x.MatchId, x.PhaseOrdinal, x.DecisionPoint,
         x.WindowSequence, x.WindowId, x.PlanRevision, x.ExpectedPlanRevision, x.PreviousPlanFingerprint, x.PlanFingerprint,

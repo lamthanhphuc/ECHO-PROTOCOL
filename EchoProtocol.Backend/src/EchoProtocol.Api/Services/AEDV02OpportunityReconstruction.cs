@@ -12,14 +12,19 @@ public sealed partial class AEDV02SourceVerifier
     {
         impacts = new();
         var latest = frames[^1].Sample;
-        var history = accepted.Where(x => x.EventType == "AED_V02_WORLD_SAMPLE" && x.EventSequence <= frames[^1].Event.EventSequence)
-            .Select(x => (Event: x, World: JsonSerializer.Deserialize<AEDV02WorldSample>(x.ValueJson["data"]["world"].ToJson())!))
-            .Where(x => x.World?.IsValid() == true && x.World.PhaseOrdinal == latest.PhaseOrdinal && x.World.RosterIdentity == latest.RosterIdentity &&
-                x.World.SceneManifestFingerprint == latest.SceneManifestFingerprint && x.World.EvidenceExclusion.Length == 0).ToArray();
         var referenced = frames.SelectMany(x => x.Sample.Players).SelectMany(x => new[] { x.ObjectiveCauseEventId, x.ResourceCauseEventId })
             .Where(x => x.Length != 0).ToHashSet();
-        foreach (var item in accepted.Where(x => x.EventType == "AED_V02_CAUSAL_IMPACT" &&
-            (referenced.Contains(x.Id.ToString("D")) || x.EventSequence >= frames[0].Event.EventSequence && x.EventSequence <= frames[^1].Event.EventSequence)))
+        var occurrences = accepted.Where(x => x.EventType == "AED_V02_CAUSAL_IMPACT" &&
+            (referenced.Contains(x.Id.ToString("D")) || x.EventSequence >= frames[0].Event.EventSequence && x.EventSequence <= frames[^1].Event.EventSequence)).ToArray();
+        var windowSamples = new Dictionary<Guid, AEDV02WorldSample>();
+        foreach (var frame in frames)
+            if (!windowSamples.TryAdd(frame.Event.Id, frame.Sample)) return false;
+        var history = occurrences.Length == 0 ? [] : accepted.Where(x => x.EventType == "AED_V02_WORLD_SAMPLE" && x.EventSequence <= frames[^1].Event.EventSequence)
+            .Select(x => (Event: x, World: windowSamples.TryGetValue(x.Id, out var sample)
+                ? sample : JsonSerializer.Deserialize<AEDV02WorldSample>(x.ValueJson["data"]["world"].ToJson())!))
+            .Where(x => x.World?.IsValid() == true && x.World.PhaseOrdinal == latest.PhaseOrdinal && x.World.RosterIdentity == latest.RosterIdentity &&
+                x.World.SceneManifestFingerprint == latest.SceneManifestFingerprint && x.World.EvidenceExclusion.Length == 0).ToArray();
+        foreach (var item in occurrences)
         {
             AEDV02CausalImpact? impact;
             try { impact = JsonSerializer.Deserialize<AEDV02CausalImpact>(item.ValueJson["data"]["impact"].ToJson()); }
@@ -74,7 +79,7 @@ public sealed partial class AEDV02SourceVerifier
                     Matches(transitions[1], "DROP", impact.Tick, after.World.Tick) && tool.CarrierMinionId.Length == 0;
                 if (!stillCarried && !releasedBetweenSamples) return false;
             }
-            impacts.Add(item.Id, impact);
+            if (!impacts.TryAdd(item.Id, impact)) return false;
         }
         if (frames.All(x => x.Sample.OpportunityContractVersion == AEDV02PilotOpportunities.Version))
             for (int i = 1; i < frames.Count; i++)
@@ -97,26 +102,28 @@ public sealed partial class AEDV02SourceVerifier
         List<(TelemetryEventDocument Event, AEDV02WorldSample Sample)> frames, AEDV02SceneManifest? manifest = null,
         string? relevantAxis = null)
     {
-        var results = new List<AEDV02ResolvedOpportunity>();
         if (frames.Count < 2 || !TryReadImpacts(accepted, frames, out var impacts)) return [];
+        var toolOutcomes = new List<AEDV02ResolvedOpportunity>();
         if (manifest != null)
         {
-            if (!TryResolveResourceManagementOpportunities(accepted, frames, manifest, out var resourceOutcomes))
+            if (!TryResolveVerifiedResourceManagementOpportunities(accepted, frames, manifest, impacts, out var resourceOutcomes) ||
+                !TryResolveNoiseMakerOpportunities(accepted, frames, manifest, out var noiseOutcomes) ||
+                !TryResolveStabilizerOpportunities(accepted, frames, manifest, out var stabilizerOutcomes, out _) ||
+                !TryResolveVerifiedJammerOpportunities(accepted, frames, manifest, impacts, out var jammerOutcomes) ||
+                !TryResolveScannerOpportunities(accepted, frames, manifest, out var scannerOutcomes))
                 return [];
-            results.AddRange(resourceOutcomes);
+            toolOutcomes.AddRange(resourceOutcomes.Concat(noiseOutcomes).Concat(stabilizerOutcomes)
+                .Concat(jammerOutcomes).Concat(scannerOutcomes));
         }
-        var noiseOutcomes = Array.Empty<AEDV02ResolvedOpportunity>();
-        if (manifest != null && !TryResolveNoiseMakerOpportunities(accepted, frames, manifest, out noiseOutcomes)) return [];
-        results.AddRange(noiseOutcomes);
-        var stabilizerOutcomes = Array.Empty<AEDV02ResolvedOpportunity>();
-        if (manifest != null && !TryResolveStabilizerOpportunities(accepted, frames, manifest, out stabilizerOutcomes, out _)) return [];
-        results.AddRange(stabilizerOutcomes);
-        var jammerOutcomes = Array.Empty<AEDV02ResolvedOpportunity>();
-        if (manifest != null && !TryResolveJammerOpportunities(accepted, frames, manifest, out jammerOutcomes)) return [];
-        results.AddRange(jammerOutcomes);
-        var scannerOutcomes = Array.Empty<AEDV02ResolvedOpportunity>();
-        if (manifest != null && !TryResolveScannerOpportunities(accepted, frames, manifest, out scannerOutcomes)) return [];
-        results.AddRange(scannerOutcomes);
+        return ResolveVerifiedOpportunities(accepted, frames, manifest, impacts, toolOutcomes, relevantAxis);
+    }
+
+    private static AEDV02ResolvedOpportunity[] ResolveVerifiedOpportunities(IReadOnlyList<TelemetryEventDocument> accepted,
+        List<(TelemetryEventDocument Event, AEDV02WorldSample Sample)> frames, AEDV02SceneManifest? manifest,
+        IReadOnlyDictionary<Guid, AEDV02CausalImpact> impacts, IEnumerable<AEDV02ResolvedOpportunity> toolOutcomes,
+        string? relevantAxis = null)
+    {
+        var results = toolOutcomes.ToList();
         var samples = frames.Select(x => x.Sample).ToArray();
         int rate = samples[^1].TickRate;
         foreach (bool minion in new[] { false, true })
