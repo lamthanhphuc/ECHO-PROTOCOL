@@ -501,6 +501,8 @@ namespace EchoProtocol.Networking
 
             if (gameMode < 0 || gameMode > LobbyMapCatalog.SalvageMode) return FailWithoutStarting("Invalid game mode.");
             _requestedGameMode = gameMode ?? Mathf.Clamp(EchoProtocol.UI.LobbySelectionMemory.Read("gamemode", 0), 0, LobbyMapCatalog.SalvageMode);
+            if (_requestedGameMode == 0 && EchoProtocol.UI.LobbySelectionMemory.Read("map", 0) == 0)
+                resolutionMode = ScenarioResolutionMode.Adaptive;
             _matchAuthority ??= MatchAuthorityRuntime.EnsureExists(this);
             _matchAuthority.RequestDifficulty(resolutionMode == ScenarioResolutionMode.Fixed
                 ? (MatchDifficulty)EchoProtocol.UI.LobbySelectionMemory.Read("difficulty", (int)difficulty)
