@@ -125,12 +125,12 @@ public sealed partial class AEDV02SourceVerifier(AppDbContext db, ITelemetryEven
         var supportInstances = await AcceptedSupportInstances(matchId, accepted, ct);
         bool pilotOpportunities = frames.All(x => x.Sample.OpportunityContractVersion == AEDV02PilotOpportunities.Version);
         if (!TryReadImpacts(accepted, frames, out var impacts)) return Hold("HOLD_CAUSAL_IMPACT_LINEAGE_INVALID");
-        if (!TryResolveResourceManagementOpportunities(accepted, frames, manifest, out _))
+        if (!TryResolveVerifiedResourceManagementOpportunities(accepted, frames, manifest, impacts, out var resourceOutcomes))
             return Hold("HOLD_RESOURCE_MANAGEMENT_LINEAGE_INVALID");
-        if (!TryResolveNoiseMakerOpportunities(accepted, frames, manifest, out _)) return Hold("HOLD_TOOL_NOISE_LINEAGE_INVALID");
-        if (!TryResolveJammerOpportunities(accepted, frames, manifest, out _)) return Hold("HOLD_TOOL_JAMMER_LINEAGE_INVALID");
-        if (!TryResolveScannerOpportunities(accepted, frames, manifest, out _)) return Hold("HOLD_TOOL_SCANNER_LINEAGE_INVALID");
-        if (!TryResolveStabilizerOpportunities(accepted, frames, manifest, out _, out var stabilizerReason)) return Hold(stabilizerReason);
+        if (!TryResolveNoiseMakerOpportunities(accepted, frames, manifest, out var noiseOutcomes)) return Hold("HOLD_TOOL_NOISE_LINEAGE_INVALID");
+        if (!TryResolveVerifiedJammerOpportunities(accepted, frames, manifest, impacts, out var jammerOutcomes)) return Hold("HOLD_TOOL_JAMMER_LINEAGE_INVALID");
+        if (!TryResolveScannerOpportunities(accepted, frames, manifest, out var scannerOutcomes)) return Hold("HOLD_TOOL_SCANNER_LINEAGE_INVALID");
+        if (!TryResolveStabilizerOpportunities(accepted, frames, manifest, out var stabilizerOutcomes, out var stabilizerReason)) return Hold(stabilizerReason);
         var carrierEvents = accepted.Where(x => x.MatchId == matchId && x.EventType == "AED_V02_TOOL_CARRIER").OrderBy(x => x.EventSequence).ToArray();
         var carriers = new Dictionary<string, string>(StringComparer.Ordinal);
         var relocatedWorldSpawnTools = new HashSet<string>(StringComparer.Ordinal);
@@ -415,7 +415,9 @@ public sealed partial class AEDV02SourceVerifier(AppDbContext db, ITelemetryEven
                 ? ["ResourceAccess"] : pilotOpportunities ? ["MinimumObservation"] : ["ResourceNeedOutsideRevive", "ObjectiveThreatInterruption"], cabinetClues.ToArray(),
             fullPressure && team.Complete ? "Verified" : "Unsupported", last.Sample.Supply, last.Sample.Minions.Count(x => x.Zone == 3),
             pilotOpportunities ? AEDV02PilotOpportunities.Version : string.Empty, pilotOpportunities ? team.Tier : -1, pilotOpportunities ? team.Severity : 0,
-            (pilotOpportunities ? ResolveOpportunities(accepted, frames, manifest) : []).Concat(downs).ToArray(), AEDV02PilotOpportunities.ComparisonContext(content.Fingerprint, users.Length), needs.ToArray(), supportSafe);
+            (pilotOpportunities ? ResolveVerifiedOpportunities(accepted, frames, manifest, impacts,
+                resourceOutcomes.Concat(noiseOutcomes).Concat(stabilizerOutcomes).Concat(jammerOutcomes).Concat(scannerOutcomes)) : [])
+                .Concat(downs).ToArray(), AEDV02PilotOpportunities.ComparisonContext(content.Fingerprint, users.Length), needs.ToArray(), supportSafe);
         if (!await db.AEDV02VerifiedSources.AnyAsync(x => x.Fingerprint == fingerprint, ct))
         {
             db.AEDV02VerifiedSources.Add(new AEDV02VerifiedSource { Fingerprint = fingerprint, MatchId = matchId,

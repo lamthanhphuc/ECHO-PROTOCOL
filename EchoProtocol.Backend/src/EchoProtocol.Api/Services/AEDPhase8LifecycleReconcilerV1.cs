@@ -97,7 +97,7 @@ public static class AEDPhase8LifecycleReconcilerV1
 
     public static bool TryReconstruct(IEnumerable<TelemetryEventDocument> accepted, Guid matchId, long completedSequence,
         IReadOnlySet<Guid> roster, bool requireCompletedPhase, out IReadOnlyDictionary<string, Tool> toolState,
-        out IReadOnlyDictionary<string, int> liveMinions, out string reason)
+        out IReadOnlyDictionary<string, int> liveMinions, out string reason, bool includeConsumedTools = false)
     {
         toolState = new Dictionary<string, Tool>(); liveMinions = new Dictionary<string, int>();
         reason = "P8_SOURCE_LIFECYCLE_INVALID";
@@ -137,7 +137,9 @@ public static class AEDPhase8LifecycleReconcilerV1
             else if (!ReplayMinion(data, tick, minions)) return false;
         }
         if (requireCompletedPhase && phase != null) return false;
-        toolState = tools.Where(x => x.Value.Location is "World" or "Player").ToDictionary(x => x.Key, x => x.Value, StringComparer.Ordinal);
+        toolState = tools.Where(x => x.Value.Location is "World" or "Player" ||
+                includeConsumedTools && x.Value.Location == "Consumed")
+            .ToDictionary(x => x.Key, x => x.Value, StringComparer.Ordinal);
         liveMinions = minions.Where(x => x.Value.Alive).ToDictionary(x => x.Key, x => x.Value.Zone, StringComparer.Ordinal);
         reason = string.Empty;
         return true;

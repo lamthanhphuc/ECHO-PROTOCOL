@@ -178,9 +178,27 @@ namespace EchoProtocol.Networking.Authority
         {
             try
             {
+                var backendTimeout = TimeSpan.FromSeconds(AEDV02PilotPolicy.EvidenceMaxAgeSeconds);
+                var timeout = backendTimeout;
+                if (request.decisionPoint != "PRE_MATCH")
+                {
+                    var source = LastVerifiedV02Source;
+                    if (source == null || source.fingerprint != request.sourceFingerprint ||
+                        !DateTime.TryParse(source.sourceEndedAtUtc, out var ended))
+                    { V02Log("DECISION_HOLD", "HOLD_SOURCE_IDENTITY_CHANGED"); return null; }
+                    var remaining = ended.ToUniversalTime().AddSeconds(V02EvidenceMaxAge) - DateTime.UtcNow;
+                    if (remaining <= TimeSpan.Zero)
+                    { _v02NextSourcePollTick = 0; V02Log("DECISION_HOLD", "HOLD_SOURCE_EXPIRED"); return null; }
+                    if (remaining < timeout) timeout = remaining;
+                }
                 var pending = new AEDV02ApiService(AuthRuntime.EnsureExists().Client).Submit(match, request);
-                if (await Task.WhenAny(pending, Task.Delay(TimeSpan.FromSeconds(AEDV02PilotPolicy.EvidenceMaxAgeSeconds))) != pending)
-                { V02Log("DECISION_HOLD", "HOLD_BACKEND_TIMEOUT"); QueueV02Abort(match, request); return null; }
+                if (await Task.WhenAny(pending, Task.Delay(timeout)) != pending)
+                {
+                    if (timeout < backendTimeout) _v02NextSourcePollTick = 0;
+                    V02Log("DECISION_HOLD", timeout < backendTimeout ? "HOLD_SOURCE_EXPIRED_AWAITING_APPROVAL" : "HOLD_BACKEND_TIMEOUT");
+                    QueueV02Abort(match, request);
+                    return null;
+                }
                 var response = await pending;
                 if (response == null || !response.IsSuccess || response.Data?.success != true || response.Data.data == null)
                 { V02Log("DECISION_HOLD", response?.Data?.message ?? response?.Message ?? "HOLD_BACKEND_UNAVAILABLE"); QueueV02Abort(match, request); return null; }

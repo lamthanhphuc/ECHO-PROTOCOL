@@ -16,6 +16,61 @@ namespace EchoProtocol.Api.Tests;
 
 public sealed partial class ScenarioServiceTests
 {
+    [Theory, Trait("Category", "AEDV02")]
+    [InlineData("40001", true)]
+    [InlineData("40P01", true)]
+    [InlineData("23505", true)]
+    [InlineData("23503", false)]
+    public void V02_LedgerHandlesWrappedPostgresConflicts(string sqlState, bool expected)
+    {
+        var postgres = new Npgsql.PostgresException("write failure", "ERROR", "ERROR", sqlState);
+        var failure = new InvalidOperationException("provider wrapped the failure",
+            new DbUpdateException("save failed", postgres));
+        var classify = typeof(AEDV02DecisionService).GetMethod("IsLedgerWriteConflict",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        Assert.Equal(expected, (bool)classify.Invoke(null, [failure])!);
+    }
+
+    [Fact, Trait("Category", "AEDV02")]
+    public void V02_ConsumedToolRemainsAvailableForResourceLineageOnly()
+    {
+        var match = Guid.NewGuid();
+        var user = Guid.NewGuid();
+        TelemetryEventDocument Tool(int sequence, string action, int charges)
+        {
+            var data = new BsonDocument
+            {
+                ["action"] = action, ["instanceId"] = "noise:1", ["toolId"] = 2,
+                ["zone"] = 1, ["remainingCharges"] = charges
+            };
+            if (action != "SPAWN") data["ownerUserId"] = user.ToString("D");
+            return V02Event(match, "TEAM_TOOL_LIFECYCLE", sequence, Now, "1.2", new BsonDocument
+            {
+                ["context"] = new BsonDocument { ["phase"] = "CORE_COLLECTION", ["authorityTick"] = sequence,
+                    ["occurrenceKey"] = "noise:" + sequence },
+                ["data"] = data
+            });
+        }
+        TelemetryEventDocument[] events =
+        [
+            V02Event(match, "PHASE_STARTED", 1, Now, "1.1",
+                new BsonDocument { ["context"] = new BsonDocument { ["phase"] = "CORE_COLLECTION" } }),
+            Tool(2, "SPAWN", 1), Tool(3, "PICKUP", 1), Tool(4, "CONSUME", 0)
+        ];
+        var ledger = typeof(AEDV02DecisionService).Assembly.GetType(
+            "EchoProtocol.Api.Services.AEDPhase8LifecycleReconcilerV1", throwOnError: true)!;
+        var reconstruct = ledger.GetMethod("TryReconstruct")!;
+        object?[] args = [events, match, 4L, new HashSet<Guid> { user }, false, null, null, null, false];
+        Assert.True((bool)reconstruct.Invoke(null, args)!);
+        Assert.Empty((System.Collections.IDictionary)args[5]!);
+
+        args[8] = true;
+        Assert.True((bool)reconstruct.Invoke(null, args)!);
+        var consumed = ((System.Collections.IDictionary)args[5]!)["noise:1"]!;
+        Assert.Equal("Consumed", consumed.GetType().GetProperty("Location")!.GetValue(consumed));
+        Assert.Equal(user, consumed.GetType().GetProperty("Owner")!.GetValue(consumed));
+    }
+
     private static async Task<Fixture> ValidV02Fixture()
     {
         var fixture = await ValidAEDv2Fixture();
