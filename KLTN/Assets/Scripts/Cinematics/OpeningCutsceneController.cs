@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using EchoProtocol.AI.Stalker.Presentation;
 using EchoProtocol.Audio;
 using EchoProtocol.Networking;
 using EchoProtocol.Networking.Loading;
@@ -8,6 +9,7 @@ using EchoProtocol.UI.HUD;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Playables;
+using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 using Fusion;
 
@@ -29,7 +31,7 @@ namespace EchoProtocol.Cinematics
         private readonly Dictionary<AudioListener, bool> _listeners = new Dictionary<AudioListener, bool>();
         private readonly Dictionary<Canvas, bool> _hud = new Dictionary<Canvas, bool>();
         private readonly Dictionary<PlayerFirstPersonVisibility, bool> _bodyViews = new Dictionary<PlayerFirstPersonVisibility, bool>();
-        private readonly Dictionary<Renderer, bool> _hiddenPlayerRenderers = new Dictionary<Renderer, bool>();
+        private readonly Dictionary<Renderer, bool> _hiddenRenderers = new Dictionary<Renderer, bool>();
         private readonly Dictionary<Canvas, bool> _hiddenPlayerCanvases = new Dictionary<Canvas, bool>();
         private readonly Dictionary<Light, bool> _hiddenPlayerLights = new Dictionary<Light, bool>();
         private NetworkMatchState _match;
@@ -42,6 +44,8 @@ namespace EchoProtocol.Cinematics
         private AudioSource _ambience;
         private float _releaseAudioVolume;
         private float _fillIntensity;
+        private float _gameplayFogDensity;
+        private bool _cinematicFogApplied;
         internal static OpeningCutsceneController AudioOwner { get; private set; }
 
         public OpeningCutsceneDefinition Definition => _definition;
@@ -87,8 +91,40 @@ namespace EchoProtocol.Cinematics
             if (_fillLight != null) _fillIntensity = _fillLight.intensity;
             if (_director != null) _director.playOnAwake = false;
             if (_presentation != null) _presentation.SkipRequested += Vote;
+            SetShotVisuals(-1);
             _catalog = Resources.Load<GameAudioCatalog>("GameAudioCatalog");
             GameAudioSettings.RouteEffects(_audio);
+        }
+
+        private void OnEnable()
+        {
+            if (_definition == null || (_definition.sceneName != FloodedMapMission.SceneName
+                && _definition.sceneName != AlienHuntMission.SceneName)) return;
+            RenderPipelineManager.beginCameraRendering += BeginOpeningCameraRendering;
+            RenderPipelineManager.endCameraRendering += EndOpeningCameraRendering;
+        }
+
+        private void BeginOpeningCameraRendering(ScriptableRenderContext _, Camera camera)
+        {
+            if (camera != _camera || !RenderSettings.fog || RenderSettings.fogMode != FogMode.ExponentialSquared
+                || _cinematicFogApplied) return;
+            // The player's darkness controller writes dense fog each frame, even with its camera disabled.
+            // Keep that setting for gameplay and reduce it only while the outdoor Opening camera renders.
+            _gameplayFogDensity = RenderSettings.fogDensity;
+            RenderSettings.fogDensity = Mathf.Min(_gameplayFogDensity, .008f);
+            _cinematicFogApplied = true;
+        }
+
+        private void EndOpeningCameraRendering(ScriptableRenderContext _, Camera camera)
+        {
+            if (camera == _camera) RestoreOpeningFog();
+        }
+
+        private void RestoreOpeningFog()
+        {
+            if (!_cinematicFogApplied) return;
+            RenderSettings.fogDensity = _gameplayFogDensity;
+            _cinematicFogApplied = false;
         }
 
         private void LateUpdate()
@@ -190,6 +226,12 @@ namespace EchoProtocol.Cinematics
                     HidePlayerVisuals(movement.transform);
                 foreach (var movement in FindObjectsByType<PlayerMovement>(FindObjectsInactive.Exclude))
                     HidePlayerVisuals(movement.transform);
+            }
+            if (_definition.sceneName == AlienHuntMission.SceneName)
+            {
+                foreach (var boss in FindObjectsByType<PurgeBossFeedback>(FindObjectsInactive.Exclude))
+                    if (boss.gameObject.scene == gameObject.scene)
+                        HideRenderers(boss.transform);
             }
             if (started)
             {
@@ -314,12 +356,7 @@ namespace EchoProtocol.Cinematics
 
         private void HidePlayerVisuals(Transform player)
         {
-            foreach (var renderer in player.GetComponentsInChildren<Renderer>(true))
-            {
-                // Independent of Renderer.enabled, which first-person and tool scripts manage.
-                _hiddenPlayerRenderers.TryAdd(renderer, renderer.forceRenderingOff);
-                renderer.forceRenderingOff = true;
-            }
+            HideRenderers(player);
             foreach (var canvas in player.GetComponentsInChildren<Canvas>(true))
             {
                 _hiddenPlayerCanvases.TryAdd(canvas, canvas.enabled);
@@ -332,11 +369,21 @@ namespace EchoProtocol.Cinematics
             }
         }
 
+        private void HideRenderers(Transform target)
+        {
+            foreach (var renderer in target.GetComponentsInChildren<Renderer>(true))
+            {
+                _hiddenRenderers.TryAdd(renderer, renderer.forceRenderingOff);
+                renderer.forceRenderingOff = true;
+            }
+        }
+
         public void SetShotVisuals(int shot)
         {
             if (_shotVisuals == null) return;
-            for (int i = 0; i < _shotVisuals.Length; i++)
-                if (_shotVisuals[i] != null) _shotVisuals[i].SetActive(i == shot);
+            var activeVisual = shot >= 0 && shot < _shotVisuals.Length ? _shotVisuals[shot] : null;
+            foreach (var visual in _shotVisuals)
+                if (visual != null) visual.SetActive(visual == activeVisual);
         }
 
         public void SampleShotMotion(int shot, float shotTime)
@@ -361,6 +408,7 @@ namespace EchoProtocol.Cinematics
 
         private void RestoreGameplay(bool fadeAmbience = false)
         {
+            RestoreOpeningFog();
             SetShotVisuals(-1);
             if (_director != null) _director.Stop();
             if (_camera != null) _camera.enabled = false;
@@ -374,12 +422,12 @@ namespace EchoProtocol.Cinematics
             foreach (var entry in _listeners) if (entry.Key != null) entry.Key.enabled = entry.Value;
             foreach (var entry in _hud) if (entry.Key != null) entry.Key.enabled = entry.Value;
             foreach (var entry in _bodyViews) if (entry.Key != null) entry.Key.SetCinematicView(entry.Value);
-            foreach (var entry in _hiddenPlayerRenderers) if (entry.Key != null) entry.Key.forceRenderingOff = entry.Value;
+            foreach (var entry in _hiddenRenderers) if (entry.Key != null) entry.Key.forceRenderingOff = entry.Value;
             foreach (var entry in _hiddenPlayerCanvases) if (entry.Key != null) entry.Key.enabled = entry.Value;
             foreach (var entry in _hiddenPlayerLights) if (entry.Key != null) entry.Key.enabled = entry.Value;
             _cameras.Clear(); _listeners.Clear(); _hud.Clear();
             _bodyViews.Clear();
-            _hiddenPlayerRenderers.Clear();
+            _hiddenRenderers.Clear();
             _hiddenPlayerCanvases.Clear();
             _hiddenPlayerLights.Clear();
             _inputLock.Release();
@@ -393,7 +441,12 @@ namespace EchoProtocol.Cinematics
             _revealStarted = -1f;
         }
 
-        private void OnDisable() => Cleanup();
+        private void OnDisable()
+        {
+            RenderPipelineManager.beginCameraRendering -= BeginOpeningCameraRendering;
+            RenderPipelineManager.endCameraRendering -= EndOpeningCameraRendering;
+            Cleanup();
+        }
         private void OnDestroy()
         {
             Cleanup();

@@ -25,9 +25,16 @@ namespace EchoProtocol.Cinematics
             {
                 _skipLabel = _skip.GetComponentInChildren<TMP_Text>();
                 _subtitle.enableAutoSizing = true;
-                _subtitle.fontSizeMin = 22;
-                _subtitle.fontSizeMax = 30;
-                _location = Label("LocationTitle", _canvas.transform, new Vector2(.10f, .79f), new Vector2(.90f, .89f), 31);
+                _subtitle.fontSizeMin = 20;
+                _subtitle.fontSizeMax = 27;
+                _subtitle.alignment = TextAlignmentOptions.Center;
+                _subtitle.color = new Color(.95f, .94f, .9f);
+                Place(_subtitle.rectTransform, new Vector2(.23f, .008f), new Vector2(.77f, .092f));
+                _hint.alignment = TextAlignmentOptions.Center;
+                Place(_hint.rectTransform, new Vector2(.77f, .008f), new Vector2(.97f, .035f));
+                Place((RectTransform)_skip.transform, new Vector2(.86f, .041f), new Vector2(.97f, .086f));
+                Place(_votes.rectTransform, new Vector2(.77f, .041f), new Vector2(.85f, .086f));
+                _location = Label("LocationTitle", _canvas.transform, new Vector2(.10f, .909f), new Vector2(.90f, .991f), 28);
                 _location.transform.SetSiblingIndex(_fade.transform.GetSiblingIndex());
                 _location.alignment = TextAlignmentOptions.Center;
                 _location.color = new Color(.84f, .77f, .57f);
@@ -44,7 +51,7 @@ namespace EchoProtocol.Cinematics
             if (!IsReady) return;
             _canvas.enabled = true;
             _subtitle.text = subtitle;
-            _votes.text = $"{votes} / {total}";
+            _votes.text = total > 1 ? $"{votes} / {total}" : string.Empty;
             _hint.text = voted ? GameLanguage.Choose("Đã bỏ phiếu", "Vote submitted")
                 : GameLanguage.Choose("Giữ SPACE để bỏ qua", "Hold SPACE to skip")
                     + (hold > 0 ? $"  {Mathf.RoundToInt(hold * 100)}%" : string.Empty);
@@ -110,7 +117,7 @@ namespace EchoProtocol.Cinematics
             var obj = new GameObject(name, typeof(RectTransform), typeof(Image));
             obj.transform.SetParent(parent, false);
             var rect = (RectTransform)obj.transform;
-            rect.anchorMin = min; rect.anchorMax = max; rect.offsetMin = rect.offsetMax = Vector2.zero;
+            Place(rect, min, max);
             var image = obj.GetComponent<Image>(); image.color = color; image.raycastTarget = false;
             return image;
         }
@@ -120,12 +127,19 @@ namespace EchoProtocol.Cinematics
             var obj = new GameObject(name, typeof(RectTransform), typeof(TextMeshProUGUI));
             obj.transform.SetParent(parent, false);
             var rect = (RectTransform)obj.transform;
-            rect.anchorMin = min; rect.anchorMax = max; rect.offsetMin = rect.offsetMax = Vector2.zero;
+            Place(rect, min, max);
             var text = obj.GetComponent<TMP_Text>();
             UiTypographyTheme.Apply(text);
             text.fontSize = size; text.color = new Color(0.88f, 0.91f, 0.9f);
             text.raycastTarget = false;
             return text;
+        }
+
+        private static void Place(RectTransform rect, Vector2 min, Vector2 max)
+        {
+            rect.anchorMin = min;
+            rect.anchorMax = max;
+            rect.offsetMin = rect.offsetMax = Vector2.zero;
         }
     }
 }

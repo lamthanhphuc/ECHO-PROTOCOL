@@ -13,71 +13,134 @@ MonoBehaviour:
   m_Name: FloodedOpeningDefinition
   m_EditorClassIdentifier: Assembly-CSharp::EchoProtocol.Cinematics.OpeningCutsceneDefinition
   sceneName: Scene_A
-  locationTitle: "Kh\xE1m ph\xE1\nV\xF9ng Ng\u1EADp"
-  locationTitleEnglish: 'Expedition
-
-    Flooded Grounds'
+  locationTitle: "Kh\xE1m ph\xE1  \u2022  V\xF9ng Ng\u1EADp"
+  locationTitleEnglish: "Expedition  \u2022  Flooded Grounds"
   timeline: {fileID: 11400000, guid: 9af12b817d01ad047be96a93e38fce42, type: 2}
   soundtrack: {fileID: 8300000, guid: 2d3b622c367f1774887fc10bc957f1a8, type: 3}
-  hidePlayers: 0
+  hidePlayers: 1
   shots:
-  - name: Flooded01_Shoreline
-    sourceHierarchy: GameObject/WaterPlane 2
-    startPosition: {x: 583.66, y: 23.06, z: 293.85}
-    endPosition: {x: 582.66, y: 23.06, z: 294.35}
-    startEuler: {x: 12.17796, y: 322.30576, z: -0.00000087342835}
-    endEuler: {x: 12.619236, y: 323.34387, z: 0}
-    duration: 6
-    subtitle: "\u0110\u01B0\u1EDDng qua khu ng\u1EADp v\u1EABn c\xF2n m\u1EDF."
-    subtitleEnglish: There's still a route through the flooded grounds.
+  - name: Flooded00_Briefing
+    sourceHierarchy: GameObject/Prop_Ship_A
+    startPosition: {x: 578.8499, y: 32.11, z: 280.6037}
+    endPosition: {x: 578.13654, y: 32.11, z: 280.77927}
+    startEuler: {x: 21.960562, y: 333.71957, z: 0}
+    endEuler: {x: 22.264585, y: 334.7741, z: -0.00000092255567}
+    duration: 5.5
+    subtitle: "T\xE0u \u0111\u01B0a \u0111\u1ED9i ECHO \u0111\u1EBFn V\xF9ng Ng\u1EADp
+      \u0111\u1EC3 \u0111i\u1EC1u tra t\xEDn hi\u1EC7u l\u1EA1.\nNgu\u1ED3n ph\xE1t
+      l\xE0 m\u1ED9t \u0111\u0129a bay v\u1EEBa h\u1EA1 c\xE1nh."
+    subtitleEnglish: 'ECHO arrived by boat to investigate a strange signal.
+
+      A
+      saucer had just landed in the Flooded Grounds.'
     audioKey: 
     audioOverride: {fileID: 0}
-    fillMultiplier: 1
+    fillMultiplier: 0.49
     powerFlicker: 0
     visualLoop: {fileID: 0}
-  - name: Flooded02_Authenticate
+  - name: Flooded01_PowerStation
+    sourceHierarchy: Mission1/PF_SectorBox_Imported
+    startPosition: {x: 594.43744, y: 22.523636, z: 424.87442}
+    endPosition: {x: 594.1339, y: 22.523636, z: 425.1581}
+    startEuler: {x: 42.5866, y: 349.9361, z: 0.00000028990402}
+    endEuler: {x: 44.634594, y: 353.19656, z: 0}
+    duration: 3.8
+    subtitle: "N\u1EA1p l\xF5i n\u0103ng l\u01B0\u1EE3ng v\xE0o c\u1EA3 hai tr\u1EA1m
+      c\u1EA5p \u0111i\u1EC7n."
+    subtitleEnglish: Load energy cores into both power stations.
+    audioKey: 
+    audioOverride: {fileID: 0}
+    fillMultiplier: 0.78
+    powerFlicker: 0
+    visualLoop: {fileID: 7400000, guid: 25cafbeebb23a9940b4de189141866c4, type: 2}
+  - name: Flooded02_SecurityTerminal
     sourceHierarchy: Mission2/PF_SecurityTerminal_Imported
-    startPosition: {x: 485.68616, y: 20.02003, z: 579.1434}
-    endPosition: {x: 485.28613, y: 20.02003, z: 578.6434}
-    startEuler: {x: 8.463886, y: 195.94551, z: 0}
-    endEuler: {x: 9.743096, y: 192.20024, z: -0.00000021656703}
-    duration: 7
-    subtitle: "Kh\xF4i ph\u1EE5c \u0111i\u1EC7n, r\u1ED3i x\xE1c th\u1EF1c t\u1EA1i
-      terminal."
-    subtitleEnglish: Restore power, then authenticate at the terminal.
-    audioKey: security_terminal/terminal_boot
+    startPosition: {x: 484.63818, y: 21.750145, z: 579.36847}
+    endPosition: {x: 484.7833, y: 21.750145, z: 579.1623}
+    startEuler: {x: 30.24302, y: 181.72617, z: 0.00000012353524}
+    endEuler: {x: 31.382189, y: 183.7396, z: 0}
+    duration: 3.1
+    subtitle: "T\xECm v\xE0 k\xEDch ho\u1EA1t m\xE1y an ninh."
+    subtitleEnglish: Find and activate the security terminal.
+    audioKey: 
     audioOverride: {fileID: 0}
-    fillMultiplier: 1
+    fillMultiplier: 0.8
     powerFlicker: 0
     visualLoop: {fileID: 0}
-  - name: Flooded03_ChargeAndEscort
+  - name: Flooded03_RelayA
+    sourceHierarchy: Mission2/RelayA (1)
+    startPosition: {x: 522.19324, y: 22.02683, z: 625.04706}
+    endPosition: {x: 522.1391, y: 22.02683, z: 624.738}
+    startEuler: {x: 27.828314, y: 226.80481, z: -0.0000009654245}
+    endEuler: {x: 28.80633, y: 228.61977, z: -0.0000009743455}
+    duration: 2.7
+    subtitle: "S\u1EEDa hai tr\u1EA1m Relay A."
+    subtitleEnglish: Repair both Relay A stations.
+    audioKey: 
+    audioOverride: {fileID: 0}
+    fillMultiplier: 0.78
+    powerFlicker: 0
+    visualLoop: {fileID: 0}
+  - name: Flooded04_RelayB
+    sourceHierarchy: Mission2/RelayB (1)
+    startPosition: {x: 501.95703, y: 28.496973, z: 522.9116}
+    endPosition: {x: 501.56024, y: 28.394974, z: 523.1882}
+    startEuler: {x: 13.840715, y: 336.0002, z: 0.00000065947853}
+    endEuler: {x: 13.795958, y: 340.70773, z: 0.0000006593517}
+    duration: 4.4
+    subtitle: "\u0110\u1ED3ng b\u1ED9 hai Relay B. V\u1EC1 m\xE1y an ninh l\u1EA5y
+      m\xE3 m\u1EDF tr\u1EA1m n\u1EA1p."
+    subtitleEnglish: Synchronize both Relay B stations. Return to the terminal for
+      the charging station code.
+    audioKey: 
+    audioOverride: {fileID: 0}
+    fillMultiplier: 0.52
+    powerFlicker: 0
+    visualLoop: {fileID: 0}
+  - name: Flooded05_ChargingStation
+    sourceHierarchy: PF_ScifiCharge
+    startPosition: {x: 502.19815, y: 19.835182, z: 620.6921}
+    endPosition: {x: 502.001, y: 19.835182, z: 620.26074}
+    startEuler: {x: 7.7651677, y: 247.00018, z: -0.00000021541874}
+    endEuler: {x: 8.1225195, y: 249.49326, z: 0.0000008624254}
+    duration: 3.7
+    subtitle: "Nh\u1EADp m\xE3 r\u1ED3i gi\u1EEF [E] \u0111\u1EC3 n\u1EA1p \u0111i\u1EC7n
+      cho \u0111\u0129a bay."
+    subtitleEnglish: Enter the code, then hold [E] to charge the saucer.
+    audioKey: 
+    audioOverride: {fileID: 0}
+    fillMultiplier: 0.66
+    powerFlicker: 0
+    visualLoop: {fileID: 0}
+  - name: Flooded06_Escort
     sourceHierarchy: Mission3/Escort
-    startPosition: {x: 510.55664, y: 21.42942, z: 612.52344}
-    endPosition: {x: 510.30267, y: 21.42942, z: 613.0113}
-    startEuler: {x: 15.865745, y: 332.49985, z: 0}
-    endEuler: {x: 16.78734, y: 332.49988, z: -0.00000044588913}
-    duration: 7
-    subtitle: "S\u1EA1c \u0111\u0129a bay, r\u1ED3i h\u1ED9 t\u1ED1ng \u0111\u1EBFn
-      b\u1EBFn."
-    subtitleEnglish: Charge the saucer, then escort it to the dock.
-    audioKey: objectives/charge_engage
+    startPosition: {x: 510.2664, y: 18.238743, z: 613.08093}
+    endPosition: {x: 509.73553, y: 18.238743, z: 613.33563}
+    startEuler: {x: 356.83423, y: 332.50006, z: 0.00000005344241}
+    endEuler: {x: 356.66003, y: 334.9081, z: 0.00000005345164}
+    duration: 3.7
+    subtitle: "\u0110i g\u1EA7n \u0111\u0129a bay \u0111\u1EC3 h\u1ED9 t\u1ED1ng
+      n\xF3 t\u1EDBi b\u1EBFn."
+    subtitleEnglish: Stay near the saucer to escort it to the dock.
+    audioKey: 
     audioOverride: {fileID: 0}
-    fillMultiplier: 1
+    fillMultiplier: 0.8
     powerFlicker: 0
     visualLoop: {fileID: 0}
-  - name: Flooded04_Deployment
-    sourceHierarchy: SpawnPoints/PlayerStart_EMPTY
-    startPosition: {x: 564.66, y: 19.74, z: 268.25}
-    endPosition: {x: 564.66, y: 19.74, z: 267.7}
-    startEuler: {x: 8.2, y: 165, z: 0}
-    endEuler: {x: 6.8, y: 171, z: 0}
-    duration: 5
-    subtitle: "V\u1EC1 b\u1EBFn \u0111\u1EC3 s\u01A1 t\xE1n c\xF9ng \u0111\u0129a
-      bay."
-    subtitleEnglish: Return to the dock and evacuate with the saucer.
-    audioKey: ui/match_start
+  - name: Flooded07_Evacuation
+    sourceHierarchy: GameObject/Prop_Ship_A
+    startPosition: {x: 580.17816, y: 33.11, z: 277.9138}
+    endPosition: {x: 579.49243, y: 33.11, z: 278.13104}
+    startEuler: {x: 21.656002, y: 333.71967, z: 0.00000045930636}
+    endEuler: {x: 21.94539, y: 334.60663, z: -0.00000046023519}
+    duration: 3.6
+    subtitle: "Khi \u0111\u0129a bay t\u1EDBi b\u1EBFn, l\xEAn t\xE0u \u0111\u1EC3
+      mang n\xF3 v\u1EC1 nghi\xEAn c\u1EE9u."
+    subtitleEnglish: Once the saucer reaches the dock, board the boat to take it
+      back for research.
+    audioKey: 
     audioOverride: {fileID: 0}
-    fillMultiplier: 1
+    fillMultiplier: 0.5
     powerFlicker: 0
     visualLoop: {fileID: 0}
   fieldOfView: 57
