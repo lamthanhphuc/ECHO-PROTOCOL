@@ -254,6 +254,18 @@ public sealed class ScenarioService(
                 }
             }
 
+            // Missing history keeps the approved Normal baseline while current-evidence relief remains available.
+            // Invalid snapshots and all non-history fallback reasons retain the existing fail-closed path.
+            var historyReasons = JsonSerializer.Deserialize<string[]>(snapshotResult.Snapshot.ReasonCodesJson) ?? [];
+            bool coldStartAdaptive = adaptive && !useFixedAfterV02Hold && managed?.Enabled == true &&
+                fallbackReason == "INPUT_INVALID" && snapshotResult.Snapshot.Validity == AdaptiveSnapshotValidity.Partial &&
+                historyReasons.Length > 0 && historyReasons.All(x => x is "PROFILE_MISSING" or "INSUFFICIENT_OBSERVED_PROFILE_EVIDENCE");
+            if (coldStartAdaptive)
+            {
+                fallbackReason = "COLD_START_NORMAL_BASELINE";
+                resolutionResult = "ADAPTIVE_CONFIG_ISSUED";
+                candidateStatus = ScenarioCandidateValidationStatus.Valid;
+            }
             var historyPolicyVersion = useFixedAfterV02Hold ? current!.ProfileTuningVersion
                 : adaptive ? (await ProfileTuningService.LatestAsync(db, cancellationToken))?.Version : null;
             var configFingerprint = ScenarioFingerprint.Config(config);
@@ -282,7 +294,7 @@ public sealed class ScenarioService(
                     ? settings.ParameterRegistryVersion : null,
                 ContentWhitelistVersion = config.ContentWhitelistVersion,
                 FallbackConfigId = config.FallbackConfigId, FallbackConfigVersion = config.FallbackConfigVersion,
-                UsedFixedFallback = adaptive && config.ConfigSource == ScenarioConfigSource.Fixed,
+                UsedFixedFallback = adaptive && config.ConfigSource == ScenarioConfigSource.Fixed && !coldStartAdaptive,
                 FallbackReasonCode = fallbackReason,
                 PreMatchRule = ruleId,
                 ProfileTuningVersion = historyPolicyVersion,

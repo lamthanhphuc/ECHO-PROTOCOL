@@ -13,6 +13,52 @@ namespace EchoProtocol.Api.Tests;
 
 public sealed partial class ScenarioServiceTests
 {
+    [Fact, Trait("Category", "AEDV02")]
+    public async Task AdaptiveColdStartKeepsNormalBaselineWithoutFixedFallback()
+    {
+        await using var f = await Fixture.CreateAsync();
+        var baseline = f.Db.ScenarioConfigs.Single(x => x.IsFixedFallback);
+        baseline.MapId = "M2-MAP-1";
+        baseline.ContentWhitelistVersion = "M2-WHITELIST-1";
+        baseline.ObjectiveSpawnSetId = "DEFAULT_OBJECTIVES";
+        baseline.RouteModifier = "DEFAULT_ROUTE";
+        baseline.DetectionFillRate = .5;
+        baseline.DetectionDecayRate = 1;
+        baseline.SearchDuration = 5;
+        baseline.ChaseSpeed = 7.5;
+        baseline.EscapeDoorTimerSeconds = 45;
+        foreach (var content in f.Db.ScenarioContentDefinitions)
+        {
+            content.ContentWhitelistVersion = baseline.ContentWhitelistVersion;
+            content.ContentId = content.ContentType switch
+            {
+                ScenarioContentType.Map => baseline.MapId,
+                ScenarioContentType.ObjectiveSpawnSet => baseline.ObjectiveSpawnSetId,
+                ScenarioContentType.RouteModifier => baseline.RouteModifier,
+                _ => baseline.MonsterType
+            };
+        }
+        f.Db.PlayerAIProfiles.RemoveRange(f.Db.PlayerAIProfiles);
+        var config = new AdaptiveConfiguration(true, 30, 70, 30, 70, 2, 2, true,
+            new(baseline.ScenarioConfigId, baseline.ScenarioConfigVersion), null, null,
+            Enum.GetValues<AEDV02Key>().ToDictionary(k => k.ToString(), k =>
+                new AdaptiveParameter(AEDV02Plan.Normal().Get(k), AEDV02Plan.AllowedValues(k).ToArray())),
+            AdaptiveConfigurationService.DefaultPilot);
+        f.Db.AdaptiveConfigurationVersions.Add(new AdaptiveConfigurationVersion
+        {
+            Version = "AED_ADMIN_COLD_START", Compatibility = baseline.UnityCompatibilityVersion,
+            Revision = 1, ConfigurationJson = JsonSerializer.Serialize(config)
+        });
+        await f.Db.SaveChangesAsync();
+        var result = await f.Service.ResolvePreMatchAsync(f.HostId, f.MatchId, AdaptiveRequest());
+        Assert.True(result.IsSuccess, result.Message);
+        Assert.False(result.Data!.UsedFixedFallback);
+        Assert.Equal("COLD_START_NORMAL_BASELINE", result.Data.FallbackReasonCode);
+        Assert.Equal("ADAPTIVE_CONFIG_ISSUED", result.Data.ResolutionResult);
+        Assert.Equal(7.5, result.Data.Config.ChaseSpeed);
+        Assert.Empty(f.Db.PlayerAIProfiles);
+    }
+
     [Fact]
     public void AdaptiveAdmin_QualificationPilotIsIsolatedFromProductionDefaults()
     {

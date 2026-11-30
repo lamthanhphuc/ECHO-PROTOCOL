@@ -94,6 +94,8 @@ namespace EchoProtocol.AI.AED
             ClearStagedBackendPreMatch(Guid.Empty);
 
             bool managedFixed = decision?.IsManaged == true && decision.usedFixedFallback;
+            bool coldStartBaseline = decision?.IsManaged == true && !decision.usedFixedFallback &&
+                decision.fallbackReasonCode == "COLD_START_NORMAL_BASELINE" && decision.config?.configSource == "FIXED";
             var expectedId = CreateDecisionId(matchId, ScenarioDecisionPoint.PreMatch, "PRE_MATCH", 0);
             if (matchId == Guid.Empty ||
                 decision?.config == null ||
@@ -102,7 +104,7 @@ namespace EchoProtocol.AI.AED
                 (decisionId != expectedId && !(managedFixed && decisionId == AEDV02Plan.FixedFallbackDecisionId(expectedId))) ||
                 (managedFixed ? decision.resolutionResult != "FIXED_FALLBACK" || decision.config.configSource != "FIXED"
                     : decision.resolutionResult != "ADAPTIVE_CONFIG_ISSUED" || decision.usedFixedFallback ||
-                      decision.candidateValidationStatus != "VALID" || decision.config.configSource != "ADAPTIVE") ||
+                      decision.candidateValidationStatus != "VALID" || decision.config.configSource != "ADAPTIVE" && !coldStartBaseline) ||
                 decision.decisionStatus != "COMMITTED" ||
                 decision.config.unityCompatibilityVersion != (Application.version == "0.1.1" ? "0.1.0" : Application.version))
             {
@@ -164,7 +166,7 @@ namespace EchoProtocol.AI.AED
             {
                 return false;
             }
-            if (decision.IsManaged && (c.supportItemBudget > 2 || !managedFixed &&
+            if (decision.IsManaged && (c.supportItemBudget > 2 || !managedFixed && !coldStartBaseline &&
                 (decision.preMatchRule == "AED-PRE-030-BOTH-HIGH-INCREASE"
                     ? c.chaseSpeed is not (8d or 10d)
                     : c.supportItemBudget < 1 || c.chaseSpeed is not (7d or 7.5d or 8d or 9d))))
