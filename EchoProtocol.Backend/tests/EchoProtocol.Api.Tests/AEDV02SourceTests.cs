@@ -13,6 +13,51 @@ namespace EchoProtocol.Api.Tests;
 public sealed partial class ScenarioServiceTests
 {
     [Theory, Trait("Category", "AEDV02")]
+    [InlineData(true, true, true, "DEBUG_GOD_MODE", true)]
+    [InlineData(false, true, true, "DEBUG_GOD_MODE", false)]
+    [InlineData(true, false, true, "DEBUG_GOD_MODE", false)]
+    [InlineData(true, true, false, "DEBUG_GOD_MODE", false)]
+    [InlineData(true, true, true, "DEBUG_GAMEPLAY", false)]
+    [InlineData(true, true, true, "INVENTORY_LINEAGE_INVALID", false)]
+    public async Task V02_GodModeMarkerRequiresPinnedTestOnlyOptIn(bool enabled, bool testOnly, bool pinned, string exclusion, bool verified)
+    {
+        await using var f = await ValidV02Fixture();
+        var scenario = await f.Service.ResolvePreMatchAsync(f.HostId, f.MatchId, AdaptiveRequest());
+        Assert.True(scenario.IsSuccess, scenario.Message);
+        const string version = "AED_ADMIN_GOD_MODE";
+        f.Db.AdaptiveConfigurationVersions.Add(new AdaptiveConfigurationVersion
+        {
+            Compatibility = "0.1.0", Version = version, Revision = 1,
+            ConfigurationJson = JsonSerializer.Serialize(new { Enabled = true,
+                Pilot = AdaptiveConfigurationService.DefaultPilot with { AllowGodMode = enabled } })
+        });
+        f.Db.ScenarioDecisions.Single(x => x.MatchId == f.MatchId && x.IsCurrent).PolicyConfigVersion = version;
+        var match = f.Db.MatchAuthorityBindings.Single(x => x.MatchId == f.MatchId);
+        match.Status = MatchAuthorityStatus.InMatch;
+        match.StartedAtUtc = Now.AddMinutes(-2);
+        match.BalanceBuildVersion = "0.1.0";
+        match.BalanceSource = "LOCAL";
+        match.BalanceProtocolVersion = RemoteFixedBalanceContract.ProtocolVersion;
+        match.MapId = "SciFi";
+        match.Difficulty = "NORMAL";
+        match.ResolutionMode = "ADAPTIVE";
+        match.MatchDataPolicy = testOnly ? RemoteFixedBalanceContract.TestOnly : RemoteFixedBalanceContract.Standard;
+        match.AdaptivePolicyConfigVersion = pinned ? version : null;
+        await f.Db.SaveChangesAsync();
+
+        var (events, request) = await V02WorldEvidence(f, pilot: true);
+        var marker = V02Event(f.MatchId, "AED_V02_CAPTURE_EXCLUDED", events[^1].EventSequence + 1, Now, "1.3",
+            new BsonDocument {
+                ["context"] = new BsonDocument { ["phase"] = "CORE_COLLECTION", ["authorityTick"] = request.EndTick + 1 },
+                ["data"] = new BsonDocument { ["exclusion"] = exclusion }
+            });
+        var result = await new AEDV02SourceVerifier(f.Db, new AcceptedEvidenceRepository([.. events, marker]), new FixedClock(Now))
+            .VerifyAsync(f.MatchId, request);
+        if (verified) Assert.True(result.IsSuccess, result.Message);
+        else Assert.Equal("HOLD_SOURCE_CAPTURE_EXCLUDED", result.Message);
+    }
+
+    [Theory, Trait("Category", "AEDV02")]
     [InlineData("solo", null)]
     [InlineData("legacy", "HOLD_REQUIRED_SUPPLY_RECEIPTS_MISSING")]
     [InlineData("multiplayer", "HOLD_REQUIRED_SUPPLY_RECEIPTS_MISSING")]

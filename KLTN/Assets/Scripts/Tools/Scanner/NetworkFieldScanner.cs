@@ -130,7 +130,7 @@ namespace EchoProtocol.Tools.Scanner
 
         private bool IsDebugGodModeActive =>
             GetComponent<NetworkPlayerLifeState>()
-                ?.DebugGodMode == true;
+                ?.DebugGodModeBypassesToolRules == true;
 
         public string CoreTargetLabel
         {

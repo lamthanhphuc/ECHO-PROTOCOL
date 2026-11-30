@@ -12,7 +12,7 @@ public sealed record AdaptivePilotPolicy(
     double DownRecoverySeconds, int OrdinarySupportQuota, int EmergencySupportQuota, double SupportCooldownSeconds,
     double ReliefCooldownSeconds = 90, double IncreaseCooldownSeconds = 180,
     double TierDwellSeconds = 12, double ProtectionSeconds = 10, double ProtectionCooldownSeconds = 120,
-    int ProtectionQuota = 2, double ResourceLossNeedSeconds = 30);
+    int ProtectionQuota = 2, double ResourceLossNeedSeconds = 30, bool AllowGodMode = false);
 
 public sealed record AdaptiveConfiguration(
     bool Enabled, decimal SurvivalLow, decimal SurvivalHigh, decimal NoiseLow, decimal NoiseHigh,

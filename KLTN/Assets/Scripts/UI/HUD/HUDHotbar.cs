@@ -347,7 +347,7 @@ namespace EchoProtocol.UI.HUD
                     : _boundNetworkPlayerState != null
                         ? _boundNetworkPlayerState.GetComponent<NetworkPlayerLifeState>()
                         : null;
-                bool godMode = lifeState != null && lifeState.DebugGodMode;
+                bool godMode = lifeState != null && lifeState.DebugGodModeBypassesToolRules;
 
                 UpdateSlotView(toolItem, toolIcon, toolNameText, "Trống", isTeamTool: true);
 

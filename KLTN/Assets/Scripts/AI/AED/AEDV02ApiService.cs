@@ -14,7 +14,7 @@ namespace EchoProtocol.AI.AED
         public double[] pressureWeights;
         public double tierDwellSeconds, protectionSeconds, protectionCooldownSeconds;
         public int protectionQuota;
-        public bool cabinetAmbushEnabled;
+        public bool cabinetAmbushEnabled, allowGodMode;
     }
     [Serializable] public sealed class AEDV02SourceRequestDto
     { public int phaseOrdinal; public long startTick; public long endTick; public string sceneManifestFingerprint; public bool allowEmergencyWindow; }

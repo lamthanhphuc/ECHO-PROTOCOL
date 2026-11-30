@@ -731,10 +731,12 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
             var configuration = v2Request?.SupportsRelativeAdaptiveV02 == true && _pilot.Enabled &&
                 mapId == "SciFi" && difficulty == "NORMAL"
                 ? await AdaptiveConfigurationService.LatestAsync(_db, buildVersion!, cancellationToken) : null;
+            var adaptive = configuration == null ? null : AdaptiveConfigurationService.Read(configuration);
             match.BalanceBuildVersion = buildVersion;
-            match.ResolutionMode = configuration is not null && AdaptiveConfigurationService.Read(configuration).Enabled
-                ? "ADAPTIVE" : "FIXED";
+            match.ResolutionMode = adaptive?.Enabled == true ? "ADAPTIVE" : "FIXED";
             match.AdaptivePolicyConfigVersion = match.ResolutionMode == "ADAPTIVE" ? configuration!.Version : null;
+            if (adaptive?.Enabled == true && adaptive.Pilot?.AllowGodMode == true)
+                match.MatchDataPolicy = RemoteFixedBalanceContract.TestOnly;
             match.UpdatedAtUtc = now;
             await _db.SaveChangesAsync(cancellationToken);
             return ServiceResult<MatchAuthorityResponse>.Success(Map(match), "Balance locked");

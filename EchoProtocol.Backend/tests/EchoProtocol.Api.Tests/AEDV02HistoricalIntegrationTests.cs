@@ -27,6 +27,7 @@ public sealed partial class ScenarioServiceTests
     [InlineData("expired", false)]
     [InlineData("missing-seal", false)]
     [InlineData("debug-after-window", false)]
+    [InlineData("test-only", false)]
     [InlineData("reconnected", false)]
     [InlineData("aborted", false)]
     [InlineData("source-null-world", false)]
@@ -99,7 +100,9 @@ public sealed partial class ScenarioServiceTests
                 mode == "missing-seal" && x.EventType == "AED_V02_CAPTURE_SEAL"))));
             if (mode == "reconnected" && index == 2)
             { var player = current.Db.MatchPlayerBindings.First(x => x.MatchId == match.MatchId); player.HadGameplayDisconnect = true; player.DisconnectedAtUtc = null; }
-            current.Db.MatchAuthorityBindings.Single(x => x.MatchId == match.MatchId).Status = MatchAuthorityStatus.Ended;
+            var historicalBinding = current.Db.MatchAuthorityBindings.Single(x => x.MatchId == match.MatchId);
+            historicalBinding.Status = MatchAuthorityStatus.Ended;
+            if (mode == "test-only" && index == 2) historicalBinding.MatchDataPolicy = RemoteFixedBalanceContract.TestOnly;
         }
         var replacementProofs = new List<AEDV02VerifiedSource>();
         foreach (var proof in current.Db.AEDV02VerifiedSources.ToArray())

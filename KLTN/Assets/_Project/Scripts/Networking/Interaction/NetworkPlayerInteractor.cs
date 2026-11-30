@@ -2280,7 +2280,7 @@ namespace EchoProtocol.Networking
         }
 
         private bool IsDebugGodModeActive =>
-            GetComponent<NetworkPlayerLifeState>()?.DebugGodMode == true;
+            GetComponent<NetworkPlayerLifeState>()?.DebugGodModeBypassesToolRules == true;
 
         private void SetTeamToolCooldown(float seconds)
         {

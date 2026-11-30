@@ -377,6 +377,40 @@ public sealed class MatchAuthorityServiceTests
     }
 
     [Theory]
+    [InlineData(true, true, "ADAPTIVE", "TEST_ONLY")]
+    [InlineData(false, true, "ADAPTIVE", "STANDARD")]
+    [InlineData(true, false, "FIXED", "STANDARD")]
+    public async Task PreparedGodModeConfigurationIsIsolatedOnlyForOptedInAdaptiveMatches(
+        bool allowGodMode, bool supportsAdaptive, string mode, string dataPolicy)
+    {
+        await using var db = CreateDb();
+        var service = CreateService(db, remoteEnabled: false, new AEDV02PilotSettings { Enabled = true });
+        db.AdaptiveConfigurationVersions.Add(new AdaptiveConfigurationVersion
+        {
+            Version = "AED_ADMIN_GOD_MODE", Compatibility = "0.1.0", Revision = 1,
+            ConfigurationJson = System.Text.Json.JsonSerializer.Serialize(new { Enabled = true,
+                Pilot = AdaptiveConfigurationService.DefaultPilot with { AllowGodMode = allowGodMode } })
+        });
+        await db.SaveChangesAsync();
+        var host = Guid.NewGuid();
+        var matchId = await CreateBoundHostMatch(service, host, "god-mode-test");
+        var request = V2Request("AUTO");
+        request.PrepareBalance = true;
+        request.SupportsRelativeAdaptiveV02 = supportsAdaptive;
+        request.GameVersion = "0.1.0";
+        var prepared = await service.StartV2Async(host, matchId, request, CancellationToken.None);
+        Assert.True(prepared.IsSuccess, prepared.Message);
+        Assert.Equal(mode, prepared.Data!.ResolutionMode);
+        Assert.Equal(dataPolicy, prepared.Data.MatchDataPolicy);
+
+        request.PrepareBalance = false;
+        request.ResolutionMode = mode;
+        var started = await service.StartV2Async(host, matchId, request, CancellationToken.None);
+        Assert.True(started.IsSuccess, started.Message);
+        Assert.Equal(dataPolicy, started.Data!.MatchDataPolicy);
+    }
+
+    [Theory]
     [InlineData(false, true, "ADAPTIVE")]
     [InlineData(true, false, "FIXED")]
     [InlineData(true, true, "ADAPTIVE")]

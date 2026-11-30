@@ -153,6 +153,16 @@ namespace EchoProtocol.Networking
         [Networked] private TickTimer CatchTimer { get; set; }
         [Networked] private NetworkBool CatchEndsInDeath { get; set; }
         [Networked] public NetworkBool DebugGodMode { get; private set; }
+        [Networked] private NetworkBool DebugGodModeUsesNormalTeamTools { get; set; }
+
+        public bool DebugGodModeBypassesToolRules => DebugGodMode && !DebugGodModeUsesNormalTeamTools &&
+            MatchAuthorityRuntime.Instance?.V02GodModeAllowed != true;
+
+        internal void KeepNormalTeamToolRulesInGodMode()
+        {
+            if (Object != null && Object.IsValid && Object.HasStateAuthority && DebugGodMode && !DebugGodModeUsesNormalTeamTools)
+                DebugGodModeUsesNormalTeamTools = true;
+        }
 
         public bool IsCaught => Object != null && Object.IsValid && Status == NetworkPlayerLifeStatus.Caught;
         public bool IsEliminated => Object != null && Object.IsValid &&
@@ -229,6 +239,7 @@ namespace EchoProtocol.Networking
                 && !NetworkBootstrap.IsHostMigrationResumeActive)
             {
                 DebugGodMode = false;
+                DebugGodModeUsesNormalTeamTools = false;
                 Status = NetworkPlayerLifeStatus.Alive;
                 Health = EffectiveMaximumHealth;
                 Reviver = PlayerRef.None;
@@ -323,6 +334,7 @@ namespace EchoProtocol.Networking
         {
             if (Object == null || !Object.IsValid || !Object.HasStateAuthority) return;
             DebugGodMode = false;
+            DebugGodModeUsesNormalTeamTools = false;
             Status = NetworkPlayerLifeStatus.Alive;
             Health = EffectiveMaximumHealth;
             Reviver = PlayerRef.None;
@@ -926,11 +938,16 @@ namespace EchoProtocol.Networking
                 return;
             }
 
+            var authority = MatchAuthorityRuntime.Instance;
+            if (!DebugGodMode && authority?.V02GodModeAllowed == true && !CanInitiateAction)
+                return;
+
             DebugGodMode = !DebugGodMode;
+            DebugGodModeUsesNormalTeamTools = DebugGodMode && authority?.V02GodModeAllowed == true;
 
             if (DebugGodMode)
             {
-                MatchAuthorityRuntime.Instance?.MarkPhase8DebugEvidenceInvalid(
+                authority?.MarkPhase8DebugEvidenceInvalid(
                     Object.InputAuthority,
                     "DEBUG_GOD_MODE_ENABLED");
                 ClearSurvivalTimers();
@@ -950,6 +967,7 @@ namespace EchoProtocol.Networking
                     NetworkPlayerLifeStatus.Alive,
                     NetworkPlayerLifeTransitionCause.None);
             }
+            else authority?.InvalidateV02GodModeSource();
 
             Debug.Log(
                 $"[DebugGodMode] Player={Object.InputAuthority}, Enabled={DebugGodMode}.");

@@ -50,6 +50,7 @@ public sealed partial class TelemetryServiceTests
     [InlineData("EXCLUSION", "NONE", false)]
     [InlineData("EXCLUSION", "TRUST_ME", false)]
     [InlineData("SEAL", "VERIFIED", false)]
+    [InlineData("SEAL", "DEBUG_GOD_MODE", false)]
     [InlineData("SEAL", "NONE", true)]
     public async Task V02_CaptureMetadataRejectsUnknownKindsAndSelfCertification(string kind, string exclusion, bool injectedFlag)
     {
@@ -74,6 +75,7 @@ public sealed partial class TelemetryServiceTests
     [InlineData("EFFECT")]
     [InlineData("CARRIER")]
     [InlineData("EXCLUSION")]
+    [InlineData("GOD_MODE")]
     [InlineData("SEAL")]
     public async Task V02_Ingestion_AcceptsVersionedSourcesAndDeduplicatesReplay(string kind)
     {
@@ -180,7 +182,10 @@ public sealed partial class TelemetryServiceTests
         else
         {
             item.EventType = kind == "SEAL" ? "AED_V02_CAPTURE_SEAL" : "AED_V02_CAPTURE_EXCLUDED";
-            root["data"] = new JsonObject { ["exclusion"] = kind == "SEAL" ? "NONE" : "DEBUG_GAMEPLAY" };
+            root["data"] = new JsonObject { ["exclusion"] = kind switch
+            {
+                "SEAL" => "NONE", "GOD_MODE" => "DEBUG_GOD_MODE", _ => "DEBUG_GAMEPLAY"
+            } };
         }
         item.ValueJson = JsonSerializer.SerializeToElement(root);
         return item;

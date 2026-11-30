@@ -36,14 +36,22 @@ namespace EchoProtocol.Networking.Authority
         private bool _v02CarrierEvidenceInvalid;
         private string _v02CarrierEvidenceReason;
         private bool _v02ExclusionEnqueued, _v02SealEnqueued;
+        private bool _v02OnlyAllowedGodMode, _v02GodModeMarkerEnqueued;
+        private const string V02GodModeMarkerPending = "DEBUG_GOD_MODE_PENDING";
         private int _v02CarrierOrdinal;
         private int _v02CabinetClueOrdinal;
         private readonly Dictionary<PlayerRef, (string Unit, long Tick)> _v02ObservedObjectives = new Dictionary<PlayerRef, (string, long)>();
         private readonly Dictionary<PlayerRef, (Guid EventId, AEDV02CausalImpact Impact)> _v02Impacts = new Dictionary<PlayerRef, (Guid, AEDV02CausalImpact)>();
         private readonly Dictionary<Guid, Guid> _v02DownEvents = new Dictionary<Guid, Guid>();
-        internal string V02CaptureExclusion => Phase8DebugEvidenceInvalidated ? "DEBUG_GAMEPLAY" :
-            Phase8InventoryEvidenceInvalidated ? "INVENTORY_LINEAGE_INVALID" : _v02CarrierEvidenceInvalid ? "SOURCE_INCOMPLETE" : "NONE";
+        internal bool V02GodModeAllowed => HasAutomaticBalance && _v02Configuration?.allowGodMode == true;
+        internal string V02CaptureExclusion => Phase8DebugEvidenceInvalidated && !(_v02OnlyAllowedGodMode && V02GodModeAllowed) ? "DEBUG_GAMEPLAY" :
+            Phase8InventoryEvidenceInvalidated ? "INVENTORY_LINEAGE_INVALID" : _v02CarrierEvidenceInvalid ? "SOURCE_INCOMPLETE" :
+            _v02OnlyAllowedGodMode && !_v02GodModeMarkerEnqueued ? V02GodModeMarkerPending : "NONE";
         internal string V02CaptureExclusionDetail => _v02CarrierEvidenceInvalid ? _v02CarrierEvidenceReason : null;
+        internal void InvalidateV02GodModeSource()
+        {
+            if (_v02OnlyAllowedGodMode) HoldV02Source("HOLD_GOD_MODE_STATE_CHANGED", true);
+        }
         private void TrySealV02Capture(DateTime occurredAtUtc)
         {
             var settings = ScenarioConfigAuthorityRuntime.Instance?.RuntimeSettings;
@@ -51,7 +59,7 @@ namespace EchoProtocol.Networking.Authority
                 RequestedScenarioResolutionMode != ScenarioResolutionMode.Adaptive || Difficulty != EchoProtocol.Gameplay.MatchDifficulty.Normal ||
                 settings == null || !settings.PacingV02GameplayEnabled && !settings.PacingV02ShadowEnabled || _telemetry.Phase8LifecycleAdapter == null) return;
             _v02SealEnqueued = _telemetry.Phase8LifecycleAdapter.EmitAEDV02Seal("v02:capture-seal:" + MatchId.ToString("D"),
-                occurredAtUtc, _currentTelemetryPhase, V02CaptureExclusion, out _, out _);
+                occurredAtUtc, _currentTelemetryPhase, Phase8DebugEvidenceInvalidated ? "DEBUG_GAMEPLAY" : V02CaptureExclusion, out _, out _);
             // A missing seal prevents historical learning; it must not prevent baseline match closure.
         }
         public bool TryReadCurrentV02World(out AEDV02WorldSample world)
@@ -176,6 +184,15 @@ namespace EchoProtocol.Networking.Authority
                 _v02WorldTicks.Clear(); LastVerifiedV02Source = null;
                 _v02ExclusionEnqueued = false; _v02SealEnqueued = false;
             }
+            if (V02CaptureExclusion == V02GodModeMarkerPending)
+            {
+                if (!_researchCaptureEnabled || _telemetry.Phase8LifecycleAdapter == null ||
+                    !_telemetry.Phase8LifecycleAdapter.EmitAEDV02Exclusion("v02:god-mode:" + MatchId.ToString("D"),
+                        DateTime.UtcNow, _currentTelemetryPhase, "DEBUG_GOD_MODE", out _, out _))
+                { HoldV02Source("HOLD_DEBUG_GOD_MODE_MARKER_PENDING", true); return; }
+                _v02GodModeMarkerEnqueued = true;
+                _telemetry.TryFlushNow();
+            }
             if (V02CaptureExclusion != "NONE")
             {
                 if (!_v02ExclusionEnqueued && _researchCaptureEnabled && _telemetry.Phase8LifecycleAdapter != null)
@@ -275,6 +292,7 @@ namespace EchoProtocol.Networking.Authority
             V02SourceHoldReason = null;
             _v02CarrierEvidenceInvalid = false; _v02CarrierEvidenceReason = null; _v02CarrierOrdinal = 0;
             _v02ExclusionEnqueued = false; _v02SealEnqueued = false;
+            _v02OnlyAllowedGodMode = false; _v02GodModeMarkerEnqueued = false;
             _v02CabinetClueOrdinal = 0;
             _v02ObservedObjectives.Clear(); _v02Impacts.Clear(); _v02DownEvents.Clear();
         }
@@ -283,7 +301,7 @@ namespace EchoProtocol.Networking.Authority
         {
             sample = null; reason = "HOLD_WORLD_CENSUS_INCOMPLETE";
             var runner = _bootstrap.Runner;
-            if (!_researchCaptureEnabled || _v02CarrierEvidenceInvalid || _telemetry.Phase8LifecycleAdapter == null || Phase8InventoryEvidenceInvalidated || Phase8DebugEvidenceInvalidated ||
+            if (!_researchCaptureEnabled || V02CaptureExclusion != "NONE" || _telemetry.Phase8LifecycleAdapter == null ||
                 !AEDV02SceneSource.TryLoad(out var manifest, out var sceneFingerprint)) return false;
             if (!UnityEngine.SceneManagement.SceneManager.GetSceneByPath(manifest.ScenePath).isLoaded) { reason = "HOLD_SCENE_CONTENT_MISMATCH"; return false; }
             int logical = AEDV02PhaseMap.LogicalPhase(_currentTelemetryPhase);
@@ -331,6 +349,14 @@ namespace EchoProtocol.Networking.Authority
                 if (!TryResolveVerifiedBackendUserId(player, out var identity) || !Guid.TryParse(identity, out var user) ||
                     !runner.TryGetPlayerObject(player, out var obj) || !obj.TryGetComponent<NetworkPlayerLifeState>(out var life) ||
                     !obj.TryGetComponent<LobbyPlayerState>(out var lobby) || !lobby.IsGameplayPlayer || !obj.TryGetComponent<NetworkPlayerMovement>(out var movement)) return false;
+                if (life.DebugGodMode && V02GodModeAllowed) life.KeepNormalTeamToolRulesInGodMode();
+                if (!Phase8DebugEvidenceInvalidated && life.DebugGodMode)
+                {
+                    // A retained player may already have God Mode when the authoritative match capture begins.
+                    MarkPhase8DebugEvidenceInvalid(player, "DEBUG_GOD_MODE_ENABLED");
+                    reason = _v02OnlyAllowedGodMode ? "HOLD_GOD_MODE_STATE_CHANGED" : "HOLD_SOURCE_CAPTURE_EXCLUDED";
+                    return false;
+                }
                 _aedPhase8Source.TryGetHeldTool(identity, out var held);
                 if ((held?.ToolId ?? 0) != lobby.ToolId) return false;
                 var position = obj.transform.position;

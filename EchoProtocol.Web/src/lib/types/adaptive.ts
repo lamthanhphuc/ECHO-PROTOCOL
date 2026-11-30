@@ -16,6 +16,7 @@ export interface AdaptiveConfiguration {
   increase: AdaptiveConfigRef | null;
   parameters: Record<string, AdaptiveParameter>;
   pilot: {
+    allowGodMode?: boolean;
     observationSeconds: number;
     windowSeconds: number;
     evidenceMaxAgeSeconds: number;

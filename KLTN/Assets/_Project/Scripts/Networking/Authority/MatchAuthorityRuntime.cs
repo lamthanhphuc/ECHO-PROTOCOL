@@ -244,8 +244,11 @@ namespace EchoProtocol.Networking.Authority
                 (!_telemetryMatchActive && !_pendingAuthoritativeTelemetryMatchStart))
                 return;
 
+            _v02OnlyAllowedGodMode = (!_phase8DebugEvidenceInvalidated || _v02OnlyAllowedGodMode) &&
+                V02GodModeAllowed && reason == "DEBUG_GOD_MODE_ENABLED";
             _phase8DebugEvidenceInvalidated = true;
             ApplyPhase8DebugEvidenceInvalidation();
+            InvalidateV02GodModeSource();
             Debug.LogWarning($"[AED_P8][DEBUG_EVIDENCE_INVALIDATED] player={player} reason={reason}");
         }
 
@@ -1399,11 +1402,13 @@ namespace EchoProtocol.Networking.Authority
                     }
                     else
                     {
+                        bool lockedTestOnly = context.matchDataPolicy == "TEST_ONLY" && (context.resolutionMode is "FIXED" or "ADAPTIVE") &&
+                            !string.IsNullOrEmpty(context.balanceBuildVersion);
                         if ((!string.IsNullOrEmpty(context.balanceSource) &&
                              context.balanceSource != "LOCAL")
                             || !string.IsNullOrEmpty(context.balanceVersion)
                             || !string.IsNullOrEmpty(context.balanceHash)
-                            || context.matchDataPolicy != "STANDARD")
+                            || context.matchDataPolicy != "STANDARD" && !lockedTestOnly)
                         {
                             Debug.LogError(
                                 $"[MatchAuthority] Invalid non-remote takeover context. Status={context.status}, " +

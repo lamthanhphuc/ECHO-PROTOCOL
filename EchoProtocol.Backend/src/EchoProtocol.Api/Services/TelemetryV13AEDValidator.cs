@@ -73,8 +73,9 @@ internal static class TelemetryV13AEDValidator
             }
             else if (item.EventType is "AED_V02_CAPTURE_EXCLUDED" or "AED_V02_CAPTURE_SEAL")
             {
-                if (!Text(data, "exclusion", out var exclusion) || exclusion is not ("NONE" or "DEBUG_GAMEPLAY" or "INVENTORY_LINEAGE_INVALID" or "SOURCE_INCOMPLETE") ||
-                    item.EventType == "AED_V02_CAPTURE_EXCLUDED" && exclusion == "NONE") return false;
+                if (!Text(data, "exclusion", out var exclusion) || exclusion is not ("NONE" or "DEBUG_GAMEPLAY" or "DEBUG_GOD_MODE" or "INVENTORY_LINEAGE_INVALID" or "SOURCE_INCOMPLETE") ||
+                    item.EventType == "AED_V02_CAPTURE_EXCLUDED" && exclusion == "NONE" ||
+                    item.EventType == "AED_V02_CAPTURE_SEAL" && exclusion == "DEBUG_GOD_MODE") return false;
             }
             else
             {

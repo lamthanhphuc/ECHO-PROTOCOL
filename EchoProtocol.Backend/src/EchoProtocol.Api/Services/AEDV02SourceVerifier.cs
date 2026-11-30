@@ -5,6 +5,7 @@ using EchoProtocol.Api.Data;
 using EchoProtocol.Api.Data.Telemetry;
 using EchoProtocol.Api.DTOs.Scenarios;
 using EchoProtocol.Api.Entities;
+using EchoProtocol.Api.Enums;
 using Microsoft.EntityFrameworkCore;
 using MongoDB.Bson;
 
@@ -26,18 +27,24 @@ public sealed partial class AEDV02SourceVerifier(AppDbContext db, ITelemetryEven
         catch (JsonException) { return Hold("HOLD_UNTRUSTED_SCENE_MANIFEST"); }
         if (manifest == null || !manifest.IsValid()) return Hold("HOLD_UNTRUSTED_SCENE_MANIFEST");
         var reachability = AEDV02ResourcePlacement.CreateReachabilityCache(manifest);
-        bool automaticStarted = await db.MatchAuthorityBindings.AnyAsync(x => x.MatchId == matchId &&
-            x.StartedAtUtc != null && x.BalanceBuildVersion != null, ct);
+        var automatic = await db.MatchAuthorityBindings.AsNoTracking().Where(x => x.MatchId == matchId &&
+                x.StartedAtUtc != null && x.BalanceBuildVersion != null)
+            .Select(x => new { x.Status, x.MatchDataPolicy, x.ResolutionMode,
+                PinnedAdaptivePolicy = x.AdaptivePolicyConfigVersion != null && db.ScenarioDecisions.Any(s =>
+                    s.MatchId == x.MatchId && s.IsCurrent && s.PolicyConfigVersion == x.AdaptivePolicyConfigVersion) }).SingleOrDefaultAsync(ct);
+        bool godModeAllowed = policy.AllowGodMode && automatic is { Status: MatchAuthorityStatus.InMatch,
+            ResolutionMode: "ADAPTIVE", MatchDataPolicy: RemoteFixedBalanceContract.TestOnly, PinnedAdaptivePolicy: true };
         var bindings = await db.MatchPlayerBindings.AsNoTracking().Where(x => x.MatchId == matchId)
             .Select(x => new { x.UserId, x.Participated, x.DisconnectedAtUtc }).ToArrayAsync(ct);
         var participants = bindings.Where(x => x.Participated).ToArray();
-        bool solo = automaticStarted && participants.Length == 1;
+        bool solo = automatic != null && participants.Length == 1;
         var rosterBindings = solo ? participants : bindings;
         if (rosterBindings.Length == 0 || rosterBindings.Any(x => x.DisconnectedAtUtc != null)) return Hold("HOLD_ROSTER_NOT_CURRENT");
         var users = rosterBindings.Select(x => x.UserId).ToArray();
         var roster = AEDV02Plan.Hash(matchId.ToString("D") + "|" + string.Join(',', users.Order().Select(x => x.ToString("D"))));
         var accepted = await telemetry.LoadAcceptedMatchEventsAsync(matchId, ct);
-        if (accepted.Any(x => x.MatchId == matchId && (x.EventType == "AED_V02_CAPTURE_EXCLUDED" ||
+        if (accepted.Any(x => x.MatchId == matchId && (x.EventType == "AED_V02_CAPTURE_EXCLUDED" &&
+            !(godModeAllowed && x.SchemaVersion == "1.3" && x.ValueJson["data"]["exclusion"] == "DEBUG_GOD_MODE") ||
             x.EventType == "AED_V02_CAPTURE_SEAL" && x.ValueJson["data"]["exclusion"] != "NONE"))) return Hold("HOLD_SOURCE_CAPTURE_EXCLUDED");
         var usedReviveTools = new HashSet<Guid>();
         foreach (var revived in accepted.Where(x => x.MatchId == matchId && x.EventType == "PLAYER_REVIVED").OrderBy(x => x.EventSequence))

@@ -1829,6 +1829,19 @@ namespace EchoProtocol.Networking
             }
         }
 
+        private bool FinishedMatchObserved => State == NetworkSessionState.InMatch
+            && (_completedMatchObserved
+                || SalvageRunFinished
+                || SceneManager.GetActiveScene().name == EchoProtocol.Core.GameConstants.SceneResult
+                || NetworkMatchState.Instance != null && NetworkMatchState.Instance.IsEnded);
+
+        private bool TryCloseFinishedMatchForMigration(NetworkRunner runner)
+        {
+            if (!FinishedMatchObserved) return false;
+            CleanupUnexpectedTermination(runner, "Match finished. Create or join a new room.", allowReconnect: false);
+            return true;
+        }
+
         private void CleanupUnexpectedTermination(
             NetworkRunner runner,
             string message,
@@ -1844,12 +1857,8 @@ namespace EchoProtocol.Networking
             _sceneTransitionDisconnectPending = false;
             _matchStartPending = false;
 
-            var matchFinished = State == NetworkSessionState.InMatch
-                && (_completedMatchObserved
-                    || SalvageRunFinished
-                    || SceneManager.GetActiveScene().name == EchoProtocol.Core.GameConstants.SceneResult
-                    || SceneManager.GetActiveScene().name == LobbySceneName
-                    || NetworkMatchState.Instance != null && NetworkMatchState.Instance.IsEnded);
+            var matchFinished = FinishedMatchObserved
+                || State == NetworkSessionState.InMatch && SceneManager.GetActiveScene().name == LobbySceneName;
             if (matchFinished) message = "Match finished. Create or join a new room.";
             var reconnect =
                 allowReconnect
@@ -2087,10 +2096,14 @@ namespace EchoProtocol.Networking
             if (oldRunner == null
                 || hostMigrationToken == null
                 || Runner != oldRunner
-                || _hostMigrationInProgress)
+                || _hostMigrationInProgress
+                || State == NetworkSessionState.ShuttingDown)
             {
                 return;
             }
+
+            // The match can end while the scene fence is waiting.
+            if (TryCloseFinishedMatchForMigration(oldRunner)) return;
 
             _hostMigrationInProgress = true;
             _migrationDeferredPlayerJoins.Clear();
@@ -3390,7 +3403,8 @@ namespace EchoProtocol.Networking
                 return;
             }
 
-            if (_verifiedAdminKick || _verifiedAdminClose) return;
+            if (_verifiedAdminKick || _verifiedAdminClose || State == NetworkSessionState.ShuttingDown) return;
+            if (TryCloseFinishedMatchForMigration(runner)) return;
 
             // A valid HostMigrationToken wins over all pending
             // disconnect cleanup paths.

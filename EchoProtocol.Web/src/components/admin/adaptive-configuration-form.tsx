@@ -206,6 +206,14 @@ export function AdaptiveConfigurationForm({ data, compatibility }: { data: Adapt
     </div></details>
     <details className="panel rounded-lg p-4 sm:p-5"><summary className="admin-section-title">Quy tắc giữa trận</summary><div className="mt-3">
       <p className="muted mb-2 text-sm">Thử nghiệm trên máy chủ · {data.pilotEnabled ? "Đang bật" : "Đang tắt"}</p>
+      <div className="mb-4 text-sm">
+        <label className="flex items-center gap-2 font-medium">
+          <input type="checkbox" disabled={busy} checked={configuration.pilot.allowGodMode ?? false} aria-describedby="adaptive-god-mode-help"
+            onChange={(e) => update({ ...configuration, pilot: { ...configuration.pilot, allowGodMode: e.target.checked } })} />
+          Cho phép AED hoạt động khi bật God Mode
+        </label>
+        <p id="adaptive-god-mode-help" className="muted mt-1">Khi bật và xuất bản, các trận Adaptive mới dùng cấu hình này là trận thử nghiệm. Các trận đó không nhận thưởng và không cập nhật hồ sơ Adaptive, kể cả khi người chơi không bật God Mode.</p>
+      </div>
       <div className="mb-4 space-y-3 rounded border border-[var(--line)] p-3 text-sm">
         <h3 className="font-medium">Xem thử điều chỉnh · Cơ sở nghiên cứu / Thường</h3>
         <p className="muted">Nhập giá trị nền đã khóa và giá trị đang áp dụng. Nấc mới luôn tính từ nền. Khi AI giữ nguyên, trận tiếp tục dùng giá trị đang áp dụng.</p>
