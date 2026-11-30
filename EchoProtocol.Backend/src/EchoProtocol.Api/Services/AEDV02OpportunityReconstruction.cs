@@ -224,9 +224,11 @@ public sealed partial class AEDV02SourceVerifier
         IReadOnlyList<TelemetryEventDocument> accepted, IReadOnlyDictionary<Guid, AEDV02CausalImpact> impacts,
         AEDV02WorldSample latest) => impacts.Where(x => x.Value.Kind == "STALKER_DOWN" &&
             latest.Players.Any(p => p.UserId == x.Value.UserId && p.LifeState == "ALIVE") &&
-            accepted.Any(e => e.EventType == "PLAYER_REVIVED" && e.UserId == x.Value.UserId &&
-                e.ValueJson["context"]["authorityTick"].ToInt64() > x.Value.Tick &&
-                e.ValueJson["context"]["authorityTick"].ToInt64() <= latest.Tick))
+            accepted.Where(e => (e.UserId == x.Value.UserId && e.EventType is "PLAYER_REVIVED" or "PLAYER_ELIMINATED" ||
+                e.EventType == "AED_V02_CAPTURE_EXCLUDED" && e.ValueJson["data"].AsBsonDocument.TryGetValue("debugReviveUserId", out var user) &&
+                user == x.Value.UserId.ToString("D")) && e.ValueJson["context"]["authorityTick"].ToInt64() > x.Value.Tick &&
+                e.ValueJson["context"]["authorityTick"].ToInt64() <= latest.Tick)
+                .OrderBy(e => e.EventSequence).FirstOrDefault()?.EventType == "PLAYER_REVIVED")
         .Select(x => new AEDV02ResolvedOpportunity { Id = "StalkerDown:" + x.Key.ToString("D"),
             UserId = x.Value.UserId, Axis = "Stalker", Resolution = "Failure",
             StartTick = Math.Max(0, x.Value.Tick - 1), EndTick = x.Value.Tick }).ToArray();

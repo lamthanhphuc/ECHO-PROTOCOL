@@ -8,6 +8,7 @@ param(
     [switch]$Shadow,
     [switch]$UseExistingAccounts,
     [switch]$ManualInput,
+    [string]$BackendCandidate,
     [ValidateRange(30,1800)][int]$TimeoutSeconds=1800
 )
 $ErrorActionPreference='Stop'
@@ -17,8 +18,9 @@ $path=[IO.Path]::GetFullPath($StackJson)
 if (!$path.StartsWith($root,[StringComparison]::OrdinalIgnoreCase)) { throw 'Owned disposable stack metadata required.' }
 $stack=Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
 $head=(& rtk proxy git -C $repo rev-parse HEAD | Out-String).Trim()
+$expectedCandidate=if ($BackendCandidate) { $BackendCandidate } else { $head }
 if (!$stack.ready -or $stack.runId -notmatch '^aedv02-[a-z0-9-]{1,48}$' -or !([Uri]$stack.apiUrl).IsLoopback -or
-    $stack.database -ne 'aedv02_native_test' -or $stack.candidate -ne $head) { throw 'A healthy same-candidate local test stack is required.' }
+    $stack.database -ne 'aedv02_native_test' -or $stack.candidate -ne $expectedCandidate) { throw 'A healthy same-candidate local test stack is required.' }
 if ($Usernames.Count -lt 2 -or $Usernames.Count -gt 4 -or $Usernames.Count -ne $Passwords.Count -or
     @($Usernames | Select-Object -Unique).Count -ne $Usernames.Count -or @($Passwords | Where-Object { !$_.Length }).Count) {
     throw 'Two to four distinct identities with nonempty SecureString passwords are required.'

@@ -46,6 +46,14 @@ public sealed partial class AEDV02SourceVerifier(AppDbContext db, ITelemetryEven
         if (accepted.Any(x => x.MatchId == matchId && (x.EventType == "AED_V02_CAPTURE_EXCLUDED" &&
             !(godModeAllowed && x.SchemaVersion == "1.3" && x.ValueJson["data"]["exclusion"] == "DEBUG_GOD_MODE") ||
             x.EventType == "AED_V02_CAPTURE_SEAL" && x.ValueJson["data"]["exclusion"] != "NONE"))) return Hold("HOLD_SOURCE_CAPTURE_EXCLUDED");
+        var debugRevives = new Dictionary<long, Guid>();
+        foreach (var item in accepted.Where(x => x.MatchId == matchId && x.EventType == "AED_V02_CAPTURE_EXCLUDED"))
+        {
+            if (!item.ValueJson["data"].AsBsonDocument.TryGetValue("debugReviveUserId", out var user)) continue;
+            if (!godModeAllowed || !user.IsString || !Guid.TryParseExact(user.AsString, "D", out var revived) ||
+                !users.Contains(revived) || !debugRevives.TryAdd(item.EventSequence, revived))
+                return Hold("HOLD_PLAYER_LIFECYCLE_MISMATCH");
+        }
         var usedReviveTools = new HashSet<Guid>();
         foreach (var revived in accepted.Where(x => x.MatchId == matchId && x.EventType == "PLAYER_REVIVED").OrderBy(x => x.EventSequence))
         {
@@ -225,10 +233,12 @@ public sealed partial class AEDV02SourceVerifier(AppDbContext db, ITelemetryEven
             foreach (var player in sample.Players)
             {
                 var life = "ALIVE";
-                foreach (var item in accepted.Where(x => x.MatchId == matchId && x.UserId == player.UserId && x.EventSequence < frame.Event.EventSequence).OrderBy(x => x.EventSequence))
+                foreach (var item in accepted.Where(x => x.MatchId == matchId && x.EventSequence < frame.Event.EventSequence &&
+                    (x.UserId == player.UserId || debugRevives.TryGetValue(x.EventSequence, out var debugUser) && debugUser == player.UserId)).OrderBy(x => x.EventSequence))
                 {
                     if (item.EventType == "PLAYER_DOWNED") { if (life != "ALIVE") return Hold("HOLD_PLAYER_LIFECYCLE_MISMATCH"); life = "DOWNED"; }
                     else if (item.EventType == "PLAYER_REVIVED") { if (life != "DOWNED") return Hold("HOLD_PLAYER_LIFECYCLE_MISMATCH"); life = "ALIVE"; }
+                    else if (debugRevives.ContainsKey(item.EventSequence)) { if (life != "DOWNED") return Hold("HOLD_PLAYER_LIFECYCLE_MISMATCH"); life = "ALIVE"; }
                     else if (item.EventType == "PLAYER_ELIMINATED") { if (life == "ELIMINATED") return Hold("HOLD_PLAYER_LIFECYCLE_MISMATCH"); life = "ELIMINATED"; }
                 }
                 if (life != player.LifeState) return Hold("HOLD_PLAYER_LIFECYCLE_MISMATCH");

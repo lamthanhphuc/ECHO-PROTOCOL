@@ -18,7 +18,9 @@ internal static class TelemetryV13AEDValidator
             item.ValueJson.ValueKind != JsonValueKind.Object || !item.ValueJson.TryGetProperty("context", out var context) ||
             !item.ValueJson.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object || context.ValueKind != JsonValueKind.Object ||
             !Fields(item.ValueJson, ["context", "data"]) || !Fields(context, ContextFields) ||
-            !Fields(data, [item.EventType == "AED_V02_WORLD_SAMPLE" ? "world" : item.EventType == "AED_V02_ACTION_EFFECT" ? "effect" : item.EventType == "AED_V02_TOOL_CARRIER" ? "carrier" : item.EventType == "AED_V02_CAUSAL_IMPACT" ? "impact" : item.EventType == "AED_V02_RESOURCE_ACTION" ? "action" : item.EventType == "AED_V02_PLAN_COMMIT" ? "commit" : item.EventType is "AED_V02_CAPTURE_EXCLUDED" or "AED_V02_CAPTURE_SEAL" ? "exclusion" : "clue"]) ||
+            !Fields(data, item.EventType == "AED_V02_CAPTURE_EXCLUDED" && data.TryGetProperty("debugReviveUserId", out _)
+                ? ["exclusion", "debugReviveUserId"]
+                : [item.EventType == "AED_V02_WORLD_SAMPLE" ? "world" : item.EventType == "AED_V02_ACTION_EFFECT" ? "effect" : item.EventType == "AED_V02_TOOL_CARRIER" ? "carrier" : item.EventType == "AED_V02_CAUSAL_IMPACT" ? "impact" : item.EventType == "AED_V02_RESOURCE_ACTION" ? "action" : item.EventType == "AED_V02_PLAN_COMMIT" ? "commit" : item.EventType is "AED_V02_CAPTURE_EXCLUDED" or "AED_V02_CAPTURE_SEAL" ? "exclusion" : "clue"]) ||
             !context.TryGetProperty("eventSequence", out var sequence) || !sequence.TryGetInt64(out var seq) || seq <= 0 ||
             !context.TryGetProperty("authorityTick", out var tick) || !tick.TryGetInt64(out var authorityTick) || authorityTick < 0 ||
             !Text(context, "occurrenceKey", out _) || !Text(context, "phase", out var phase) ||
@@ -76,6 +78,8 @@ internal static class TelemetryV13AEDValidator
                 if (!Text(data, "exclusion", out var exclusion) || exclusion is not ("NONE" or "DEBUG_GAMEPLAY" or "DEBUG_GOD_MODE" or "INVENTORY_LINEAGE_INVALID" or "SOURCE_INCOMPLETE") ||
                     item.EventType == "AED_V02_CAPTURE_EXCLUDED" && exclusion == "NONE" ||
                     item.EventType == "AED_V02_CAPTURE_SEAL" && exclusion == "DEBUG_GOD_MODE") return false;
+                if (data.TryGetProperty("debugReviveUserId", out _) && (exclusion != "DEBUG_GOD_MODE" ||
+                    !Text(data, "debugReviveUserId", out var user) || !Guid.TryParseExact(user, "D", out var id) || id == Guid.Empty)) return false;
             }
             else
             {

@@ -96,6 +96,25 @@ public sealed class AEDV02CauseDrivenSelectionTests
     }
 
     [Fact]
+    public void DebugSelfReviveCannotTurnAnOldDownIntoReliefAfterALaterTeammateRevive()
+    {
+        var user = Guid.NewGuid();
+        var events = new EchoProtocol.Api.Data.Telemetry.TelemetryEventDocument[] {
+            new() { EventType = "AED_V02_CAPTURE_EXCLUDED", EventSequence = 1,
+                ValueJson = new MongoDB.Bson.BsonDocument {
+                    ["data"] = new MongoDB.Bson.BsonDocument { ["exclusion"] = "DEBUG_GOD_MODE", ["debugReviveUserId"] = user.ToString("D") },
+                    ["context"] = new MongoDB.Bson.BsonDocument { ["authorityTick"] = 22 } } },
+            new() { EventType = "PLAYER_REVIVED", EventSequence = 2, UserId = user,
+                ValueJson = new MongoDB.Bson.BsonDocument { ["context"] = new MongoDB.Bson.BsonDocument { ["authorityTick"] = 25 } } }
+        };
+        var impact = new AEDV02CausalImpact { Kind = "STALKER_DOWN", UserId = user, Tick = 20 };
+        var impacts = new Dictionary<Guid, AEDV02CausalImpact> { [Guid.NewGuid()] = impact };
+        var latest = new AEDV02WorldSample { Tick = 30, Players = [new() { UserId = user, LifeState = "ALIVE" }] };
+        var method = typeof(AEDV02SourceVerifier).GetMethod("RevivedStalkerDowns", BindingFlags.Static | BindingFlags.NonPublic)!;
+        Assert.Empty((AEDV02ResolvedOpportunity[])method.Invoke(null, [events, impacts, latest])!);
+    }
+
+    [Fact]
     public void EveryPlanKeyHasARelevantEvidenceAndValidSingleStepPlanPath()
     {
         var normal = AEDV02Plan.Normal();

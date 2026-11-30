@@ -52,6 +52,39 @@ namespace EchoProtocol.Networking.Authority
         {
             if (_v02OnlyAllowedGodMode) HoldV02Source("HOLD_GOD_MODE_STATE_CHANGED", true);
         }
+
+        internal bool TryRecordV02DebugRevive(PlayerRef player)
+        {
+            if (!V02GodModeAllowed || !_researchCaptureEnabled || !_telemetryMatchActive || !HasStateAuthority ||
+                NetworkMatchState.Instance is not { IsEnded: false } || !TryResolveBackendUser(player, out var user) ||
+                _telemetry.Phase8LifecycleAdapter == null) return false;
+            return _telemetry.Phase8LifecycleAdapter.EmitAEDV02DebugRevive(
+                $"v02:debug-revive:{user:D}:{CurrentAuthorityTick}", DateTime.UtcNow, _currentTelemetryPhase, user);
+        }
+
+        internal bool TrySelectV02DebugPickup(NetworkPlayerInteractor interactor, PlayerRef player, int toolId)
+        {
+            if (!V02GodModeAllowed || !HasStateAuthority || !_telemetryMatchActive || !_researchCaptureEnabled ||
+                V02CaptureExclusion != "NONE" || NetworkMatchState.Instance is not { IsEnded: false } ||
+                interactor == null || !interactor.TryGetComponent<LobbyPlayerState>(out var state) ||
+                state.ToolId != 0 || state.CarriedCoreId.IsValid || _bootstrap?.Runner == null) return false;
+            int zone = Math.Min(AEDV02PhaseMap.LogicalPhase(_currentTelemetryPhase), 3);
+            foreach (var pickup in FindObjectsByType<NetworkInteractable>()
+                .Where(x => x.Object != null && x.Object.IsValid && x.Object.HasStateAuthority && x.Runner == _bootstrap.Runner &&
+                    (x is NetworkToolPickup scanner && scanner.ToolId == toolId && !scanner.IsPickedUp ||
+                     x is NetworkTeamToolPickup team && team.ToolId == toolId && team.IsAvailable))
+                .OrderBy(x => (x.transform.position - interactor.transform.position).sqrMagnitude))
+            {
+                if (!_aedPhase8Source.TryGetLatestTool(pickup.Object.Id.ToString(), out var tool) || tool.Location != "World" ||
+                    tool.Zone != zone || tool.SourceTick >= CurrentAuthorityTick) continue;
+                var context = new InteractionContext(interactor, pickup, player);
+                if (!pickup.TryExecuteV02DebugPickup(context)) continue;
+                InvalidateV02GodModeSource();
+                Debug.Log($"[AED_V02][QA_TOOL_PICKUP] player={player} tool={toolId} object={pickup.Object.Id}");
+                return true;
+            }
+            return false;
+        }
         private void TrySealV02Capture(DateTime occurredAtUtc)
         {
             var settings = ScenarioConfigAuthorityRuntime.Instance?.RuntimeSettings;

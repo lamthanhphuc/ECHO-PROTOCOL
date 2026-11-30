@@ -830,10 +830,10 @@ namespace EchoProtocol.Networking
         public void RequestDebugTeamTool(
             int toolId)
         {
-            if (!CanOverrideDebugTeamTool(DebugGodMode, DebugGodModeUsesNormalTeamTools)) return;
             if (Object == null
                 || !Object.IsValid
                 || !Object.HasInputAuthority
+                || !DebugGodMode
                 || !IsDebugTeamToolId(toolId))
             {
                 return;
@@ -869,6 +869,13 @@ namespace EchoProtocol.Networking
         private void SetDebugTeamToolAuthoritative(
             int toolId)
         {
+            if (DebugGodMode && DebugGodModeUsesNormalTeamTools && IsDebugTeamToolId(toolId))
+            {
+                if (!CanInitiateAction || MatchAuthorityRuntime.Instance?.TrySelectV02DebugPickup(
+                    GetComponent<NetworkPlayerInteractor>(), Object.InputAuthority, toolId) != true)
+                    Debug.LogWarning($"[DebugGodMode] QA pickup unavailable: player={Object.InputAuthority} tool={toolId}; requires an empty slot and available zone stock.");
+                return;
+            }
             if (!CanOverrideDebugTeamTool(DebugGodMode, DebugGodModeUsesNormalTeamTools)
                 || !IsDebugTeamToolId(toolId))
             {
@@ -943,7 +950,8 @@ namespace EchoProtocol.Networking
             }
 
             var authority = MatchAuthorityRuntime.Instance;
-            if (!DebugGodMode && authority?.V02GodModeAllowed == true && !CanInitiateAction)
+            if (!DebugGodMode && authority?.V02GodModeAllowed == true && !CanInitiateAction &&
+                (!IsDowned || !authority.TryRecordV02DebugRevive(Object.InputAuthority)))
                 return;
 
             DebugGodMode = !DebugGodMode;

@@ -112,7 +112,17 @@ namespace EchoProtocol.Networking
                 ? _runtimeInteractionNoiseOrigin.position
                 : InteractionOrigin.position;
 
-        public InteractionValidationResult ValidateInteraction(in InteractionContext context)
+        public InteractionValidationResult ValidateInteraction(in InteractionContext context) => ValidateInteraction(context, false);
+
+        internal bool TryExecuteV02DebugPickup(in InteractionContext context)
+        {
+            if (this is not (NetworkTeamToolPickup or EchoProtocol.Tools.Scanner.NetworkToolPickup) ||
+                ValidateInteraction(context, true) != InteractionValidationResult.Accepted) return false;
+            ExecuteAuthoritative(context);
+            return true;
+        }
+
+        private InteractionValidationResult ValidateInteraction(in InteractionContext context, bool ignoreDistance)
         {
             if (!Object.HasStateAuthority) return InteractionValidationResult.InvalidTarget;
             if (MonsterToolCarrierId.IsValid) return InteractionValidationResult.InvalidTargetState;
@@ -120,7 +130,7 @@ namespace EchoProtocol.Networking
             var requesterPosition = context.Requester.transform.position;
             var targetPosition = GetClosestInteractionPoint(requesterPosition);
             var sqrDistance = (requesterPosition - targetPosition).sqrMagnitude;
-            if (sqrDistance > InteractionDistance * InteractionDistance)
+            if (!ignoreDistance && sqrDistance > InteractionDistance * InteractionDistance)
             {
                 return InteractionValidationResult.OutOfRange;
             }
