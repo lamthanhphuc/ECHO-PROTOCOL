@@ -193,7 +193,9 @@ namespace EchoProtocol.UI.HUD
             bool zone2Available = stage > Zone2MissionStage.Zone1CoreObjective;
 
             if (!zone2Available)
-                _compactText.text = $"<color=#7EA6A4><b>Khu vực 01</b></color>  [J] Nhiệm vụ\nCore {placed}/{required}";
+                _compactText.text = EchoProtocol.Settings.GameLanguage.Choose(
+                    $"<color=#7EA6A4><b>Khu vực 01</b></color>  [J] Nhiệm vụ\nTìm lõi năng lượng · {placed}/{required}",
+                    $"<color=#7EA6A4><b>Area 01</b></color>  [J] Objectives\nFind energy cores · {placed}/{required}");
             else if (stage == Zone2MissionStage.FindSecurityTerminal)
                 _compactText.text = "<color=#7EA6A4><b>Khu vực 02</b></color>  [J] Nhiệm vụ\nTìm trạm an ninh";
             else if (stage == Zone2MissionStage.RepairRelays)

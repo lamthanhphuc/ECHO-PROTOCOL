@@ -103,7 +103,9 @@ namespace EchoProtocol.Networking
             {
                 match.TryGetObjectiveProgress(out int current, out int required);
                 title = GameLanguage.Choose("Nhiệm vụ 1 · Khôi phục nguồn điện", "Objective 1 · Restore power");
-                detail = GameLanguage.Choose($"Tìm và nạp lõi vào hai trạm cấp điện: {current}/{required}", $"Find and insert cores into both power stations: {current}/{required}");
+                detail = GameLanguage.Choose(
+                    $"Tìm lõi năng lượng, rồi nạp vào cả hai trạm cấp điện. {current}/{required}",
+                    $"Find energy cores and load both power stations. {current}/{required}");
                 progress = required > 0 ? current / (float)required : 0f;
             }
             else if (match.CurrentPhase == NetworkMatchPhase.Zone2Objective)

@@ -182,6 +182,14 @@ namespace EchoProtocol.UI.HUD
         private string _lastCoreProgressLogKey;
         private string _lastCoreProgressFailureKey;
 
+        private static string DescribeFirstPowerObjective(bool hasProgress, int placed, int required)
+        {
+            var instruction = GameLanguage.Choose(
+                "Tìm lõi năng lượng, rồi nạp vào trạm cấp điện.",
+                "Find energy cores and load them into the power stations.");
+            return hasProgress ? $"{instruction}  {placed}/{required}" : instruction;
+        }
+
         private bool TryGetCoreObjectiveProgress(out int placed, out int required)
         {
             placed = 0;
@@ -268,9 +276,7 @@ namespace EchoProtocol.UI.HUD
                     case EchoProtocol.MatchFlow.Zone2MissionStage.Zone1CoreObjective:
                         SetPhaseBadge("ZONE 1", "#00E5FF");
                         bool hasCoreProgress = TryGetCoreObjectiveProgress(out int placed, out int required);
-                        string coreProgressText = hasCoreProgress
-                            ? $"Lắp lõi năng lượng vào trạm cấp điện    {placed}/{required}"
-                            : "Đang đồng bộ tiến độ Core với Host...";
+                        string coreProgressText = DescribeFirstPowerObjective(hasCoreProgress, placed, required);
                         SetObjective(
                             "Khôi phục nguồn điện",
                             coreProgressText,
@@ -396,9 +402,7 @@ namespace EchoProtocol.UI.HUD
                 case MatchPhase.ExploreCore:
                     SetPhaseBadge("PHASE 1 // COLLECT ENERGY CORES", "#00E5FF");
                     bool hasCoreProgress = TryGetCoreObjectiveProgress(out int placed, out int required);
-                    string coreProgressText = hasCoreProgress
-                        ? $"Lắp lõi năng lượng vào trạm cấp điện    {placed}/{required}"
-                        : "Đang đồng bộ tiến độ Core với Host...";
+                    string coreProgressText = DescribeFirstPowerObjective(hasCoreProgress, placed, required);
                     SetObjective(
                         "Khôi phục nguồn điện",
                         coreProgressText,

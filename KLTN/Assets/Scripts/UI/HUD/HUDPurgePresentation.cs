@@ -175,14 +175,20 @@ namespace EchoProtocol.UI.HUD
             }
             else if (mission != null && mission.Ready)
             {
-                if (_lastBurned < 0) _objectiveUntil = now + 5f;
+                var match = NetworkMatchState.Instance;
+                bool openingBlocked = match != null && match.Object != null && match.Object.IsValid
+                    && !match.IsGameplayReleased;
+                bool gameplayActive = active && !openingBlocked;
+                if (gameplayActive && _objectiveUntil <= 0f) _objectiveUntil = now + 7f;
                 if (ProgressAdvanced(_lastBurned, mission.Burned)) _pendingProgress = true;
                 _lastBurned = mission.Burned;
-                if (_pendingProgress && active) { _objectiveUntil = now + 4f; _pendingProgress = false; }
-                _objective.Label.text = (_lastBurned == 0 ? L("PURGE PROTOCOL", "PURGE PROTOCOL") : L("ĐÃ THANH TẨY", "PURGED"))
-                    + $"  {_lastBurned}/{AlienHuntMission.AlienCount}\n"
-                    + L("[J] Nhiệm vụ", "[J] Objectives");
-                Fade(_objective, active && now < _objectiveUntil);
+                if (_pendingProgress && gameplayActive) { _objectiveUntil = now + 4f; _pendingProgress = false; }
+                _objective.Label.text = _lastBurned == 0
+                    ? L("Tìm thịt làm mồi.\nĐặt gần ổ Alien · [J] Nhiệm vụ",
+                        "Find meat for bait.\nPlace it by a nest · [J] Objectives")
+                    : L("ĐÃ THANH TẨY", "PURGED") + $"  {_lastBurned}/{AlienHuntMission.AlienCount}\n"
+                        + L("[J] Nhiệm vụ", "[J] Objectives");
+                Fade(_objective, gameplayActive && now < _objectiveUntil);
                 UpdateHeld(mission, active);
                 UpdateMissionDetails(mission);
             }
