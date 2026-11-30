@@ -90,7 +90,7 @@ public sealed class AEDV02Controller(AppDbContext db, AEDV02SourceVerifier sourc
             cache.Set(key, new AdaptiveSourceStatus(matchId, sourceStatus, clock.GetUtcNow().UtcDateTime), TimeSpan.FromHours(2));
         if (!result.IsSuccess) return Respond(result);
         var source = result.Data!;
-        var profile = await HistoricalProfile(matchId, source.PlayerPressure.Keys.ToArray(), source.SceneManifestFingerprint, ct);
+        cache.TryGetValue<AEDV02HistoricalProfile>(HistoryKey(matchId, source.PlayerPressure.Keys, source.SceneManifestFingerprint), out var profile);
         var supportRows = await db.AEDV02Decisions.AsNoTracking().Where(x => x.MatchId == matchId && x.ApprovalStatus == "APPROVED" &&
             x.ApplyStatus != "ABORTED" && x.ChangedKey == "SupportTool").ToArrayAsync(ct);
         var supportKinds = supportRows.Select(x => JsonSerializer.Deserialize<AEDV02DecisionRequest>(x.ProposalJson)?.Support?.Kind).ToArray();
@@ -99,7 +99,7 @@ public sealed class AEDV02Controller(AppDbContext db, AEDV02SourceVerifier sourc
                 source.PressureComponents[x.Key], source.PressureComplete ? EchoProtocol.AI.Common.AED.AEDV02PilotPolicy.Tier(x.Value) : -1, source.PressureEpisodeIds[x.Key])).ToArray(), source.RecentDownUsers,
             source.SafeWindow, source.LogicalPhase, source.Zone, source.PhaseName, source.PlanRevision, source.PlanFingerprint, source.SourceEndedAtUtc,
             source.PressureComplete, source.MissingChannels, source.CabinetClueEventIds, source.TeamPressureStatus,
-            source.OpportunityContractVersion, source.TeamPressureTier, source.TeamPressureSeverity, profile.IncreaseAxes, source.ResourceNeeds, source.SupportSafeWindow,
+            source.OpportunityContractVersion, source.TeamPressureTier, source.TeamPressureSeverity, profile?.IncreaseAxes, source.ResourceNeeds, source.SupportSafeWindow,
             Math.Max(0, policy.OrdinarySupportQuota - supportKinds.Count(x => x == "ORDINARY")),
             Math.Max(0, policy.EmergencySupportQuota - supportKinds.Count(x => x == "EMERGENCY")),
             supportRows.Length == 0 ? null : supportRows.Max(x => x.CreatedAtUtc).AddSeconds(policy.SupportCooldownSeconds), source.ResolvedOpportunities)));
@@ -115,18 +115,34 @@ public sealed class AEDV02Controller(AppDbContext db, AEDV02SourceVerifier sourc
             binding.Status is not (MatchAuthorityStatus.Lobby or MatchAuthorityStatus.InMatch) ||
             !await db.AEDV02SceneContents.AnyAsync(x => x.Fingerprint == sceneFingerprint, ct) ||
             await db.MatchPlayerBindings.AnyAsync(x => x.MatchId == matchId && x.DisconnectedAtUtc != null, ct)) return Conflict();
-        var users = await db.MatchPlayerBindings.Where(x => x.MatchId == matchId).Select(x => x.UserId).ToArrayAsync(ct);
-        return Ok(ApiResponse<AEDV02HistoricalProfile>.Ok(await HistoricalProfile(matchId, users, sceneFingerprint, ct)));
+        var players = await db.MatchPlayerBindings.AsNoTracking().Where(x => x.MatchId == matchId)
+            .Select(x => new { x.UserId, x.Participated }).ToArrayAsync(ct);
+        var participants = players.Where(x => x.Participated).ToArray();
+        var users = (binding.StartedAtUtc != null && binding.BalanceBuildVersion != null && participants.Length == 1
+            ? participants : players).Select(x => x.UserId).ToArray();
+        var key = HistoryKey(matchId, users, sceneFingerprint);
+        if (!cache.TryGetValue<AEDV02HistoricalProfile>(key, out var profile) || profile == null)
+        {
+            profile = await HistoricalProfile(matchId, users, sceneFingerprint, ct);
+            cache.Set(key, profile, TimeSpan.FromMinutes(5));
+        }
+        return Ok(ApiResponse<AEDV02HistoricalProfile>.Ok(profile));
     }
+    private static string HistoryKey(Guid match, IEnumerable<Guid> users, string scene) =>
+        $"aed-v02-history:{match:D}:{scene}:{string.Join(',', users.Order())}";
+
     private async Task<AEDV02HistoricalProfile> HistoricalProfile(Guid match, Guid[] users, string scene, CancellationToken ct)
     {
         var axes = new List<string>();
         if (users.Length is >= 1 and <= 4)
-            foreach (string axis in EchoProtocol.AI.Common.AED.AEDV02PilotOpportunities.HistoricalIncreaseAxes)
+        {
+            var history = await new AEDV02HistoricalCompetenceService(db, telemetry, clock).ReadAxesAsync(match, users, scene,
+                EchoProtocol.AI.Common.AED.AEDV02PilotOpportunities.HistoricalIncreaseAxes, ct);
+            foreach (var (axis, players) in history)
             {
-                var history = await new AEDV02HistoricalCompetenceService(db, telemetry, clock).ReadAsync(match, users, scene, axis, ct);
-                if (history.Count == users.Length && history.Values.All(x => x.ReadyForIncrease)) axes.Add(axis);
+                if (players.Count == users.Length && players.Values.All(x => x.ReadyForIncrease)) axes.Add(axis);
             }
+        }
         return new(EchoProtocol.AI.Common.AED.AEDV02PilotOpportunities.Version,
             EchoProtocol.AI.Common.AED.AEDV02PilotOpportunities.ComparisonContext(scene, users.Length), axes.ToArray());
     }

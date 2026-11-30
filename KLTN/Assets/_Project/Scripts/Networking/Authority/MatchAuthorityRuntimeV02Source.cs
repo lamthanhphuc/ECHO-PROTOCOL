@@ -158,7 +158,9 @@ namespace EchoProtocol.Networking.Authority
             { _v02CarrierEvidenceReason = "TOOL_CARRIER_EMISSION_FAILED"; _v02CarrierEvidenceInvalid = true; }
         }
 
-        private void TickV02WorldSource(NetworkMatchState matchState)
+        internal void CaptureV02ScannerWorld() => TickV02WorldSource(NetworkMatchState.Instance, captureOnly: true);
+
+        private void TickV02WorldSource(NetworkMatchState matchState, bool captureOnly = false)
         {
             var settings = ScenarioConfigAuthorityRuntime.Instance?.RuntimeSettings;
             var runner = _bootstrap?.Runner;
@@ -181,8 +183,9 @@ namespace EchoProtocol.Networking.Authority
                         DateTime.UtcNow, _currentTelemetryPhase, V02CaptureExclusion, out _, out _);
                 HoldV02Source("HOLD_SOURCE_CAPTURE_EXCLUDED", true); return;
             }
-            if (tick < _v02NextWorldTick) return;
-            _v02NextWorldTick = tick + runner.TickRate;
+            if ((!captureOnly && tick < _v02NextWorldTick) ||
+                (_v02WorldTicks.Count > 0 && _v02WorldTicks.Last() >= tick)) return;
+            if (!captureOnly || _v02NextWorldTick <= tick) _v02NextWorldTick = tick + runner.TickRate;
             if (!TryBuildV02World(matchState, out var sample, out var reason)) { HoldV02Source(reason, true); return; }
             string context = sample.PhaseOrdinal + ":" + sample.PlanRevision + ":" + sample.RosterIdentity;
             if (_v02CaptureContext != context)
@@ -196,7 +199,7 @@ namespace EchoProtocol.Networking.Authority
             while (_v02WorldTicks.Count != 0 && tick - _v02WorldTicks.Peek() >
                 runner.TickRate * (_v02Configuration?.windowSeconds ?? AEDV02PilotPolicy.WindowSeconds)) _v02WorldTicks.Dequeue();
             _telemetry.TryFlushNow();
-            if (_v02SourcePolling || tick < _v02NextSourcePollTick) return;
+            if (captureOnly || _v02SourcePolling || tick < _v02NextSourcePollTick) return;
             var end = _v02WorldTicks.Where(x => tick - x >= 2 * runner.TickRate).DefaultIfEmpty(-1).Max();
             bool emergency = sample.Players.Any(x => x.LifeState == "DOWNED");
             if (end < 0 || end - _v02WorldTicks.Peek() < runner.TickRate * (emergency ? AEDV02PilotOpportunities.ScarcityMinimumSeconds
@@ -220,6 +223,11 @@ namespace EchoProtocol.Networking.Authority
                 // Keep the approved request's evidence stable while revalidation still checks freshness and exclusions.
                 if (_v02DecisionBusy) return;
                 LastVerifiedV02Source = response.Data.data;
+                if (LastVerifiedV02Source.increaseAxes == null && Time.unscaledTime >= _v02NextHistoryRequestAt)
+                {
+                    _v02NextHistoryRequestAt = Time.unscaledTime + 60f;
+                    _ = WarmV02History(api, match, request.sceneManifestFingerprint);
+                }
                 // Shadow retains the verified diagnostic; only an approved policy envelope can feed gameplay pressure.
                 if (!LastVerifiedV02Source.pressureComplete) AEDv2Authority.InvalidateV02Source();
                 else if (AEDv2Authority.TryGetV02(match, out _, out _))
@@ -232,6 +240,14 @@ namespace EchoProtocol.Networking.Authority
             }
             catch (Exception ex) { if (V02SourceResponseCurrent(match, context, generation)) HoldV02Source("HOLD_SOURCE_REQUEST_FAILED:" + ex.GetType().Name); }
             finally { if (generation == _v02SourceGeneration) _v02SourcePolling = false; }
+        }
+
+        private float _v02NextHistoryRequestAt;
+
+        private static async System.Threading.Tasks.Task WarmV02History(AEDV02ApiService api, Guid match, string scene)
+        {
+            try { await api.Profile(match, scene); }
+            catch (Exception ex) { Debug.LogWarning("[AED_V02] Historical profile unavailable: " + ex.GetType().Name); }
         }
         private bool V02SourceResponseCurrent(Guid match, string context, int generation) =>
             MatchId == match && HasStateAuthority && _telemetryMatchActive && _researchCaptureEnabled &&
@@ -252,6 +268,7 @@ namespace EchoProtocol.Networking.Authority
         }
         private void ResetV02WorldSource()
         {
+            _v02NextHistoryRequestAt = 0;
             EchoProtocol.TeamTools.TeamToolWorldSpawn.ResetV02(_v02CaptureMatch);
             _v02SourceGeneration++; _v02CaptureMatch = Guid.Empty; _v02CaptureContext = null; _v02NextWorldTick = 0;
             _v02NextSourcePollTick = 0; _v02SourcePolling = false; _v02WorldTicks.Clear(); LastVerifiedV02Source = null;

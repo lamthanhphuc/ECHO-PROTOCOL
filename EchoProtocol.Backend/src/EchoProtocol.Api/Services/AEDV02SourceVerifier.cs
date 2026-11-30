@@ -208,7 +208,8 @@ public sealed partial class AEDV02SourceVerifier(AppDbContext db, ITelemetryEven
                 {
                     var entry = manifest.Markers.SingleOrDefault(x => x.Id == "Z" + (marker?.Zone ?? tool.Zone) + "_ENTRY");
                     if (entry == null) return Hold("HOLD_SUPPLY_ROUTE_INVALID");
-                    if (!reachability([entry.X, entry.Y, entry.Z], [tool.X, tool.Y, tool.Z], sample.Doors).HasValue) return Hold("HOLD_SUPPLY_ROUTE_INVALID");
+                    if (!reachability([entry.X, entry.Y, entry.Z], [tool.X, tool.Y, tool.Z], sample.Doors).HasValue)
+                        resourceAccessUnverified = true;
                 }
                 else if (marker == null || marker.Zone != tool.Zone || tool.Origin == "PlayerDrop" ||
                     Math.Abs(marker.X - tool.X) > .5 || Math.Abs(marker.Y - tool.Y) > 1 || Math.Abs(marker.Z - tool.Z) > .5 ||

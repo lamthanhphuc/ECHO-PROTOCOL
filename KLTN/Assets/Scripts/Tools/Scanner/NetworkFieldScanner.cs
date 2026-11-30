@@ -752,6 +752,7 @@ namespace EchoProtocol.Tools.Scanner
                     ScanCandidate(c.TargetId, SourceComponent(c), c.WorldPosition, c.IsAvailableInWorld, false, 0,
                         occlusion.TryGetValue(c.TargetId, out var blocked) && blocked)).ToArray(),
                     result.HasTarget ? new[] { result.TargetId } : Array.Empty<int>());
+                if (V02LastScan != null) MatchAuthorityRuntime.Instance?.CaptureV02ScannerWorld();
 
                 RpcReceiveCoreResult(
                     requester,
@@ -779,6 +780,7 @@ namespace EchoProtocol.Tools.Scanner
                     ScanCandidate(c.TargetId, c is Component component ? component : (c as StalkerMotionScannableAdapter)?.Source,
                         c.WorldPosition, c.IsActiveTarget, c.IsMoving, c.CurrentSpeed, false)).ToArray(),
                     new[] { b0, b1, b2 }.Where(b => b.IsValid).Select(b => b.TargetId).ToArray());
+                if (V02LastScan != null) MatchAuthorityRuntime.Instance?.CaptureV02ScannerWorld();
 
                 RpcReceiveMotionResult(
                     requester,
