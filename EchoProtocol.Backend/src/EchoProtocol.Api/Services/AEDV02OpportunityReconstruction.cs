@@ -42,18 +42,38 @@ public sealed partial class AEDV02SourceVerifier
             if (impact.Kind == "MINION_SLOW" && (impact.UntilTick <= impact.Tick || consequence.SlowUntilTick != impact.UntilTick)) return false;
             if (impact.Kind == "MINION_CORE_DROP" && (!victim.ObjectiveUnitId.StartsWith("core:", StringComparison.Ordinal) ||
                 consequence.ObjectiveState == "OPERATING" && consequence.ObjectiveUnitId == victim.ObjectiveUnitId)) return false;
-            if (impact.Kind == "MINION_TOOL_LOSS" && (!accepted.Any(e => e.EventType == "TEAM_TOOL_LIFECYCLE" &&
+            if (impact.Kind == "MINION_TOOL_LOSS")
+            {
+                var inventoryDrop = accepted.FirstOrDefault(e => e.MatchId == item.MatchId && e.EventType == "TEAM_TOOL_LIFECYCLE" &&
                     e.EventSequence > before.Event.EventSequence && e.EventSequence < item.EventSequence &&
                     e.ValueJson["context"]["authorityTick"].ToInt64() == impact.Tick &&
                     e.ValueJson["data"]["action"] == "DROP" &&
                     e.ValueJson["data"]["parentInstanceId"] == victim.HeldToolInstanceId &&
                     e.ValueJson["data"]["instanceId"] == impact.ToolInstanceId &&
                     e.ValueJson["data"]["toolId"].ToInt32() == impact.ToolId &&
-                    e.ValueJson["data"]["ownerUserId"] == impact.UserId.ToString("D")) ||
-                !after.World.Tools.Any(x => x.InstanceId == impact.ToolInstanceId && x.ToolId == impact.ToolId && x.CarrierMinionId == impact.EntityId) ||
-                !accepted.Any(x => x.EventType == "AED_V02_TOOL_CARRIER" && x.EventSequence < item.EventSequence &&
-                    x.ValueJson["data"]["carrier"]["ToolInstanceId"] == impact.ToolInstanceId &&
-                    x.ValueJson["data"]["carrier"]["MinionNetworkId"] == impact.EntityId && x.ValueJson["data"]["carrier"]["Action"] == "STEAL"))) return false;
+                    e.ValueJson["data"]["ownerUserId"] == impact.UserId.ToString("D"));
+                if (inventoryDrop == null) return false;
+                var tool = after.World.Tools.SingleOrDefault(x => x.InstanceId == impact.ToolInstanceId && x.ToolId == impact.ToolId);
+                if (tool == null || tool.Location != "World" || tool.OwnerUserId != null) return false;
+                var transitions = accepted.Where(e => e.MatchId == item.MatchId && e.EventType == "AED_V02_TOOL_CARRIER" &&
+                    e.EventSequence > inventoryDrop.EventSequence && e.EventSequence < after.Event.EventSequence &&
+                    e.ValueJson["data"]["carrier"]["ToolInstanceId"] == impact.ToolInstanceId).OrderBy(e => e.EventSequence).ToArray();
+                bool Matches(TelemetryEventDocument e, string action, long fromTick, long toTick)
+                {
+                    var carrier = e.ValueJson["data"]["carrier"];
+                    long tick = carrier["Tick"].ToInt64();
+                    return e.SchemaVersion == "1.3" && e.ValueJson["context"]["phase"] == latest.PhaseName &&
+                        tick == e.ValueJson["context"]["authorityTick"].ToInt64() && tick >= fromTick && tick <= toTick &&
+                        carrier["MinionNetworkId"] == impact.EntityId && carrier["Action"] == action;
+                }
+                if (transitions.Length == 0 || transitions[0].EventSequence >= item.EventSequence ||
+                    !Matches(transitions[0], "STEAL", impact.Tick, impact.Tick)) return false;
+                bool stillCarried = transitions.Length == 1 && tool.CarrierMinionId == impact.EntityId;
+                // A short carry can end before the next world sample, but the authoritative DROP must complete the same handoff.
+                bool releasedBetweenSamples = transitions.Length == 2 && transitions[1].EventSequence > item.EventSequence &&
+                    Matches(transitions[1], "DROP", impact.Tick, after.World.Tick) && tool.CarrierMinionId.Length == 0;
+                if (!stillCarried && !releasedBetweenSamples) return false;
+            }
             impacts.Add(item.Id, impact);
         }
         if (frames.All(x => x.Sample.OpportunityContractVersion == AEDV02PilotOpportunities.Version))
