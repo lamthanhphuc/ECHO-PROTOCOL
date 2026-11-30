@@ -377,6 +377,47 @@ public sealed class MatchAuthorityServiceTests
     }
 
     [Theory]
+    [InlineData(true, true, "ADAPTIVE", "STANDARD")]
+    [InlineData(false, true, "ADAPTIVE", "STANDARD")]
+    [InlineData(true, false, "FIXED", "STANDARD")]
+    public async Task PreparedGodModeConfigurationPreservesStandardRewardsForAdaptiveMatches(
+        bool allowGodMode, bool supportsAdaptive, string mode, string dataPolicy)
+    {
+        await using var db = CreateDb();
+        var service = CreateService(db, remoteEnabled: false, new AEDV02PilotSettings { Enabled = true });
+        db.AdaptiveConfigurationVersions.Add(new AdaptiveConfigurationVersion
+        {
+            Version = "AED_ADMIN_GOD_MODE", Compatibility = "0.1.0", Revision = 1,
+            ConfigurationJson = System.Text.Json.JsonSerializer.Serialize(new { Enabled = true,
+                Pilot = AdaptiveConfigurationService.DefaultPilot with { AllowGodMode = allowGodMode } })
+        });
+        await db.SaveChangesAsync();
+        var host = Guid.NewGuid();
+        var matchId = await CreateBoundHostMatch(service, host, "god-mode-test");
+        var request = V2Request("AUTO");
+        request.PrepareBalance = true;
+        request.SupportsRelativeAdaptiveV02 = supportsAdaptive;
+        request.GameVersion = "0.1.0";
+        var prepared = await service.StartV2Async(host, matchId, request, CancellationToken.None);
+        Assert.True(prepared.IsSuccess, prepared.Message);
+        Assert.Equal(mode, prepared.Data!.ResolutionMode);
+        Assert.Equal(dataPolicy, prepared.Data.MatchDataPolicy);
+        var pinnedPolicy = (await db.MatchAuthorityBindings.SingleAsync(x => x.MatchId == matchId)).AdaptivePolicyConfigVersion;
+        Assert.Equal(supportsAdaptive ? "AED_ADMIN_GOD_MODE" : null, pinnedPolicy);
+
+        request.PrepareBalance = false;
+        request.ResolutionMode = mode;
+        var started = await service.StartV2Async(host, matchId, request, CancellationToken.None);
+        Assert.True(started.IsSuccess, started.Message);
+        Assert.Equal(dataPolicy, started.Data!.MatchDataPolicy);
+        var binding = await db.MatchAuthorityBindings.SingleAsync(x => x.MatchId == matchId);
+        Assert.Equal(mode, binding.ResolutionMode);
+        Assert.Equal(dataPolicy, binding.MatchDataPolicy);
+        Assert.Equal(pinnedPolicy, binding.AdaptivePolicyConfigVersion);
+        Assert.Equal("0.1.0", binding.BalanceBuildVersion);
+    }
+
+    [Theory]
     [InlineData(false, true, "ADAPTIVE")]
     [InlineData(true, false, "FIXED")]
     [InlineData(true, true, "ADAPTIVE")]
@@ -885,7 +926,7 @@ public sealed class MatchAuthorityServiceTests
     }
 
     [Fact]
-    public async Task SameRosterUser_RebindMovesActorWithoutCreatingDuplicate()
+    public async Task SameRosterUser_ActiveActorCannotBeReboundButDisconnectedReconnectIsIdempotent()
     {
         await using var db = CreateDb();
         var service = CreateService(db);
@@ -909,17 +950,25 @@ public sealed class MatchAuthorityServiceTests
         await BindAsync(
             service,
             hostId,
-            playerId,
+            hostId,
             matchId,
             "duplicate-user-room",
             1);
+
+        await BindAsync(
+            service,
+            hostId,
+            playerId,
+            matchId,
+            "duplicate-user-room",
+            2);
 
         var secondProof = await service.IssueJoinProofAsync(
             playerId,
             matchId,
             new IssueJoinProofRequest
             {
-                FusionActorNumber = 2,
+                FusionActorNumber = 3,
                 FusionSessionName = "duplicate-user-room"
             },
             CancellationToken.None);
@@ -931,18 +980,59 @@ public sealed class MatchAuthorityServiceTests
             matchId,
             new BindMatchPlayerRequest
             {
-                FusionActorNumber = 2,
+                FusionActorNumber = 3,
                 JoinProof = secondProof.Data!.Proof
             },
             CancellationToken.None);
 
-        Assert.True(secondBind.IsSuccess);
-        Assert.Equal(2, secondBind.Data!.FusionActorNumber);
+        Assert.False(secondBind.IsSuccess);
+        Assert.Equal("MATCH_PLAYER_BINDING_CONFLICT", secondBind.ErrorCode);
         Assert.Equal(
             1,
             await db.MatchPlayerBindings.CountAsync(item =>
                 item.MatchId == matchId
                 && item.UserId == playerId));
+
+        var existing = await db.MatchPlayerBindings.SingleAsync(item =>
+            item.MatchId == matchId && item.UserId == playerId);
+        Assert.Equal(2, existing.FusionActorNumber);
+        Assert.True((await service.MarkPlayerDisconnectedAsync(
+            hostId, matchId, 2, playerId, CancellationToken.None)).IsSuccess);
+
+        var reconnectProof = await service.IssueJoinProofAsync(
+            playerId,
+            matchId,
+            new IssueJoinProofRequest
+            {
+                FusionActorNumber = 3,
+                FusionSessionName = "duplicate-user-room"
+            },
+            CancellationToken.None);
+        Assert.True(reconnectProof.IsSuccess, reconnectProof.ErrorCode);
+
+        var reconnect = await service.BindPlayerAsync(
+            hostId,
+            matchId,
+            new BindMatchPlayerRequest
+            {
+                FusionActorNumber = 3,
+                JoinProof = reconnectProof.Data!.Proof
+            },
+            CancellationToken.None);
+        Assert.True(reconnect.IsSuccess);
+        Assert.Equal(3, reconnect.Data!.FusionActorNumber);
+        Assert.True((await service.BindPlayerAsync(
+            hostId,
+            matchId,
+            new BindMatchPlayerRequest
+            {
+                FusionActorNumber = 3,
+                JoinProof = reconnectProof.Data.Proof
+            },
+            CancellationToken.None)).IsSuccess);
+        Assert.Null(existing.DisconnectedAtUtc);
+        Assert.Equal(1, await db.MatchPlayerBindings.CountAsync(item =>
+            item.MatchId == matchId && item.UserId == playerId));
     }
 
     [Fact]

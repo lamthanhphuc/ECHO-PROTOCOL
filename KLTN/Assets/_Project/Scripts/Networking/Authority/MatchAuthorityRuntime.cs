@@ -244,8 +244,11 @@ namespace EchoProtocol.Networking.Authority
                 (!_telemetryMatchActive && !_pendingAuthoritativeTelemetryMatchStart))
                 return;
 
+            _v02OnlyAllowedGodMode = (!_phase8DebugEvidenceInvalidated || _v02OnlyAllowedGodMode) &&
+                V02GodModeAllowed && reason == "DEBUG_GOD_MODE_ENABLED";
             _phase8DebugEvidenceInvalidated = true;
             ApplyPhase8DebugEvidenceInvalidation();
+            InvalidateV02GodModeSource();
             Debug.LogWarning($"[AED_P8][DEBUG_EVIDENCE_INVALIDATED] player={player} reason={reason}");
         }
 
@@ -965,6 +968,9 @@ namespace EchoProtocol.Networking.Authority
 
         private async void Update()
         {
+#if UNITY_EDITOR || (DEVELOPMENT_BUILD && AED_V02_PILOT_HARNESS)
+            TickV02DebugHud();
+#endif
             TickResultOutbox();
             if (MatchId != _kickPollMatchId)
             {
@@ -1396,11 +1402,13 @@ namespace EchoProtocol.Networking.Authority
                     }
                     else
                     {
+                        bool lockedTestOnly = context.matchDataPolicy == "TEST_ONLY" && (context.resolutionMode is "FIXED" or "ADAPTIVE") &&
+                            !string.IsNullOrEmpty(context.balanceBuildVersion);
                         if ((!string.IsNullOrEmpty(context.balanceSource) &&
                              context.balanceSource != "LOCAL")
                             || !string.IsNullOrEmpty(context.balanceVersion)
                             || !string.IsNullOrEmpty(context.balanceHash)
-                            || context.matchDataPolicy != "STANDARD")
+                            || context.matchDataPolicy != "STANDARD" && !lockedTestOnly)
                         {
                             Debug.LogError(
                                 $"[MatchAuthority] Invalid non-remote takeover context. Status={context.status}, " +
@@ -2465,6 +2473,9 @@ namespace EchoProtocol.Networking.Authority
             return (true, context.resolutionMode == "ADAPTIVE", string.Empty);
         }
 
+        internal static bool UseAdaptiveStart(bool lockedBalance, bool developmentBuild, ScenarioResolutionMode mode) =>
+            (lockedBalance || !developmentBuild) && mode == ScenarioResolutionMode.Adaptive;
+
         public async Task<(bool Accepted, string Error)> StartMatchAsync(
             bool useRemoteFixed = false)
         {
@@ -2501,8 +2512,8 @@ namespace EchoProtocol.Networking.Authority
             }
             var mapId = LobbyMapCatalog.SceneName(LobbyMapCatalog.RoomGameMode(runner), LobbyMapCatalog.Selected(runner));
             var difficulty = requestedDifficulty.ToString().ToUpperInvariant();
-            bool automaticAdaptive = !Debug.isDebugBuild &&
-                requestedScenarioResolutionMode == ScenarioResolutionMode.Adaptive;
+            bool automaticAdaptive = UseAdaptiveStart(HasAutomaticBalance, Debug.isDebugBuild,
+                requestedScenarioResolutionMode);
             var result = !salvage && (useRemoteFixed || HasAutomaticBalance || automaticAdaptive)
                 ? await _api.StartV2Async(matchId, mapId, difficulty, automaticAdaptive)
                 : await _api.StartAsync(matchId, mapId, difficulty, supportsSalvageDaily: salvage);

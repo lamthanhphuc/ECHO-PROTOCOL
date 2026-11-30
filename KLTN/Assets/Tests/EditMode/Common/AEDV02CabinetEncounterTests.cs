@@ -69,4 +69,20 @@ public sealed class AEDV02CabinetEncounterTests
         Assert.That(encounter.TryReserve(match, another, 20, 2, 430, 429, Low, AEDV02Plan.Hash("source"), 0, new[] { another }), Is.False);
         encounter.Reset(Guid.NewGuid()); Assert.That(encounter.IsActive, Is.False);
     }
+
+    [Test]
+    public void AEDV02_ReservationClueExpiresBeforeStartButDoesNotExpireAnActiveEncounter()
+    {
+        var match = Guid.NewGuid(); var user = Guid.NewGuid(); var encounter = new AEDV02CabinetEncounter(); encounter.Reset(match);
+        Assert.That(encounter.TryReserve(match, user, 10, 1, 400, 399, Low, AEDV02Plan.Hash("source"), 0, new[] { user }), Is.True);
+        Assert.That(encounter.TryReserve(match, Guid.NewGuid(), 20, 2, 413, 399, Low, AEDV02Plan.Hash("source"), 0, new[] { user }), Is.False,
+            "An expired reservation clue cannot start a new encounter.");
+        Assert.That(encounter.AcknowledgeCue(encounter.EncounterId, user, true, true, 401), Is.True);
+        encounter.Tick(403.5, true, false, AEDV02CabinetInspection.Pending);
+        Assert.That(encounter.Phase, Is.EqualTo(AEDV02CabinetPhase.JumpIn));
+        encounter.Tick(416, true, false, AEDV02CabinetInspection.Pending);
+        Assert.That(encounter.IsActive, Is.True, "Once reserved, clue TTL alone does not cancel active encounter revalidation.");
+        encounter.Tick(417, false, false, AEDV02CabinetInspection.Pending);
+        Assert.That(encounter.Phase, Is.EqualTo(AEDV02CabinetPhase.Backoff), "Current safety revalidation can still cancel the encounter.");
+    }
 }

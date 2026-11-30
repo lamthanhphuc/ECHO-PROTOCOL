@@ -88,7 +88,7 @@ namespace EchoProtocol.UI.Tests
         }
 
         [Test]
-        public void CreditAmountFitsWithinTheWalletBadge()
+        public void CreditsUseBoundedAmountSizingAndFixedLabelSizing()
         {
             var credits = new GameObject("CoinContainer", typeof(RectTransform),
                 typeof(Button)).GetComponent<RectTransform>();
@@ -113,6 +113,7 @@ namespace EchoProtocol.UI.Tests
             Assert.That(amount.fontSize, Is.EqualTo(18));
             Assert.That(label.fontSize, Is.EqualTo(11));
             Assert.That(amount.resizeTextForBestFit, Is.True);
+            Assert.That(amount.resizeTextMinSize, Is.EqualTo(12));
             Assert.That(amount.resizeTextMaxSize, Is.EqualTo(18));
             Assert.That(label.enableAutoSizing, Is.False);
             Assert.That(amount.font, Is.Not.Null);
@@ -189,9 +190,14 @@ namespace EchoProtocol.UI.Tests
 
             Assert.That(heading.text, Is.EqualTo("BẢNG XẾP HẠNG"));
             Assert.That(heading.alignment, Is.EqualTo(TextAnchor.MiddleCenter));
-            Assert.That((heading.rectTransform.anchorMin.x + heading.rectTransform.anchorMax.x) * .5f,
-                Is.EqualTo(.5f).Within(.001f));
-            Assert.That(heading.font, Is.Not.Null);
+            Assert.That((heading.rectTransform.anchorMin.x
+                + heading.rectTransform.anchorMax.x) * 0.5f,
+                Is.EqualTo(0.5f).Within(0.001f));
+            Assert.That(heading.rectTransform.rect.width,
+                Is.EqualTo(720f).Within(0.01f));
+            var visuals = Resources.Load<LeaderboardArchiveVisuals>("LeaderboardArchive/Visuals");
+            Assert.That(visuals, Is.Not.Null);
+            Assert.That(heading.font, Is.SameAs(visuals.headingFont));
             Assert.That(heading.font.HasCharacter('Ế'), Is.True, "The heading font must render Vietnamese accents.");
             Assert.That(accent.color.a, Is.GreaterThan(0f));
         }
@@ -501,10 +507,10 @@ namespace EchoProtocol.UI.Tests
         {
             float scale = MainMenuLeaderboardController.ComputePanelScale(
                 900f, 600f);
-
             Assert.That(scale, Is.GreaterThan(0f).And.LessThan(1f));
             Assert.That(1530f * scale, Is.LessThanOrEqualTo(900.01f));
             Assert.That(860f * scale, Is.LessThanOrEqualTo(600.01f));
+            Assert.That(scale, Is.EqualTo(Mathf.Min(900f / 1530f, 600f / 860f)).Within(0.0001f));
         }
 
         private static void AssertChildComponent<T>(GameObject root, string path)

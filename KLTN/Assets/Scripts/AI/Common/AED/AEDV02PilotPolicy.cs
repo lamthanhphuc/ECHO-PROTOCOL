@@ -35,6 +35,76 @@ namespace EchoProtocol.AI.Common.AED
         public static double RevealTrackSeconds(int tier) => tier == 0 ? .45 : tier == 1 ? .40 : tier == 3 ? .25 : tier == 4 ? .20 : .35;
         public static double RevealGraceSeconds(int tier) => tier == 0 ? 1.25 : tier == 1 ? 1.35 : tier == 3 ? 1.80 : tier == 4 ? 2.20 : 1.50;
         public static bool Finite(double value) => !double.IsNaN(value) && !double.IsInfinity(value);
+
+        public static AEDV02PressureChannel ReliefChannel(AEDV02Key key) => key switch
+        {
+            AEDV02Key.DetectionAcquireSeconds or AEDV02Key.PostChaseCooldownSeconds or AEDV02Key.HearingMultiplier or
+                AEDV02Key.SearchSeconds or AEDV02Key.ChaseSpeed or AEDV02Key.SpecialCooldownSeconds or AEDV02Key.CabinetAmbushEnabled
+                => AEDV02PressureChannel.Stalker,
+            AEDV02Key.Zone1MinionCap or AEDV02Key.Zone2MinionCap or AEDV02Key.Zone3AdaptiveMinionCap
+                => AEDV02PressureChannel.Minion,
+            AEDV02Key.OptionalToolBudget or AEDV02Key.ResourceGrade => AEDV02PressureChannel.Resource,
+            _ => throw new ArgumentOutOfRangeException(nameof(key))
+        };
+
+        // A verified down has priority over pacing changes; minimum tiers remain enforced by the caller.
+        public static AEDV02Key? SelectCausalReliefKey(IReadOnlyDictionary<AEDV02Key, double> evidence,
+            int revision, IEnumerable<AEDV02ResolvedOpportunity> opportunities)
+        {
+            var downs = opportunities?.Where(IsDownRelief).ToArray() ?? Array.Empty<AEDV02ResolvedOpportunity>();
+            if (downs.Any(x => x.Resolution == "Failure"))
+            {
+                foreach (var key in new[] { AEDV02Key.ChaseSpeed, AEDV02Key.DetectionAcquireSeconds,
+                    AEDV02Key.PostChaseCooldownSeconds, AEDV02Key.HearingMultiplier, AEDV02Key.SearchSeconds })
+                    if (evidence.ContainsKey(key)) return key;
+                // Ordinary down evidence cannot select special cooldown or Cabinet permission.
+                return SelectReliefKey(evidence.Where(x => ReliefChannel(x.Key) != AEDV02PressureChannel.Stalker)
+                    .ToDictionary(x => x.Key, x => x.Value), revision);
+            }
+            return SelectReliefKey(evidence, revision);
+        }
+
+        public static bool IsDownRelief(AEDV02ResolvedOpportunity opportunity) => opportunity?.IsValid() == true &&
+            opportunity.Axis == "Stalker" && opportunity.Id.StartsWith("StalkerDown:", StringComparison.Ordinal);
+
+        public static string CanonicalReliefId(AEDV02ResolvedOpportunity episode, IEnumerable<AEDV02ResolvedOpportunity> source)
+        {
+            if (episode.Axis != "Stalker" || !episode.Id.StartsWith("Stalker:", StringComparison.Ordinal)) return episode.Id;
+            return source.Where(x => IsDownRelief(x) && x.UserId == episode.UserId && x.EndTick == episode.EndTick)
+                .OrderBy(x => x.Id, StringComparer.Ordinal).Select(x => x.Id).FirstOrDefault() ?? episode.Id;
+        }
+
+        public static AEDV02ResolvedOpportunity AttributableReliefEpisode(AEDV02Key key,
+            IEnumerable<AEDV02ResolvedOpportunity> source)
+        {
+            var rows = source?.ToArray() ?? Array.Empty<AEDV02ResolvedOpportunity>();
+            string axis = AEDV02PilotOpportunities.ReliefAxis(key);
+            return rows.Where(x => x?.IsValid() == true && x.Resolution == "Failure" &&
+                    (x.Axis == axis || x.Axis == "Objective" && (axis == "Stalker" || axis == "Minion")))
+                .OrderByDescending(IsDownRelief).ThenByDescending(x => x.EndTick)
+                .ThenBy(x => x.UserId).ThenBy(x => CanonicalReliefId(x, rows), StringComparer.Ordinal).FirstOrDefault();
+        }
+
+        public static bool ReliefEvidenceAvailable(IEnumerable<AEDV02ResolvedOpportunity> source, AEDV02Key key, Guid user)
+        {
+            var rows = source?.Where(x => x?.IsValid() == true && x.UserId == user).ToArray()
+                ?? Array.Empty<AEDV02ResolvedOpportunity>();
+            string axis = AEDV02PilotOpportunities.ReliefAxis(key);
+            bool Relevant(AEDV02ResolvedOpportunity x) => x.Axis == axis || x.Axis == "Objective" && (axis == "Stalker" || axis == "Minion");
+            return !rows.Any(x => Relevant(x) && x.Id.StartsWith("Consumed:", StringComparison.Ordinal)) ||
+                rows.Any(x => Relevant(x) && x.Resolution == "Failure" && !x.Id.StartsWith("Consumed:", StringComparison.Ordinal));
+        }
+
+        public static AEDV02Key? SelectReliefKey(IReadOnlyDictionary<AEDV02Key, double> evidence, int planRevision)
+        {
+            if (evidence == null || planRevision < 0) return null;
+            int count = Enum.GetValues(typeof(AEDV02Key)).Length;
+            int offset = planRevision % count;
+            var candidates = evidence.Where(x => Enum.IsDefined(typeof(AEDV02Key), x.Key) && Finite(x.Value) && x.Value > 0)
+                .OrderByDescending(x => x.Value)
+                .ThenBy(x => ((int)x.Key - offset + count) % count).ToArray();
+            return candidates.Length == 0 ? null : candidates[0].Key;
+        }
     }
 
     public enum AEDV02PressureChannel { Stalker, Minion, Down, Resource, Objective }

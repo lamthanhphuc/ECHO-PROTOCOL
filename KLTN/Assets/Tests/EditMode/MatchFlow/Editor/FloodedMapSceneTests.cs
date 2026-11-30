@@ -25,6 +25,27 @@ public sealed class FloodedMapSceneTests
     }
 
     [Test]
+    public void TC_MF_02_02_03_EscortAcceptsOnlyTheAuthoredDock()
+    {
+        var scene = SceneManager.GetSceneByPath("Assets/Scenes/Scene_A.unity");
+        bool opened = !scene.isLoaded;
+        if (opened) scene = EditorSceneManager.OpenScene("Assets/Scenes/Scene_A.unity", OpenSceneMode.Additive);
+        try
+        {
+            var mission = scene.GetRootGameObjects()
+                .SelectMany(root => root.GetComponentsInChildren<FloodedMapMission>(true)).Single();
+            var dock = mission.Destination.GetComponent<BoxCollider>();
+            Assert.That(mission.IsEscortInDock(mission.Route.Last().position), Is.True);
+            Assert.That(mission.IsEscortInDock(mission.Route.First().position), Is.False,
+                "The escort's departure point must not satisfy dock arrival.");
+            var outside = dock.transform.TransformPoint(dock.center + Vector3.right * (dock.size.x * .5f + 1f));
+            Assert.That(mission.IsEscortInDock(outside), Is.False,
+                "An escort outside the authored dock must not advance the route.");
+        }
+        finally { if (opened) EditorSceneManager.CloseScene(scene, true); }
+    }
+
+    [Test]
     public void DebugSkipsResolveActualMissionTargetsWithoutZoneEntryTriggers()
     {
         var scene = SceneManager.GetSceneByPath("Assets/Scenes/Scene_A.unity");
@@ -135,18 +156,18 @@ public sealed class FloodedMapSceneTests
             var boxes = roots.SelectMany(g => g.GetComponentsInChildren<EnergyCoreObjectiveProgress>(true)).ToArray();
             Assert.That(boxes.Length, Is.EqualTo(2));
             Physics.SyncTransforms();
-            var points = new[] { mission.Escort.position }.Concat(mission.Route.Select(t => t.position)).ToArray();
+            var points = new[] { mission.Escort }.Concat(mission.Route).ToArray();
             for (int i = 1; i < points.Length; i++)
             {
-                int samples = Mathf.Max(1, Mathf.CeilToInt(Vector3.Distance(points[i - 1], points[i]) / .5f));
+                int samples = Mathf.Max(1, Mathf.CeilToInt(Vector3.Distance(points[i - 1].position, points[i].position) / .5f));
                 for (int sample = 0; sample <= samples; sample++)
                 {
-                    var p = Vector3.Lerp(points[i - 1], points[i], sample / (float)samples);
+                    var p = Vector3.Lerp(points[i - 1].position, points[i].position, sample / (float)samples);
                     foreach (var hit in Physics.OverlapBox(p, new Vector3(3.5f, 1.2f, 3.5f), Quaternion.identity,
                                  Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
                         if (hit.gameObject.scene == scene && !(hit is TerrainCollider)
                             && !hit.transform.IsChildOf(mission.Escort) && hit.excludeLayers.value != -1)
-                            Assert.Fail($"Escort route segment {i} intersects {hit.name} at {p}");
+                            Assert.Fail($"Escort route segment {i} ({points[i - 1].name} {points[i - 1].position} -> {points[i].name} {points[i].position}) intersects {hit.name} bounds {hit.bounds} at {p}");
                 }
             }
             return "PASS: mission bindings, four relays, keypad, charge interaction and swept flight clearance.";

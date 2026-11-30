@@ -42,11 +42,38 @@ public sealed partial class AEDV02SourceVerifier
             if (impact.Kind == "MINION_SLOW" && (impact.UntilTick <= impact.Tick || consequence.SlowUntilTick != impact.UntilTick)) return false;
             if (impact.Kind == "MINION_CORE_DROP" && (!victim.ObjectiveUnitId.StartsWith("core:", StringComparison.Ordinal) ||
                 consequence.ObjectiveState == "OPERATING" && consequence.ObjectiveUnitId == victim.ObjectiveUnitId)) return false;
-            if (impact.Kind == "MINION_TOOL_LOSS" && (victim.HeldToolInstanceId != impact.ToolInstanceId ||
-                !after.World.Tools.Any(x => x.InstanceId == impact.ToolInstanceId && x.ToolId == impact.ToolId && x.CarrierMinionId == impact.EntityId) ||
-                !accepted.Any(x => x.EventType == "AED_V02_TOOL_CARRIER" && x.EventSequence < item.EventSequence &&
-                    x.ValueJson["data"]["carrier"]["ToolInstanceId"] == impact.ToolInstanceId &&
-                    x.ValueJson["data"]["carrier"]["MinionNetworkId"] == impact.EntityId && x.ValueJson["data"]["carrier"]["Action"] == "STEAL"))) return false;
+            if (impact.Kind == "MINION_TOOL_LOSS")
+            {
+                var inventoryDrop = accepted.FirstOrDefault(e => e.MatchId == item.MatchId && e.EventType == "TEAM_TOOL_LIFECYCLE" &&
+                    e.EventSequence > before.Event.EventSequence && e.EventSequence < item.EventSequence &&
+                    e.ValueJson["context"]["authorityTick"].ToInt64() == impact.Tick &&
+                    e.ValueJson["data"]["action"] == "DROP" &&
+                    e.ValueJson["data"]["parentInstanceId"] == victim.HeldToolInstanceId &&
+                    e.ValueJson["data"]["instanceId"] == impact.ToolInstanceId &&
+                    e.ValueJson["data"]["toolId"].ToInt32() == impact.ToolId &&
+                    e.ValueJson["data"]["ownerUserId"] == impact.UserId.ToString("D"));
+                if (inventoryDrop == null) return false;
+                var tool = after.World.Tools.SingleOrDefault(x => x.InstanceId == impact.ToolInstanceId && x.ToolId == impact.ToolId);
+                if (tool == null || tool.Location != "World" || tool.OwnerUserId != null) return false;
+                var transitions = accepted.Where(e => e.MatchId == item.MatchId && e.EventType == "AED_V02_TOOL_CARRIER" &&
+                    e.EventSequence > inventoryDrop.EventSequence && e.EventSequence < after.Event.EventSequence &&
+                    e.ValueJson["data"]["carrier"]["ToolInstanceId"] == impact.ToolInstanceId).OrderBy(e => e.EventSequence).ToArray();
+                bool Matches(TelemetryEventDocument e, string action, long fromTick, long toTick)
+                {
+                    var carrier = e.ValueJson["data"]["carrier"];
+                    long tick = carrier["Tick"].ToInt64();
+                    return e.SchemaVersion == "1.3" && e.ValueJson["context"]["phase"] == latest.PhaseName &&
+                        tick == e.ValueJson["context"]["authorityTick"].ToInt64() && tick >= fromTick && tick <= toTick &&
+                        carrier["MinionNetworkId"] == impact.EntityId && carrier["Action"] == action;
+                }
+                if (transitions.Length == 0 || transitions[0].EventSequence >= item.EventSequence ||
+                    !Matches(transitions[0], "STEAL", impact.Tick, impact.Tick)) return false;
+                bool stillCarried = transitions.Length == 1 && tool.CarrierMinionId == impact.EntityId;
+                // A short carry can end before the next world sample, but the authoritative DROP must complete the same handoff.
+                bool releasedBetweenSamples = transitions.Length == 2 && transitions[1].EventSequence > item.EventSequence &&
+                    Matches(transitions[1], "DROP", impact.Tick, after.World.Tick) && tool.CarrierMinionId.Length == 0;
+                if (!stillCarried && !releasedBetweenSamples) return false;
+            }
             impacts.Add(item.Id, impact);
         }
         if (frames.All(x => x.Sample.OpportunityContractVersion == AEDV02PilotOpportunities.Version))
@@ -67,7 +94,8 @@ public sealed partial class AEDV02SourceVerifier
     }
 
     internal static AEDV02ResolvedOpportunity[] ResolveOpportunities(IReadOnlyList<TelemetryEventDocument> accepted,
-        List<(TelemetryEventDocument Event, AEDV02WorldSample Sample)> frames, AEDV02SceneManifest? manifest = null)
+        List<(TelemetryEventDocument Event, AEDV02WorldSample Sample)> frames, AEDV02SceneManifest? manifest = null,
+        string? relevantAxis = null)
     {
         var results = new List<AEDV02ResolvedOpportunity>();
         if (frames.Count < 2 || !TryReadImpacts(accepted, frames, out var impacts)) return [];
@@ -102,9 +130,6 @@ public sealed partial class AEDV02SourceVerifier
                 double exposure = episode.Sum(x => samples.FirstOrDefault(s => s.Tick > x.Sample.Tick) is { } next
                     ? (next.Tick - x.Sample.Tick) / (double)rate : 0);
                 if (exposure < AEDV02PilotOpportunities.MinimumExposureSeconds) continue;
-                var onset = samples.LastOrDefault(x => x.Tick < start);
-                bool observedOnset = onset != null && (minion ? onset.Minions : onset.Stalkers).Any(x => x.NetworkId == episode.Key.NetworkId &&
-                    (x.TargetUserId != episode.Key.User || x.State is "IDLE" or "FLEE" or "PATROL" or "SEARCH"));
                 var down = accepted.FirstOrDefault(x => x.EventType == "PLAYER_DOWNED" && x.UserId == episode.Key.User &&
                     x.ValueJson["context"]["authorityTick"].ToInt64() >= start && x.ValueJson["context"]["authorityTick"].ToInt64() <= end + rate &&
                     (!minion && impacts.Values.Any(impact => impact.Kind == "STALKER_DOWN" && impact.EntityId == episode.Key.NetworkId &&
@@ -112,6 +137,15 @@ public sealed partial class AEDV02SourceVerifier
                 var minionImpact = minion ? impacts.Values.Where(x => x.EntityId == episode.Key.NetworkId && x.UserId == episode.Key.User &&
                     x.Tick >= start && x.Tick <= end + rate && x.Kind is "MINION_SLOW" or "MINION_CORE_DROP" or "MINION_TOOL_LOSS")
                     .OrderBy(x => x.Tick).FirstOrDefault() : null;
+                int beforeOnset = Array.FindLastIndex(samples, x => x.Tick < start);
+                // TRACK is part of this Minion's pursuit, but only HARASS counts toward exposure.
+                if (minionImpact != null)
+                    while (beforeOnset >= 0 && samples[beforeOnset].Minions.Any(x => x.NetworkId == episode.Key.NetworkId &&
+                        x.TargetUserId == episode.Key.User && x.EpisodeId == episode.Key.EpisodeId && x.State == "TRACK"))
+                        beforeOnset--;
+                var onset = beforeOnset >= 0 ? samples[beforeOnset] : null;
+                bool observedOnset = onset != null && (minion ? onset.Minions : onset.Stalkers).Any(x => x.NetworkId == episode.Key.NetworkId &&
+                    (x.TargetUserId != episode.Key.User || x.State is "IDLE" or "FLEE" or "PATROL" or "SEARCH"));
                 var resolved = samples.Where(x => x.Tick > end && x.Tick <= end + rate * AEDV02PilotOpportunities.SafeResolutionSeconds).ToArray();
                 bool success = observedOnset && resolved.Length >= 2 && resolved[^1].Tick >= end + rate * AEDV02PilotOpportunities.SafeResolutionSeconds &&
                     resolved.All(s => IsThreatFree(s, episode.Key.User) &&
@@ -182,8 +216,28 @@ public sealed partial class AEDV02SourceVerifier
                             ? "Success" : failure ? "Failure" : "Censored" });
             }
         }
-        return results.ToArray();
+        return results.Where(x => relevantAxis == null || x.Axis == relevantAxis).ToArray();
     }
+
+    // Current relief only: historical opportunity reconstruction and fingerprints retain their contract.
+    internal static AEDV02ResolvedOpportunity[] RevivedStalkerDowns(
+        IReadOnlyList<TelemetryEventDocument> accepted, IReadOnlyDictionary<Guid, AEDV02CausalImpact> impacts,
+        AEDV02WorldSample latest) => impacts.Where(x => x.Value.Kind == "STALKER_DOWN" &&
+            latest.Players.Any(p => p.UserId == x.Value.UserId && p.LifeState == "ALIVE") &&
+            accepted.Where(e => (e.UserId == x.Value.UserId && e.EventType is "PLAYER_REVIVED" or "PLAYER_ELIMINATED" ||
+                e.EventType == "AED_V02_CAPTURE_EXCLUDED" && e.ValueJson["data"].AsBsonDocument.TryGetValue("debugReviveUserId", out var user) &&
+                user == x.Value.UserId.ToString("D")) && e.ValueJson["context"]["authorityTick"].ToInt64() > x.Value.Tick &&
+                e.ValueJson["context"]["authorityTick"].ToInt64() <= latest.Tick)
+                .OrderBy(e => e.EventSequence).FirstOrDefault()?.EventType == "PLAYER_REVIVED")
+        .Select(x => new AEDV02ResolvedOpportunity { Id = "StalkerDown:" + x.Key.ToString("D"),
+            UserId = x.Value.UserId, Axis = "Stalker", Resolution = "Failure",
+            StartTick = Math.Max(0, x.Value.Tick - 1), EndTick = x.Value.Tick }).ToArray();
+
+    internal static string[] SevereEpisodeIds(IEnumerable<AEDV02ResolvedOpportunity>? opportunities, AEDV02Key key) =>
+        opportunities?.Where(x => AEDV02PilotOpportunities.IsSevereFailure(x) &&
+                (x.Axis == AEDV02PilotOpportunities.ReliefAxis(key) ||
+                 x.Axis == "Objective" && AEDV02PilotOpportunities.ReliefAxis(key) is "Stalker" or "Minion"))
+            .Select(x => x.Id).Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToArray() ?? [];
 
     private static bool IsThreatFree(AEDV02WorldSample sample, Guid user)
     {

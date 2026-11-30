@@ -9,6 +9,80 @@ namespace EchoProtocol.Networking.Tests
 {
     public sealed class AEDV02HostGuardTests
     {
+        [TestCase(true, true, false)]
+        [TestCase(true, false, true)]
+        [TestCase(false, true, false)]
+        [TestCase(false, false, false)]
+        public void V02_GodModeWithNormalToolsRejectsDebugInventoryOverride(bool godMode, bool normalTools, bool expected)
+        {
+            var life = Type.GetType("EchoProtocol.Networking.NetworkPlayerLifeState, Assembly-CSharp", true);
+            var guard = life.GetMethod("CanOverrideDebugTeamTool", BindingFlags.Static | BindingFlags.NonPublic);
+            Assert.That(guard, Is.Not.Null);
+            Assert.That(guard.Invoke(null, new object[] { godMode, normalTools }), Is.EqualTo(expected));
+        }
+
+        [TestCase(true, true, true, true)]
+        [TestCase(true, true, false, false)]
+        [TestCase(false, true, true, false)]
+        [TestCase(false, true, false, false)]
+        [TestCase(false, false, true, true)]
+        [TestCase(false, false, false, false)]
+        public void V02_LockedAdaptiveStartPreservesModeInDevelopment(
+            bool lockedBalance, bool development, bool adaptive, bool expected)
+        {
+            var runtime = Type.GetType("EchoProtocol.Networking.Authority.MatchAuthorityRuntime, Assembly-CSharp", true);
+            var guard = runtime.GetMethod("UseAdaptiveStart", BindingFlags.Static | BindingFlags.NonPublic);
+            Assert.That(guard, Is.Not.Null);
+            var mode = Enum.Parse(guard.GetParameters()[2].ParameterType, adaptive ? "Adaptive" : "Fixed");
+            Assert.That(guard.Invoke(null, new[] { (object)lockedBalance, development, mode }), Is.EqualTo(expected));
+            if (lockedBalance && development && adaptive)
+            {
+                var lobby = Type.GetType("EchoProtocol.Networking.LobbyManager, Assembly-CSharp", true);
+                var prepare = lobby.GetMethod("RequiresAutomaticBalance", BindingFlags.Static | BindingFlags.NonPublic);
+                Assert.That(prepare.Invoke(null, new[] { (object)development, false, mode }), Is.True,
+                    "Adaptive QA must use the same mode at preparation and start.");
+            }
+        }
+
+        [TestCase(true, false, true, true)]
+        [TestCase(true, false, false, false)]
+        [TestCase(false, false, true, true)]
+        [TestCase(false, false, false, true)]
+        [TestCase(true, true, true, false)]
+        [TestCase(false, true, true, false)]
+        public void V02_AdaptiveDevelopmentPinsBackendPolicyBeforeStart(
+            bool development, bool salvage, bool adaptive, bool expected)
+        {
+            var lobby = Type.GetType("EchoProtocol.Networking.LobbyManager, Assembly-CSharp", true);
+            var guard = lobby.GetMethod("RequiresAutomaticBalance", BindingFlags.Static | BindingFlags.NonPublic);
+            Assert.That(guard, Is.Not.Null);
+            var modeType = guard.GetParameters()[2].ParameterType;
+            var mode = Enum.Parse(modeType, adaptive ? "Adaptive" : "Fixed");
+            Assert.That(guard.Invoke(null, new[] { (object)development, salvage, mode }), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void V02_AsyncSourceResponseRejectsExcludedAndSupersededCapture()
+        {
+            var runtime = Type.GetType("EchoProtocol.Networking.Authority.MatchAuthorityRuntime, Assembly-CSharp", true);
+            var guard = runtime.GetMethod("V02SourceResponseMatches", BindingFlags.Static | BindingFlags.NonPublic);
+            Assert.That(guard, Is.Not.Null);
+            var match = Guid.NewGuid();
+            object[] args = { match, match, "1:2:roster", "1:2:roster", 4, 4, "NONE" };
+            Assert.That(guard.Invoke(null, args), Is.True);
+            args[6] = "SOURCE_INCOMPLETE";
+            Assert.That(guard.Invoke(null, args), Is.False);
+            args[6] = "INVENTORY_LINEAGE_INVALID";
+            Assert.That(guard.Invoke(null, args), Is.False);
+            args[6] = "DEBUG_GAMEPLAY";
+            Assert.That(guard.Invoke(null, args), Is.False);
+            args[6] = "NONE"; args[5] = 3;
+            Assert.That(guard.Invoke(null, args), Is.False);
+            args[5] = 4; args[3] = "1:3:roster";
+            Assert.That(guard.Invoke(null, args), Is.False);
+            args[3] = "1:2:roster"; args[1] = Guid.NewGuid();
+            Assert.That(guard.Invoke(null, args), Is.False);
+        }
         [Test]
         public void V02_NativeSceneLoadUsesPilotOnlyConnectionTimeout()
         {
@@ -45,6 +119,14 @@ namespace EchoProtocol.Networking.Tests
                 controller.GetType().GetMethod("SetAEDv2ProfileOwnership").Invoke(controller, new object[] { true });
                 controller.GetType().GetMethod("ApplyMatchDifficulty").Invoke(controller, new[] { profile });
                 Assert.That(controller.GetType().GetProperty("AppliedChaseSpeed").GetValue(controller), Is.EqualTo(7));
+                var agent = gameObject.GetComponent<UnityEngine.AI.NavMeshAgent>();
+                Assert.That(agent, Is.Not.Null);
+                var stateField = controller.GetType().GetField("currentState", BindingFlags.Instance | BindingFlags.NonPublic);
+                Assert.That(stateField, Is.Not.Null);
+                stateField.SetValue(controller, Enum.Parse(stateField.FieldType, "CHASE"));
+                controller.GetType().GetMethod("ApplyMovementSpeedForCurrentState", BindingFlags.Instance | BindingFlags.NonPublic)
+                    .Invoke(controller, null);
+                Assert.That(agent.speed, Is.EqualTo(7f), "Approved chase speed must reach the actual navigation consumer.");
                 Assert.That(controller.GetType().GetProperty("AppliedSearchDuration").GetValue(controller), Is.EqualTo(2.25));
             }
             finally { UnityEngine.Object.DestroyImmediate(gameObject); }
@@ -124,6 +206,169 @@ namespace EchoProtocol.Networking.Tests
             Assert.That(plan.ReservesCabinetBudget(zone), Is.EqualTo(reserved));
             Assert.That(plan.PositiveTokens(0), Is.Zero); // Permission is not a fabricated active encounter.
             Assert.That(plan.Get(AEDV02Key.DetectionAcquireSeconds), Is.EqualTo(1.25));
+        }
+
+        [TestCase("independent-relief", true)]
+        [TestCase("relevant-cause-with-other-gap", true)]
+        [TestCase("other-evidence-missing", false)]
+        [TestCase("resource-action", false)]
+        [TestCase("adverse-action", false)]
+        [TestCase("competing-actions", true)]
+        [TestCase("partial-score-relief", true)]
+        [TestCase("invalid-pressure-value", false)]
+        public void V02_HostEligibilityScopesUnknownResourceAccess(string scenario, bool proposed)
+        {
+            Assert.That(Commit(Payload(AEDV02Plan.Normal(), 0), true, true, true, true), Is.True);
+            var source = Source(scenario);
+            var gameObject = new GameObject("V02EligibilityTest");
+            try
+            {
+                var runtimeType = Type.GetType("EchoProtocol.Networking.Authority.MatchAuthorityRuntime, Assembly-CSharp", true);
+                var runtime = gameObject.AddComponent(runtimeType);
+                runtimeType.GetField("<MatchId>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(runtime, _match);
+                runtimeType.GetField("<LastVerifiedV02Source>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(runtime, source);
+                var method = runtimeType.GetMethod("TryProposeV02", BindingFlags.Instance | BindingFlags.NonPublic);
+                var args = new object[] { null, 0, null, null, 0, null };
+
+                Assert.That(method.Invoke(runtime, args), Is.EqualTo(proposed), scenario);
+                if (proposed)
+                {
+                    var next = (AEDV02Plan)args[3];
+                    Assert.That(next.Fingerprint(), Is.Not.EqualTo(AEDV02Plan.Normal().Fingerprint()));
+                    Assert.That(next.Get(AEDV02Key.ResourceGrade), Is.EqualTo(AEDV02Plan.Normal().Get(AEDV02Key.ResourceGrade)));
+                    Assert.That(next.Get(AEDV02Key.OptionalToolBudget), Is.EqualTo(AEDV02Plan.Normal().Get(AEDV02Key.OptionalToolBudget)));
+                    if (scenario == "competing-actions") Assert.That(ChangedKey(next), Is.EqualTo(AEDV02Key.Zone1MinionCap));
+                }
+            }
+            finally { UnityEngine.Object.DestroyImmediate(gameObject); }
+        }
+
+        [Test]
+        public void V02_ResourceGradeEmergencyEvidenceIsRequiredOnlyForGradeThree()
+        {
+            var runtimeType = Type.GetType("EchoProtocol.Networking.Authority.MatchAuthorityRuntime, Assembly-CSharp", true);
+            var gate = runtimeType.GetMethod("ResourceGradeEmergencySatisfied", BindingFlags.Static | BindingFlags.NonPublic);
+            Assert.That(gate, Is.Not.Null);
+            var source = Source("independent-relief");
+            var player = ((Array)source.GetType().GetField("players").GetValue(source)).GetValue(0);
+            Set(player, "score", .2d);
+            Assert.That(gate.Invoke(null, new[] { (object)1, source }), Is.EqualTo(true));
+            Assert.That(gate.Invoke(null, new[] { (object)2, source }), Is.EqualTo(true));
+            Assert.That(gate.Invoke(null, new[] { (object)3, source }), Is.EqualTo(false));
+            Set(player, "score", .85d);
+            Assert.That(gate.Invoke(null, new[] { (object)3, source }), Is.EqualTo(true));
+        }
+
+        [Test]
+        public void V02_SupportSourceUsesConfiguredEvidenceAge()
+        {
+            var runtimeType = Type.GetType("EchoProtocol.Networking.Authority.MatchAuthorityRuntime, Assembly-CSharp", true);
+            var configType = Type.GetType("EchoProtocol.AI.AED.AEDV02ConfigurationDto, Assembly-CSharp", true);
+            var gameObject = new GameObject("V02 support age test");
+            try
+            {
+                var runtime = gameObject.AddComponent(runtimeType);
+                var config = Activator.CreateInstance(configType);
+                Set(config, "evidenceMaxAgeSeconds", 5d);
+                runtimeType.GetField("_v02Configuration", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(runtime, config);
+                var fresh = runtimeType.GetMethod("V02SourceWithinAge", BindingFlags.Instance | BindingFlags.NonPublic);
+                Assert.That(fresh, Is.Not.Null);
+                Assert.That(fresh.Invoke(runtime, new object[] { _now.AddSeconds(-4).ToString("O"), _now }), Is.EqualTo(true));
+                Assert.That(fresh.Invoke(runtime, new object[] { _now.AddSeconds(-6).ToString("O"), _now }), Is.EqualTo(false));
+                runtimeType.GetField("_v02Configuration", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(runtime, null);
+                Assert.That(fresh.Invoke(runtime, new object[] { _now.AddSeconds(-6).ToString("O"), _now }), Is.EqualTo(true));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(gameObject); }
+        }
+
+        [Test]
+        public void V02_IncompletePressureCannotPopulateRuntimeTierCache()
+        {
+            Assert.That(Commit(Payload(AEDV02Plan.Normal(), 0), true, true, true, true), Is.True);
+            var source = Source("independent-relief");
+            var accepted = Authority.GetMethod("AcceptV02Source");
+            var sourcePlayers = (Array)source.GetType().GetField("players").GetValue(source);
+            var playerUserId = Guid.Parse((string)sourcePlayers.GetValue(0).GetType().GetField("userId").GetValue(sourcePlayers.GetValue(0)));
+            Assert.That(accepted.Invoke(null, new object[] { _match, source, _roster, new[] { playerUserId }, _now }), Is.EqualTo(false));
+            var pressure = new object[] { _match, playerUserId, _now, null };
+            Assert.That(Authority.GetMethod("TryGetV02Pressure").Invoke(null, pressure), Is.EqualTo(false));
+            Assert.That(Authority.GetMethod("V02StableTier").Invoke(null,
+                new object[] { _match, playerUserId, _now, 100d }), Is.EqualTo(-1));
+        }
+
+        [TestCase(0L, 120L, 10, true)]
+        [TestCase(0L, 121L, 10, false)]
+        [TestCase(10L, 9L, 10, false)]
+        [TestCase(0L, 1L, 0, false)]
+        public void V02_CabinetReservationTtlUsesMonotonicTicks(long clueTick, long nowTick, int tickRate, bool fresh)
+        {
+            var runtime = Type.GetType("EchoProtocol.AI.Stalker.Networking.StalkerFusionRuntime, Assembly-CSharp", true);
+            Assert.That(runtime.GetMethod("IsCabinetReservationFresh", BindingFlags.Static | BindingFlags.NonPublic)
+                .Invoke(null, new object[] { clueTick, nowTick, tickRate }), Is.EqualTo(fresh));
+        }
+
+        private object Source(string scenario)
+        {
+            var source = Activator.CreateInstance(Type.GetType("EchoProtocol.AI.AED.AEDV02SourceResultDto, Assembly-CSharp", true));
+            var playerType = Type.GetType("EchoProtocol.AI.AED.AEDV02PlayerPressureDto, Assembly-CSharp", true);
+            var player = Activator.CreateInstance(playerType);
+            double[] components = scenario switch
+            {
+                "independent-relief" or "relevant-cause-with-other-gap" => new[] { 1d, 0d, 0d, 0d, 0d },
+                "partial-score-relief" => new[] { .8d, 0d, 0d, 0d, 0d },
+                "competing-actions" => new[] { .3d, .8d, 0d, 0d, 0d },
+                "resource-action" => new[] { 0d, 0d, 0d, 1d, 0d },
+                _ => new double[5]
+            };
+            Set(player, "components", components);
+            Set(player, "score", scenario == "partial-score-relief" ? .8d : scenario == "invalid-pressure-value" ? double.NaN : .2d);
+            var user = Guid.NewGuid().ToString("D"); Set(player, "userId", user);
+            var players = Array.CreateInstance(playerType, 1); players.SetValue(player, 0);
+            Set(source, "players", players);
+            Set(source, "phaseOrdinal", 1); Set(source, "startTick", 0L); Set(source, "endTick", 1800L);
+            Set(source, "zone", scenario == "competing-actions" ? 1 : 0);
+            Set(source, "rosterIdentity", string.Empty); Set(source, "planRevision", 1);
+            Set(source, "planFingerprint", AEDV02Plan.Normal().Fingerprint());
+            Set(source, "sourceEndedAtUtc", DateTime.UtcNow.ToString("O"));
+            Set(source, "pressureComplete", false); Set(source, "opportunityContractVersion", AEDV02PilotOpportunities.Version);
+            Set(source, "missingChannels", scenario is "other-evidence-missing" or "relevant-cause-with-other-gap"
+                ? new[] { "ResourceAccess", "MinionDeaths" } : new[] { "ResourceAccess" });
+            if (scenario == "resource-action")
+            {
+                var needType = Type.GetType("EchoProtocol.AI.AED.AEDV02ResourceNeedDto, Assembly-CSharp", true);
+                var need = Activator.CreateInstance(needType);
+                var needs = Array.CreateInstance(needType, 1); needs.SetValue(need, 0);
+                Set(source, "resourceNeeds", needs);
+            }
+            if (scenario == "adverse-action")
+            {
+                Set(source, "increaseAxes", new[] { "Minion" });
+                Set(source, "teamPressureStatus", "Verified"); Set(source, "teamPressureTier", 3);
+            }
+            if (scenario is "independent-relief" or "relevant-cause-with-other-gap" or "competing-actions" or "resource-action")
+            {
+                var opportunityType = Type.GetType("EchoProtocol.AI.AED.AEDV02ResolvedOpportunityDto, Assembly-CSharp", true);
+                var opportunities = Array.CreateInstance(opportunityType, scenario == "competing-actions" ? 2 : 1);
+                var axes = scenario == "competing-actions" ? new[] { "Stalker", "Minion" } :
+                    new[] { scenario == "resource-action" ? "ResourceManagement" : "Stalker" };
+                for (int i = 0; i < axes.Length; i++)
+                {
+                    var opportunity = Activator.CreateInstance(opportunityType);
+                    Set(opportunity, "id", axes[i] + ":episode-1"); Set(opportunity, "userId", user);
+                    Set(opportunity, "axis", axes[i]); Set(opportunity, "resolution", "Failure");
+                    Set(opportunity, "startTick", 1L); Set(opportunity, "endTick", 2L);
+                    opportunities.SetValue(opportunity, i);
+                }
+                Set(source, "resolvedOpportunities", opportunities);
+            }
+            return source;
+        }
+
+        private static AEDV02Key ChangedKey(AEDV02Plan next)
+        {
+            var normal = AEDV02Plan.Normal().ToArray(); var values = next.ToArray();
+            for (int i = 0; i < values.Length; i++) if (values[i] != normal[i]) return (AEDV02Key)i;
+            return default;
         }
 
         private bool Commit((object Request, object Approval) data, bool host, bool adaptiveNormal, bool enabled, bool safe) =>

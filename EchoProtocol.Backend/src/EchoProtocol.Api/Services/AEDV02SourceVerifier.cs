@@ -5,6 +5,7 @@ using EchoProtocol.Api.Data;
 using EchoProtocol.Api.Data.Telemetry;
 using EchoProtocol.Api.DTOs.Scenarios;
 using EchoProtocol.Api.Entities;
+using EchoProtocol.Api.Enums;
 using Microsoft.EntityFrameworkCore;
 using MongoDB.Bson;
 
@@ -12,7 +13,7 @@ namespace EchoProtocol.Api.Services;
 
 public sealed partial class AEDV02SourceVerifier(AppDbContext db, ITelemetryEventRepository telemetry, TimeProvider clock)
 {
-    public const string VerificationVersion = "AED_V02_SOURCE_VERIFICATION_REV02_V6";
+    public const string VerificationVersion = "AED_V02_SOURCE_VERIFICATION_REV02_V7";
     public async Task<ServiceResult<AEDV02SourceResult>> VerifyAsync(Guid matchId, AEDV02SourceRequest request, CancellationToken ct = default)
     {
         if (request == null || matchId == Guid.Empty || request.PhaseOrdinal < 1 || request.StartTick < 0 ||
@@ -25,20 +26,34 @@ public sealed partial class AEDV02SourceVerifier(AppDbContext db, ITelemetryEven
         try { manifest = JsonSerializer.Deserialize<AEDV02SceneManifest>(content.ManifestJson); }
         catch (JsonException) { return Hold("HOLD_UNTRUSTED_SCENE_MANIFEST"); }
         if (manifest == null || !manifest.IsValid()) return Hold("HOLD_UNTRUSTED_SCENE_MANIFEST");
-        var geometryResults = new Dictionary<string, bool?>(StringComparer.Ordinal);
-        bool automaticStarted = await db.MatchAuthorityBindings.AnyAsync(x => x.MatchId == matchId &&
-            x.StartedAtUtc != null && x.BalanceBuildVersion != null, ct);
+        var reachability = AEDV02ResourcePlacement.CreateReachabilityCache(manifest);
+        var automatic = await db.MatchAuthorityBindings.AsNoTracking().Where(x => x.MatchId == matchId &&
+                x.StartedAtUtc != null && x.BalanceBuildVersion != null)
+            .Select(x => new { x.Status, x.MatchDataPolicy, x.ResolutionMode,
+                PinnedAdaptivePolicy = x.AdaptivePolicyConfigVersion != null && db.ScenarioDecisions.Any(s =>
+                    s.MatchId == x.MatchId && s.IsCurrent && s.PolicyConfigVersion == x.AdaptivePolicyConfigVersion) }).SingleOrDefaultAsync(ct);
+        bool godModeAllowed = policy.AllowGodMode && automatic is { Status: MatchAuthorityStatus.InMatch,
+            ResolutionMode: "ADAPTIVE", PinnedAdaptivePolicy: true };
         var bindings = await db.MatchPlayerBindings.AsNoTracking().Where(x => x.MatchId == matchId)
             .Select(x => new { x.UserId, x.Participated, x.DisconnectedAtUtc }).ToArrayAsync(ct);
         var participants = bindings.Where(x => x.Participated).ToArray();
-        bool solo = automaticStarted && participants.Length == 1;
+        bool solo = automatic != null && participants.Length == 1;
         var rosterBindings = solo ? participants : bindings;
         if (rosterBindings.Length == 0 || rosterBindings.Any(x => x.DisconnectedAtUtc != null)) return Hold("HOLD_ROSTER_NOT_CURRENT");
         var users = rosterBindings.Select(x => x.UserId).ToArray();
         var roster = AEDV02Plan.Hash(matchId.ToString("D") + "|" + string.Join(',', users.Order().Select(x => x.ToString("D"))));
         var accepted = await telemetry.LoadAcceptedMatchEventsAsync(matchId, ct);
-        if (accepted.Any(x => x.MatchId == matchId && (x.EventType == "AED_V02_CAPTURE_EXCLUDED" ||
+        if (accepted.Any(x => x.MatchId == matchId && (x.EventType == "AED_V02_CAPTURE_EXCLUDED" &&
+            !(godModeAllowed && x.SchemaVersion == "1.3" && x.ValueJson["data"]["exclusion"] == "DEBUG_GOD_MODE") ||
             x.EventType == "AED_V02_CAPTURE_SEAL" && x.ValueJson["data"]["exclusion"] != "NONE"))) return Hold("HOLD_SOURCE_CAPTURE_EXCLUDED");
+        var debugRevives = new Dictionary<long, Guid>();
+        foreach (var item in accepted.Where(x => x.MatchId == matchId && x.EventType == "AED_V02_CAPTURE_EXCLUDED"))
+        {
+            if (!item.ValueJson["data"].AsBsonDocument.TryGetValue("debugReviveUserId", out var user)) continue;
+            if (!godModeAllowed || !user.IsString || !Guid.TryParseExact(user.AsString, "D", out var revived) ||
+                !users.Contains(revived) || !debugRevives.TryAdd(item.EventSequence, revived))
+                return Hold("HOLD_PLAYER_LIFECYCLE_MISMATCH");
+        }
         var usedReviveTools = new HashSet<Guid>();
         foreach (var revived in accepted.Where(x => x.MatchId == matchId && x.EventType == "PLAYER_REVIVED").OrderBy(x => x.EventSequence))
         {
@@ -120,6 +135,7 @@ public sealed partial class AEDV02SourceVerifier(AppDbContext db, ITelemetryEven
         var carriers = new Dictionary<string, string>(StringComparer.Ordinal);
         var relocatedWorldSpawnTools = new HashSet<string>(StringComparer.Ordinal);
         int carrierIndex = 0;
+        bool resourceAccessUnverified = false;
         for (int i = 0; i < frames.Count; i++)
         {
             var frame = frames[i]; var sample = frame.Sample;
@@ -207,7 +223,8 @@ public sealed partial class AEDV02SourceVerifier(AppDbContext db, ITelemetryEven
                 {
                     var entry = manifest.Markers.SingleOrDefault(x => x.Id == "Z" + (marker?.Zone ?? tool.Zone) + "_ENTRY");
                     if (entry == null) return Hold("HOLD_SUPPLY_ROUTE_INVALID");
-                    if (!Reach([entry.X, entry.Y, entry.Z], [tool.X, tool.Y, tool.Z], sample.Doors).HasValue) return Hold("HOLD_SUPPLY_ROUTE_INVALID");
+                    if (!reachability([entry.X, entry.Y, entry.Z], [tool.X, tool.Y, tool.Z], sample.Doors).HasValue)
+                        resourceAccessUnverified = true;
                 }
                 else if (marker == null || marker.Zone != tool.Zone || tool.Origin == "PlayerDrop" ||
                     Math.Abs(marker.X - tool.X) > .5 || Math.Abs(marker.Y - tool.Y) > 1 || Math.Abs(marker.Z - tool.Z) > .5 ||
@@ -216,10 +233,12 @@ public sealed partial class AEDV02SourceVerifier(AppDbContext db, ITelemetryEven
             foreach (var player in sample.Players)
             {
                 var life = "ALIVE";
-                foreach (var item in accepted.Where(x => x.MatchId == matchId && x.UserId == player.UserId && x.EventSequence < frame.Event.EventSequence).OrderBy(x => x.EventSequence))
+                foreach (var item in accepted.Where(x => x.MatchId == matchId && x.EventSequence < frame.Event.EventSequence &&
+                    (x.UserId == player.UserId || debugRevives.TryGetValue(x.EventSequence, out var debugUser) && debugUser == player.UserId)).OrderBy(x => x.EventSequence))
                 {
                     if (item.EventType == "PLAYER_DOWNED") { if (life != "ALIVE") return Hold("HOLD_PLAYER_LIFECYCLE_MISMATCH"); life = "DOWNED"; }
                     else if (item.EventType == "PLAYER_REVIVED") { if (life != "DOWNED") return Hold("HOLD_PLAYER_LIFECYCLE_MISMATCH"); life = "ALIVE"; }
+                    else if (debugRevives.ContainsKey(item.EventSequence)) { if (life != "DOWNED") return Hold("HOLD_PLAYER_LIFECYCLE_MISMATCH"); life = "ALIVE"; }
                     else if (item.EventType == "PLAYER_ELIMINATED") { if (life == "ELIMINATED") return Hold("HOLD_PLAYER_LIFECYCLE_MISMATCH"); life = "ELIMINATED"; }
                 }
                 if (life != player.LifeState) return Hold("HOLD_PLAYER_LIFECYCLE_MISMATCH");
@@ -269,9 +288,9 @@ public sealed partial class AEDV02SourceVerifier(AppDbContext db, ITelemetryEven
                     foreach (var cause in impacts.Where(x => x.Value.UserId == player.UserId && x.Value.Kind == "MINION_TOOL_LOSS" &&
                         x.Value.Tick <= previous.Tick && previous.Tick <= x.Value.UntilTick))
                     {
-                        var access = UsableSupply(previous, player, cause.Value.ToolId);
-                        if (!access.HasValue) return Hold("HOLD_RESOURCE_ACCESS_UNVERIFIED");
-                        if (!access.Value) Add(player.UserId, "loss:" + cause.Key, "R:" + cause.Key, AEDV02PressureChannel.Resource,
+                        var access = AEDV02ResourcePlacement.UsableSupply(manifest, previous, player, cause.Value.ToolId, reachability);
+                        if (!access.HasValue) resourceAccessUnverified = true;
+                        if (access == false) Add(player.UserId, "loss:" + cause.Key, "R:" + cause.Key, AEDV02PressureChannel.Resource,
                             previous.Tick, sample.Tick, cause.Key.ToString("D"));
                     }
             }
@@ -279,9 +298,9 @@ public sealed partial class AEDV02SourceVerifier(AppDbContext db, ITelemetryEven
             {
                 var down = accepted.Where(x => x.MatchId == matchId && x.UserId == player.UserId && x.EventType == "PLAYER_DOWNED" &&
                     x.EventSequence < frames[i - 1].Event.EventSequence).OrderByDescending(x => x.EventSequence).First();
-                var access = UsableSupply(previous, player, 3);
-                if (!access.HasValue) return Hold("HOLD_RESOURCE_ACCESS_UNVERIFIED");
-                if (!access.Value) Add(player.UserId, "revive:" + down.Id, "R:revive", AEDV02PressureChannel.Resource, previous.Tick, sample.Tick);
+                var access = AEDV02ResourcePlacement.UsableSupply(manifest, previous, player, 3, reachability);
+                if (!access.HasValue) resourceAccessUnverified = true;
+                if (access == false) Add(player.UserId, "revive:" + down.Id, "R:revive", AEDV02PressureChannel.Resource, previous.Tick, sample.Tick);
             }
             void Add(Guid user, string episode, string identity, AEDV02PressureChannel channel, long start, long end, string? cause = null)
             {
@@ -337,23 +356,14 @@ public sealed partial class AEDV02SourceVerifier(AppDbContext db, ITelemetryEven
                     .Where(g => g.Sum(x => x.EndedSeconds - x.StartedSeconds) < AEDV02PilotOpportunities.ScarcityMinimumSeconds).Select(g => g.Key).ToHashSet();
                 list.RemoveAll(x => x.Channel == AEDV02PressureChannel.Resource && shortScarcity.Contains(x.EpisodeId));
             }
-        var pressure = facts.ToDictionary(x => x.Key, x => AEDV02PressureNormalizer.Project(matchId, x.Key, now,
-            request.StartTick / (double)tickRate, Enumerable.Repeat(now, 5).ToArray(), x.Value,
-            policy.ObservationSeconds, policy.WindowSeconds, policy.EvidenceMaxAgeSeconds, policy.PressureWeights));
-        if (pressure.Values.Any(x => !x.Complete && (!request.AllowEmergencyWindow || x.Reason != "HOLD_INSUFFICIENT_EVIDENCE"))) return Hold("HOLD_INSUFFICIENT_EVIDENCE");
-        bool fullPressure = pilotOpportunities && pressure.Values.All(x => x.Complete);
-        var team = AEDV02PilotOpportunities.TeamPressure(pressure.Values.ToArray(), last.Sample.Players.Count(x => x.LifeState != "ALIVE"),
-            users.Count(user => last.Sample.Stalkers.Any(x => x.TargetUserId == user && x.State is "CHASE" or "ATTACK") &&
-                last.Sample.Minions.Any(x => x.TargetUserId == user && x.State is "TRACK" or "HARASS")));
-        var safe = last.Sample.Stalkers.All(x => x.State is "PATROL" or "SEARCH") &&
-            last.Sample.Minions.All(x => x.State is not ("TRACK" or "HARASS")) && last.Sample.Players.All(x => x.LifeState == "ALIVE" && !x.IsCaught && !x.IsReviving && x.ObjectiveState == "NONE");
-        var fingerprint = AEDV02Plan.Hash(VerificationVersion + "|" + AEDV02PilotPolicy.Version + "|" + AEDV02WorldSample.SourceVersion + "|" + roster + "|" + content.Fingerprint + "|" +
-            string.Join('|', sourceRange.Select(x => x.Id + ":" + x.EventSequence + ":" + x.SemanticFingerprint + ":" + x.ValueJson.ToJson())));
         var needs = new List<AEDV02ResourceNeed>();
         if (pilotOpportunities)
             foreach (var player in last.Sample.Players)
             {
-                if (player.LifeState == "DOWNED" && !player.IsReviving && UsableSupply(last.Sample, player, 3) == false)
+                var reviveAccess = player.LifeState == "DOWNED" && !player.IsReviving
+                    ? AEDV02ResourcePlacement.UsableSupply(manifest, last.Sample, player, 3, reachability) : true;
+                if (!reviveAccess.HasValue) resourceAccessUnverified = true;
+                if (player.LifeState == "DOWNED" && !player.IsReviving && reviveAccess == false)
                 {
                     var down = accepted.Where(x => x.UserId == player.UserId && x.EventType == "PLAYER_DOWNED" && x.EventSequence < last.Event.EventSequence)
                         .OrderByDescending(x => x.EventSequence).FirstOrDefault();
@@ -363,11 +373,35 @@ public sealed partial class AEDV02SourceVerifier(AppDbContext db, ITelemetryEven
                 if (player.LifeState != "ALIVE") continue;
                 foreach (var impact in impacts.Where(x => x.Value.UserId == player.UserId && x.Value.Kind == "MINION_TOOL_LOSS" && x.Value.UntilTick >= last.Sample.Tick &&
                     facts[player.UserId].Any(f => f.Channel == AEDV02PressureChannel.Resource && f.EpisodeId == "loss:" + x.Key)))
-                    if (UsableSupply(last.Sample, player, impact.Value.ToolId) == false)
-                        needs.Add(new AEDV02ResourceNeed { UserId = player.UserId, CauseEventId = impact.Key, ToolId = impact.Value.ToolId });
+                {
+                    var access = AEDV02ResourcePlacement.UsableSupply(manifest, last.Sample, player, impact.Value.ToolId, reachability);
+                    if (!access.HasValue) resourceAccessUnverified = true;
+                    if (access == false) needs.Add(new AEDV02ResourceNeed { UserId = player.UserId, CauseEventId = impact.Key, ToolId = impact.Value.ToolId });
+                }
             }
+        var pressure = facts.ToDictionary(x => x.Key, x =>
+        {
+            var projected = AEDV02PressureNormalizer.Project(matchId, x.Key, now,
+                request.StartTick / (double)tickRate, Enumerable.Range(0, 5).Select(channel => resourceAccessUnverified && channel == (int)AEDV02PressureChannel.Resource
+                    ? request.StartTick / (double)tickRate : now).ToArray(), x.Value,
+                policy.ObservationSeconds, policy.WindowSeconds, policy.EvidenceMaxAgeSeconds, policy.PressureWeights);
+            return resourceAccessUnverified
+                ? new AEDV02PressureSnapshot(projected.Components.ToArray(), projected.Score, false, "HOLD_RESOURCE_ACCESS_UNVERIFIED")
+                : projected;
+        });
+        if (pressure.Values.Any(x => !x.Complete && (!resourceAccessUnverified || now - request.StartTick / (double)tickRate < policy.ObservationSeconds) &&
+            (!request.AllowEmergencyWindow || x.Reason != "HOLD_INSUFFICIENT_EVIDENCE"))) return Hold("HOLD_INSUFFICIENT_EVIDENCE");
+        bool fullPressure = pilotOpportunities && pressure.Values.All(x => x.Complete);
+        var team = AEDV02PilotOpportunities.TeamPressure(pressure.Values.ToArray(), last.Sample.Players.Count(x => x.LifeState != "ALIVE"),
+            users.Count(user => last.Sample.Stalkers.Any(x => x.TargetUserId == user && x.State is "CHASE" or "ATTACK") &&
+                last.Sample.Minions.Any(x => x.TargetUserId == user && x.State is "TRACK" or "HARASS")));
+        var safe = last.Sample.Stalkers.All(x => x.State is "PATROL" or "SEARCH") &&
+            last.Sample.Minions.All(x => x.State is not ("TRACK" or "HARASS")) && last.Sample.Players.All(x => x.LifeState == "ALIVE" && !x.IsCaught && !x.IsReviving && x.ObjectiveState == "NONE");
+        var fingerprint = AEDV02Plan.Hash(VerificationVersion + "|" + AEDV02PilotPolicy.Version + "|" + AEDV02WorldSample.SourceVersion + "|" + roster + "|" + content.Fingerprint + "|" +
+            string.Join('|', sourceRange.Select(x => x.Id + ":" + x.EventSequence + ":" + x.SemanticFingerprint + ":" + x.ValueJson.ToJson())));
         bool supportSafe = last.Sample.Stalkers.All(x => x.State is "PATROL" or "SEARCH") && last.Sample.Minions.All(x => x.State is not ("TRACK" or "HARASS")) &&
             last.Sample.Players.Any(x => x.LifeState == "ALIVE") && last.Sample.Players.All(x => !x.IsCaught && !x.IsReviving && x.ObjectiveState == "NONE");
+        var downs = RevivedStalkerDowns(accepted, impacts, last.Sample);
         var result = new AEDV02SourceResult(fingerprint, request.PhaseOrdinal, request.StartTick, request.EndTick, roster,
             content.Fingerprint, pressure.ToDictionary(x => x.Key, x => x.Value.Score),
             pressure.ToDictionary(x => x.Key, x => x.Value.Components.ToArray()),
@@ -377,10 +411,11 @@ public sealed partial class AEDV02SourceVerifier(AppDbContext db, ITelemetryEven
                 x.Ts >= last.Event.Ts.AddSeconds(-policy.DownRecoverySeconds) && x.EventSequence <= last.Event.EventSequence)
                 .Select(x => x.UserId!.Value).Distinct().ToArray(), safe, last.Sample.LogicalPhase, last.Sample.Zone, last.Sample.PhaseName,
             last.Sample.PlanRevision, last.Sample.PlanFingerprint, last.Event.Ts, fullPressure,
-            fullPressure ? [] : pilotOpportunities ? ["MinimumObservation"] : ["ResourceNeedOutsideRevive", "ObjectiveThreatInterruption"], cabinetClues.ToArray(),
+            fullPressure ? [] : resourceAccessUnverified && now - request.StartTick / (double)tickRate >= policy.ObservationSeconds
+                ? ["ResourceAccess"] : pilotOpportunities ? ["MinimumObservation"] : ["ResourceNeedOutsideRevive", "ObjectiveThreatInterruption"], cabinetClues.ToArray(),
             fullPressure && team.Complete ? "Verified" : "Unsupported", last.Sample.Supply, last.Sample.Minions.Count(x => x.Zone == 3),
             pilotOpportunities ? AEDV02PilotOpportunities.Version : string.Empty, pilotOpportunities ? team.Tier : -1, pilotOpportunities ? team.Severity : 0,
-            pilotOpportunities ? ResolveOpportunities(accepted, frames, manifest) : [], AEDV02PilotOpportunities.ComparisonContext(content.Fingerprint, users.Length), needs.ToArray(), supportSafe);
+            (pilotOpportunities ? ResolveOpportunities(accepted, frames, manifest) : []).Concat(downs).ToArray(), AEDV02PilotOpportunities.ComparisonContext(content.Fingerprint, users.Length), needs.ToArray(), supportSafe);
         if (!await db.AEDV02VerifiedSources.AnyAsync(x => x.Fingerprint == fingerprint, ct))
         {
             db.AEDV02VerifiedSources.Add(new AEDV02VerifiedSource { Fingerprint = fingerprint, MatchId = matchId,
@@ -389,32 +424,51 @@ public sealed partial class AEDV02SourceVerifier(AppDbContext db, ITelemetryEven
                 ReconstructedJson = JsonSerializer.Serialize(result), VerifiedAtUtc = clock.GetUtcNow().UtcDateTime, SourceEndedAtUtc = last.Event.Ts });
             await db.SaveChangesAsync(ct);
         }
+        // Replay one attributable episode per effective relief decision; stored proofs remain immutable.
+        var ledger = await db.AEDV02Decisions.AsNoTracking().Where(x => x.MatchId == matchId)
+            .OrderBy(x => x.PlanRevision).ToArrayAsync(ct);
+        var proofIds = ledger.Where(x => x.ApplyStatus is "APPLIED" or "FAILED_EFFECT")
+            .Select(x => x.SourceFingerprint).Distinct().ToArray();
+        var proofs = await db.AEDV02VerifiedSources.AsNoTracking().Where(x => proofIds.Contains(x.Fingerprint))
+            .ToDictionaryAsync(x => x.Fingerprint, x => x.ReconstructedJson, ct);
+        var consumed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var row in ledger.Where(x => x.ApplyStatus is "APPLIED" or "FAILED_EFFECT"))
+        {
+            if (row.SourceFingerprint.Length == 0 || !Enum.TryParse<AEDV02Key>(row.ChangedKey, out var key) || !Enum.IsDefined(key)) continue;
+            if (!proofs.TryGetValue(row.SourceFingerprint, out var json)) return Hold("HOLD_RELIEF_HISTORY_MISSING");
+            var previousRow = ledger.FirstOrDefault(x => x.PlanRevision == row.ExpectedPlanRevision);
+            if (row.ExpectedPlanRevision > 0 && previousRow == null) return Hold("HOLD_RELIEF_HISTORY_MISSING");
+            AEDV02Plan previousPlan, appliedPlan;
+            try
+            {
+                previousPlan = previousRow == null ? AEDV02Plan.Normal() : new AEDV02Plan(JsonSerializer.Deserialize<double[]>(previousRow.PlanValuesJson)!);
+                appliedPlan = new AEDV02Plan(JsonSerializer.Deserialize<double[]>(row.PlanValuesJson)!);
+            }
+            catch (Exception ex) when (ex is JsonException or ArgumentException) { return Hold("HOLD_RELIEF_HISTORY_INVALID"); }
+            if (AEDV02Plan.IsAdverse(key, previousPlan.Get(key), appliedPlan.Get(key))) continue;
+            AEDV02SourceResult? prior;
+            try { prior = JsonSerializer.Deserialize<AEDV02SourceResult>(json); }
+            catch (JsonException) { return Hold("HOLD_RELIEF_HISTORY_INVALID"); }
+            if (prior == null) return Hold("HOLD_RELIEF_HISTORY_INVALID");
+            var priorEpisodes = (prior.ResolvedOpportunities ?? []).ToList();
+            if (!priorEpisodes.Any(AEDV02PilotPolicy.IsDownRelief))
+                priorEpisodes.AddRange(downs.Where(d => d.EndTick >= prior.StartTick && d.EndTick <= prior.EndTick &&
+                    accepted.Any(e => e.EventType == "PLAYER_REVIVED" && e.UserId == d.UserId &&
+                        e.ValueJson["context"]["authorityTick"].ToInt64() > d.EndTick &&
+                        e.ValueJson["context"]["authorityTick"].ToInt64() <= prior.EndTick)));
+            var eligible = priorEpisodes.Where(x => !consumed.Contains(AEDV02PilotPolicy.CanonicalReliefId(x, priorEpisodes))).ToArray();
+            var attributed = AEDV02PilotPolicy.AttributableReliefEpisode(key, eligible);
+            if (attributed != null) consumed.Add(AEDV02PilotPolicy.CanonicalReliefId(attributed, priorEpisodes));
+        }
+        var currentEpisodes = result.ResolvedOpportunities ?? [];
+        var consumedEpisodes = currentEpisodes.Where(x => consumed.Contains(AEDV02PilotPolicy.CanonicalReliefId(x, currentEpisodes))).ToArray();
+        foreach (var episode in consumedEpisodes)
+                    {
+            episode.Resolution = "Censored";
+            episode.Id = "Consumed:" + (episode.Id.Length <= 247 ? episode.Id : AEDV02Plan.Hash(episode.Id));
+        }
         return ServiceResult<AEDV02SourceResult>.Success(result, "AED v0.2 source reconstructed");
 
-        bool? Reach(double[] from, double[] to, AEDV02DoorSource[] doors)
-        {
-            string identity = JsonSerializer.Serialize(new { from, to, doors });
-            if (!geometryResults.TryGetValue(identity, out var reachable))
-                geometryResults.Add(identity, reachable = manifest.TryReachableGeometry(from, to, doors, out bool found) ? found : null);
-            return reachable;
-        }
-        bool? UsableSupply(AEDV02WorldSample sample, AEDV02PlayerSource need, int toolId)
-        {
-            var candidates = sample.Tools.Where(x => x.ToolId == toolId && x.RemainingCharges != 0 && x.CarrierMinionId.Length == 0 && x.Location is "World" or "Player").ToArray();
-            if (candidates.Length == 0) return false;
-            if (candidates.Any(x => x.Location == "Player" && x.OwnerUserId == need.UserId && need.LifeState == "ALIVE" && !need.IsCaught)) return true;
-            var helpers = sample.Players.Where(x => x.LifeState == "ALIVE" && !x.IsCaught && x.UserId != need.UserId).ToArray();
-            if (need.LifeState == "ALIVE" && !need.IsCaught) helpers = helpers.Append(need).ToArray();
-            bool unknown = false;
-            foreach (var helper in helpers) foreach (var tool in candidates.Where(x => x.Location == "World" || x.OwnerUserId == helper.UserId))
-            {
-                var toTool = tool.Location == "Player" ? true : Reach([helper.X, helper.Y, helper.Z], [tool.X, tool.Y, tool.Z], sample.Doors);
-                var toNeed = Reach([tool.X, tool.Y, tool.Z], [need.X, need.Y, need.Z], sample.Doors);
-                if (toTool == true && toNeed == true) return true;
-                unknown |= !toTool.HasValue || !toNeed.HasValue;
-            }
-            return unknown ? null : false;
-        }
     }
     internal static bool VerifySupply(AEDV02WorldSample world, AEDV02SceneManifest manifest, AEDV02Plan plan,
         int initialBudget, IEnumerable<TelemetryEventDocument> accepted, long sequence, ISet<string>? supportInstances = null, int? optionalMask = null, AEDV02ProposedReservation[]? gradePlacement = null, int requiredOptionalMask = 0)

@@ -12,6 +12,7 @@ public sealed partial class AEDV02DecisionService
     private async Task<string> ValidateSupport(Guid match, AEDV02SupportAction support, AEDV02SourceResult source, string json,
         AdaptivePilotPolicy policy, CancellationToken ct)
     {
+        if (source.MissingChannels.Contains("ResourceAccess", StringComparer.Ordinal)) return "HOLD_SUPPORT_NEED_UNVERIFIED";
         if (support.Kind != "EMERGENCY" && !source.PressureComplete || source.OpportunityContractVersion != AEDV02PilotOpportunities.Version ||
             source.ResourceNeeds?.Any(x => x.UserId == support.UserId && x.CauseEventId == support.CauseEventId && x.ToolId == support.ToolId &&
                 (support.Kind == "EMERGENCY" ? x.Downed : !x.Downed)) != true) return "HOLD_SUPPORT_NEED_UNVERIFIED";
@@ -38,21 +39,29 @@ public sealed partial class AEDV02DecisionService
         if (entry == null || !manifest.TryPathIntersectsSafeRoom(new[] {
                 new[] { entry.X, entry.Y, entry.Z }, target }, out var entryPathIntersects) || entryPathIntersects)
             return "HOLD_SUPPORT_SAFE_ROOM_ROUTE";
+        var cachedReachability = AEDV02ResourcePlacement.CreateReachabilityCache(manifest);
+        bool? SafeRoomFreeReach(double[] from, double[] to, AEDV02DoorSource[] doors)
+        {
+            if (!manifest.TryPathIntersectsSafeRoom(new[] { from, to }, out var intersects)) return null;
+            return intersects ? false : cachedReachability(from, to, doors);
+        }
         if (!world.Players.Where(x => x.LifeState == "ALIVE" && !x.IsCaught).Any(helper =>
-            manifest.HasReachableGeometry(new[] { helper.X, helper.Y, helper.Z }, target, world.Doors) &&
-            manifest.TryPathIntersectsSafeRoom(new[] { new[] { helper.X, helper.Y, helper.Z }, target }, out var approachIntersects) && !approachIntersects &&
-            manifest.HasReachableGeometry(target, new[] { victim.X, victim.Y, victim.Z }, world.Doors) &&
-            manifest.TryPathIntersectsSafeRoom(new[] { target, new[] { victim.X, victim.Y, victim.Z } }, out var deliveryIntersects) && !deliveryIntersects))
+            AEDV02ResourcePlacement.HasSupplyRoute(SafeRoomFreeReach(new[] { helper.X, helper.Y, helper.Z }, target, world.Doors),
+                target, victim, world.Doors, SafeRoomFreeReach) == true))
             return "HOLD_SUPPORT_ROUTE_INVALID";
         return string.Empty;
     }
 
-    private async Task<bool> ValidatePlacement(Guid match, AEDV02ProposedReservation[]? proposed, AEDV02SourceResult source, int grade, string json, CancellationToken ct, bool relative = false)
+    private async Task<bool> ValidatePlacement(Guid match, AEDV02ProposedReservation[]? proposed, AEDV02SourceResult source, int grade,
+        int placementZone, bool adverse, string json, CancellationToken ct, bool relative = false)
     {
-        if (proposed == null) return false;
+        if (proposed == null || placementZone != source.Zone + 1 || placementZone > 3) return false;
         var manifest = JsonSerializer.Deserialize<AEDV02SceneManifest>(json)!;
         var world = await ReadSourceWorld(match, source, ct);
-        return world != null && AEDV02ResourcePlacement.ValidateProposed(manifest, world, proposed, grade, relative);
+        return world != null && source.ResourceNeeds is { Length: > 0 } needs &&
+            AEDV02ResourcePlacement.ValidateProposed(manifest, world, proposed, grade, relative) &&
+            AEDV02ResourcePlacement.HasMaterialPlacementEffect(manifest, world, needs.Where(x => !x.Downed), proposed, placementZone,
+                AEDV02ResourcePlacement.CreateReachabilityCache(manifest), adverse);
     }
 
     private async Task<AEDV02WorldSample?> ReadSourceWorld(Guid match, AEDV02SourceResult source, CancellationToken ct)

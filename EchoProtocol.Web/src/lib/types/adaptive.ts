@@ -16,6 +16,7 @@ export interface AdaptiveConfiguration {
   increase: AdaptiveConfigRef | null;
   parameters: Record<string, AdaptiveParameter>;
   pilot: {
+    allowGodMode?: boolean;
     observationSeconds: number;
     windowSeconds: number;
     evidenceMaxAgeSeconds: number;
@@ -66,6 +67,32 @@ export interface AdaptivePreview {
 }
 
 export interface AdaptiveMatchAudit {
+  evidence?: {
+    sourceFingerprint: string | null;
+    phaseOrdinal: number | null;
+    sourcePlanRevision: number | null;
+    sourcePlanFingerprint: string | null;
+    pressureComplete: boolean | null;
+    pressureStatus: "UNAVAILABLE" | "VERIFIED_PARTIAL" | "VERIFIED_COMPLETE";
+    missingChannels: string[];
+    completeTierStatus: string;
+    players: Array<{
+      userId: string;
+      verifiedScore: number | null;
+      conservativeLowerBound: number | null;
+      components: Array<{ channel: string; value: number | null }>;
+      tier: number | null;
+      tierStatus: string;
+    }>;
+    runtimePlan: {
+      revision: number | null;
+      fingerprint: string | null;
+      hostApplied: boolean;
+      behaviorallyVerified: boolean;
+      values: Record<string, number | null>;
+    } | null;
+    support: { ordinaryActions: number; emergencyActions: number };
+  };
   teamProfile?: {
     processingRevision: number; status: string; processingReason: string; telemetryCompleteness: string;
     profileFormulaVersion: string; teamPerformanceFormulaVersion: string | null; updatedAtUtc: string;
@@ -106,6 +133,12 @@ export interface AdaptiveMatchAudit {
     catalogVersion: string;
     approvalStatus: string;
     applyStatus: string;
+    eligibilityStatus: string;
+    isEligible: boolean;
+    isRejected: boolean;
+    isApproved: boolean;
+    isApplied: boolean;
+    behaviorallyVerified: boolean;
     reasonCode: string;
     createdAtUtc: string;
     expectedPlanRevision: number;
@@ -119,6 +152,19 @@ export interface AdaptiveMatchAudit {
   mayReprocess: boolean;
   hostEvidenceUnavailable: boolean;
   sourceStatus?: { reasonCode: string; checkedAtUtc: string } | null;
+}
+
+export function adaptiveEvidenceValue(value: number | null | undefined): string {
+  return value == null || !Number.isFinite(value) ? "UNKNOWN" : String(value);
+}
+
+export function adaptiveDecisionStage(item: Pick<AdaptiveMatchAudit["decisions"][number], "approvalStatus" | "applyStatus" | "behaviorallyVerified">): string {
+  if (item.approvalStatus === "HOLD") return "REJECTED";
+  if (item.approvalStatus !== "APPROVED") return "NOT_APPROVED";
+  if (item.applyStatus === "APPLIED" && item.behaviorallyVerified) return "BEHAVIOR_VERIFIED";
+  if (item.applyStatus === "APPLIED") return "APPLIED_UNVERIFIED";
+  if (item.applyStatus === "PENDING") return "APPROVED_PENDING";
+  return "APPROVED_NOT_APPLIED";
 }
 
 export const adaptiveParameterLabels: Record<string, string> = {

@@ -2,6 +2,7 @@ using System.Text.Json;
 using EchoProtocol.AI.Common.AED;
 using EchoProtocol.Api.Data.Telemetry;
 using EchoProtocol.Api.DTOs.Scenarios;
+using EchoProtocol.Api.Entities;
 using EchoProtocol.Api.Enums;
 using EchoProtocol.Api.Services;
 using EchoProtocol.Api.Configurations;
@@ -15,6 +16,8 @@ public sealed partial class ScenarioServiceTests
 {
     [Theory, Trait("Category", "AEDV02")]
     [InlineData("valid", true)]
+    [InlineData("unrelated-incomplete-pressure", true)]
+    [InlineData("irrelevant-axis-only", false)]
     [InlineData("prematch-apply", true)]
     [InlineData("overlap", true)]
     [InlineData("stored-outcomes-forged", true)]
@@ -24,6 +27,7 @@ public sealed partial class ScenarioServiceTests
     [InlineData("expired", false)]
     [InlineData("missing-seal", false)]
     [InlineData("debug-after-window", false)]
+    [InlineData("test-only", false)]
     [InlineData("reconnected", false)]
     [InlineData("aborted", false)]
     [InlineData("source-null-world", false)]
@@ -32,6 +36,8 @@ public sealed partial class ScenarioServiceTests
     [InlineData("terminal-wrong-type", false)]
     [InlineData("stored-null-plan", false)]
     [InlineData("stored-malformed-json", false)]
+    [InlineData("legacy-v6-fingerprint", true)]
+    [InlineData("invalid-historical-fingerprint", false)]
     public async Task V02_HistoryReconstructsIngestedEndedMatchesAndDoesNotTrustStoredOutcomeClaims(string mode, bool ready)
     {
         await using var current = await ValidV02Fixture();
@@ -94,23 +100,59 @@ public sealed partial class ScenarioServiceTests
                 mode == "missing-seal" && x.EventType == "AED_V02_CAPTURE_SEAL"))));
             if (mode == "reconnected" && index == 2)
             { var player = current.Db.MatchPlayerBindings.First(x => x.MatchId == match.MatchId); player.HadGameplayDisconnect = true; player.DisconnectedAtUtc = null; }
-            current.Db.MatchAuthorityBindings.Single(x => x.MatchId == match.MatchId).Status = MatchAuthorityStatus.Ended;
+            var historicalBinding = current.Db.MatchAuthorityBindings.Single(x => x.MatchId == match.MatchId);
+            historicalBinding.Status = MatchAuthorityStatus.Ended;
+            if (mode == "test-only" && index == 2) historicalBinding.MatchDataPolicy = RemoteFixedBalanceContract.TestOnly;
         }
-        foreach (var proof in current.Db.AEDV02VerifiedSources)
+        var replacementProofs = new List<AEDV02VerifiedSource>();
+        foreach (var proof in current.Db.AEDV02VerifiedSources.ToArray())
         {
             var reconstructed = JsonSerializer.Deserialize<AEDV02SourceResult>(proof.ReconstructedJson)!;
             if (mode == "stored-null-plan") reconstructed = reconstructed with { PlanFingerprint = null! };
             if (mode == "wrong-context") reconstructed = reconstructed with { ComparisonContext = AEDV02Plan.Hash("another-context") };
+            if (mode == "unrelated-incomplete-pressure") reconstructed = reconstructed with
+                { PressureComplete = false, MissingChannels = ["ResourceAccess"] };
             if (mode == "stored-outcomes-forged") reconstructed = reconstructed with { ResolvedOpportunities = Enumerable.Range(0, 100)
                 .Select(i => new AEDV02ResolvedOpportunity { Id = "forged:" + i, UserId = current.HostId, Axis = "Stalker",
                     StartTick = 1, EndTick = 100, Resolution = "Success" }).ToArray() };
+            if (mode == "legacy-v6-fingerprint")
+            {
+                string legacy = HistoricalFingerprint("AED_V02_SOURCE_VERIFICATION_REV02_V6", proof, all, scene);
+                reconstructed = reconstructed with { Fingerprint = legacy };
+                replacementProofs.Add(new AEDV02VerifiedSource { Fingerprint = legacy, MatchId = proof.MatchId,
+                    PhaseOrdinal = proof.PhaseOrdinal, StartTick = proof.StartTick, EndTick = proof.EndTick,
+                    EndEventSequence = proof.EndEventSequence, RosterIdentity = proof.RosterIdentity,
+                    SceneManifestFingerprint = proof.SceneManifestFingerprint, VerifiedAtUtc = proof.VerifiedAtUtc,
+                    SourceEndedAtUtc = proof.SourceEndedAtUtc, ReconstructedJson = JsonSerializer.Serialize(reconstructed) });
+                current.Db.AEDV02VerifiedSources.Remove(proof);
+                continue;
+            }
+            if (mode == "invalid-historical-fingerprint")
+            {
+                string invalid = AEDV02Plan.Hash("not-an-event-source-fingerprint:" + proof.MatchId.ToString("D"));
+                reconstructed = reconstructed with { Fingerprint = invalid };
+                replacementProofs.Add(new AEDV02VerifiedSource { Fingerprint = invalid, MatchId = proof.MatchId,
+                    PhaseOrdinal = proof.PhaseOrdinal, StartTick = proof.StartTick, EndTick = proof.EndTick,
+                    EndEventSequence = proof.EndEventSequence, RosterIdentity = proof.RosterIdentity,
+                    SceneManifestFingerprint = proof.SceneManifestFingerprint, VerifiedAtUtc = proof.VerifiedAtUtc,
+                    SourceEndedAtUtc = proof.SourceEndedAtUtc, ReconstructedJson = JsonSerializer.Serialize(reconstructed) });
+                current.Db.AEDV02VerifiedSources.Remove(proof);
+                continue;
+            }
             proof.ReconstructedJson = JsonSerializer.Serialize(reconstructed);
             if (mode == "stored-malformed-json") proof.ReconstructedJson = "{bad-json";
         }
         await current.Db.SaveChangesAsync();
+        if (replacementProofs.Count > 0)
+        {
+            current.Db.AEDV02VerifiedSources.AddRange(replacementProofs);
+            await current.Db.SaveChangesAsync();
+        }
+        if (mode == "unrelated-incomplete-pressure")
+            Assert.Equal("AED_V02_SOURCE_VERIFICATION_REV02_V7", AEDV02SourceVerifier.VerificationVersion);
         var history = await new AEDV02HistoricalCompetenceService(current.Db, new AcceptedEvidenceRepository(all),
             new FixedClock(mode == "expired" ? Now.AddDays(31) : Now.AddSeconds(2))).ReadAsync(current.MatchId,
-                [current.HostId, current.PlayerId], scene, "Stalker");
+                [current.HostId, current.PlayerId], scene, mode == "irrelevant-axis-only" ? "Minion" : "Stalker");
         Assert.All(history.Values, value => Assert.Equal(ready, value.ReadyForIncrease));
         if (ready) Assert.All(history.Values, value => { Assert.Equal(3, value.Matches); Assert.Equal(9, value.Resolved); Assert.Equal(1, value.Score); });
         if (mode == "prematch-apply")
@@ -147,5 +189,20 @@ public sealed partial class ScenarioServiceTests
             Assert.Equal("APPLIED", applied.Data!.ApplyStatus);
             Assert.True((await service.ConfirmAsync(current.HostId, current.MatchId, approval.Data.DecisionId, receipt)).Data!.IsReplay);
         }
+    }
+
+    private static string HistoricalFingerprint(string verificationVersion, AEDV02VerifiedSource proof,
+        IReadOnlyCollection<TelemetryEventDocument> all, string scene)
+    {
+        var events = all.Where(x => x.MatchId == proof.MatchId).ToArray();
+        var frames = events.Where(x => x.EventType == "AED_V02_WORLD_SAMPLE" && x.SchemaVersion == "1.3" && x.EventSequence <= proof.EndEventSequence)
+            .Select(x => (Event: x, Sample: JsonSerializer.Deserialize<AEDV02WorldSample>(x.ValueJson["data"]["world"].ToJson())!))
+            .Where(x => x.Sample.Tick >= proof.StartTick && x.Sample.Tick <= proof.EndTick).OrderBy(x => x.Event.EventSequence).ToArray();
+        Assert.True(frames.Length >= 2);
+        var sourceRange = events.Where(x => x.EventSequence >= frames[0].Event.EventSequence && x.EventSequence <= frames[^1].Event.EventSequence)
+            .OrderBy(x => x.EventSequence).ToArray();
+        return AEDV02Plan.Hash(verificationVersion + "|" + AEDV02PilotPolicy.Version + "|" + AEDV02WorldSample.SourceVersion + "|" +
+            proof.RosterIdentity + "|" + scene + "|" + string.Join('|', sourceRange.Select(x =>
+                x.Id + ":" + x.EventSequence + ":" + x.SemanticFingerprint + ":" + x.ValueJson.ToJson())));
     }
 }

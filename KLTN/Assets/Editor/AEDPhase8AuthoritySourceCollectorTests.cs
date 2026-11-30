@@ -315,6 +315,26 @@ public sealed class AEDPhase8AuthoritySourceCollectorTests
     }
 
     [Test]
+    public void MinionTheft_NewPickupKeepsParentAndReleasesOwnerForNormalPickup()
+    {
+        var collector = new AEDPhase8AuthoritySourceCollectorV1();
+        var owner = Guid.NewGuid().ToString("D");
+        collector.BeginMatch(Guid.NewGuid());
+        collector.RecordToolSpawn("original", 2, 1, 10, "spawn-original");
+        collector.RecordToolSpawn("replacement", 1, 1, 11, "spawn-replacement");
+        collector.RecordToolTransition("original", "Player", owner, 2, 20, "pickup-original");
+        collector.RecordToolUse("original", owner, 2, 1, false, 25, "use-original");
+        collector.RecordToolDrop("stolen-pickup", 2, owner, 1, 30, "minion-transfer");
+        Assert.That(collector.TryGetLatestTool("stolen-pickup", out var stolen), Is.True);
+        Assert.That(stolen.ParentInstanceId, Is.EqualTo("original"));
+        Assert.That(stolen.RemainingCharges, Is.EqualTo(1));
+        Assert.That(collector.TryGetHeldTool(owner, out _), Is.False);
+        collector.RecordToolTransition("replacement", "Player", owner, null, 40, "pickup-replacement");
+        Assert.That(collector.TryGetHeldTool(owner, out var recovered), Is.True);
+        Assert.That(recovered.InstanceId, Is.EqualTo("replacement"));
+    }
+
+    [Test]
     public void LobbyLoadout_DuplicateOwner_IsRejected()
     {
         var collector = new AEDPhase8AuthoritySourceCollectorV1();

@@ -153,6 +153,16 @@ namespace EchoProtocol.Networking
         [Networked] private TickTimer CatchTimer { get; set; }
         [Networked] private NetworkBool CatchEndsInDeath { get; set; }
         [Networked] public NetworkBool DebugGodMode { get; private set; }
+        [Networked] private NetworkBool DebugGodModeUsesNormalTeamTools { get; set; }
+
+        public bool DebugGodModeBypassesToolRules => DebugGodMode && !DebugGodModeUsesNormalTeamTools &&
+            MatchAuthorityRuntime.Instance?.V02GodModeAllowed != true;
+
+        internal void KeepNormalTeamToolRulesInGodMode()
+        {
+            if (Object != null && Object.IsValid && Object.HasStateAuthority && DebugGodMode && !DebugGodModeUsesNormalTeamTools)
+                DebugGodModeUsesNormalTeamTools = true;
+        }
 
         public bool IsCaught => Object != null && Object.IsValid && Status == NetworkPlayerLifeStatus.Caught;
         public bool IsEliminated => Object != null && Object.IsValid &&
@@ -229,6 +239,7 @@ namespace EchoProtocol.Networking
                 && !NetworkBootstrap.IsHostMigrationResumeActive)
             {
                 DebugGodMode = false;
+                DebugGodModeUsesNormalTeamTools = false;
                 Status = NetworkPlayerLifeStatus.Alive;
                 Health = EffectiveMaximumHealth;
                 Reviver = PlayerRef.None;
@@ -323,6 +334,7 @@ namespace EchoProtocol.Networking
         {
             if (Object == null || !Object.IsValid || !Object.HasStateAuthority) return;
             DebugGodMode = false;
+            DebugGodModeUsesNormalTeamTools = false;
             Status = NetworkPlayerLifeStatus.Alive;
             Health = EffectiveMaximumHealth;
             Reviver = PlayerRef.None;
@@ -401,6 +413,7 @@ namespace EchoProtocol.Networking
 
         public bool TryApplyAuthoritativeDamage(float damage, string sourceType, Vector3 hitPosition)
         {
+            if (EchoProtocol.Cinematics.OpeningCutsceneCoordinator.IsGameplayBlocked) return false;
             if(EchoProtocol.Salvage.SalvageRunState.ProtectedFromEnemies(gameObject)) return false;
             if (EchoProtocol.Cinematics.OpeningCutsceneCoordinator.IsGameplayBlocked || !Object.HasStateAuthority
                 || DebugGodMode
@@ -455,6 +468,7 @@ namespace EchoProtocol.Networking
 
         public bool TryApplyMonsterDown(string monsterType, Vector3 hitPosition)
         {
+            if (EchoProtocol.Cinematics.OpeningCutsceneCoordinator.IsGameplayBlocked) return false;
             if(EchoProtocol.Salvage.SalvageSite.IsActive) return EchoProtocol.Salvage.SalvageRunState.Instance!=null
                 && EchoProtocol.Salvage.SalvageRunState.Instance.TryEnemyHit(this,hitPosition);
             if (EchoProtocol.Cinematics.OpeningCutsceneCoordinator.IsGameplayBlocked || !Object.HasStateAuthority
@@ -819,6 +833,7 @@ namespace EchoProtocol.Networking
             if (Object == null
                 || !Object.IsValid
                 || !Object.HasInputAuthority
+                || !DebugGodMode
                 || !IsDebugTeamToolId(toolId))
             {
                 return;
@@ -854,7 +869,14 @@ namespace EchoProtocol.Networking
         private void SetDebugTeamToolAuthoritative(
             int toolId)
         {
-            if (!DebugGodMode
+            if (DebugGodMode && DebugGodModeUsesNormalTeamTools && IsDebugTeamToolId(toolId))
+            {
+                if (!CanInitiateAction || MatchAuthorityRuntime.Instance?.TrySelectV02DebugPickup(
+                    GetComponent<NetworkPlayerInteractor>(), Object.InputAuthority, toolId) != true)
+                    Debug.LogWarning($"[DebugGodMode] QA pickup unavailable: player={Object.InputAuthority} tool={toolId}; requires an empty slot and available zone stock.");
+                return;
+            }
+            if (!CanOverrideDebugTeamTool(DebugGodMode, DebugGodModeUsesNormalTeamTools)
                 || !IsDebugTeamToolId(toolId))
             {
                 return;
@@ -871,6 +893,9 @@ namespace EchoProtocol.Networking
                 Object.InputAuthority,
                 "DEBUG_INVENTORY_OVERRIDE");
         }
+
+        internal static bool CanOverrideDebugTeamTool(bool godMode, bool normalTeamTools) =>
+            godMode && !normalTeamTools;
 
         private static bool IsDebugTeamToolId(
             int toolId)
@@ -924,11 +949,17 @@ namespace EchoProtocol.Networking
                 return;
             }
 
+            var authority = MatchAuthorityRuntime.Instance;
+            if (!DebugGodMode && authority?.V02GodModeAllowed == true && !CanInitiateAction &&
+                (!IsDowned || !authority.TryRecordV02DebugRevive(Object.InputAuthority)))
+                return;
+
             DebugGodMode = !DebugGodMode;
+            DebugGodModeUsesNormalTeamTools = DebugGodMode && authority?.V02GodModeAllowed == true;
 
             if (DebugGodMode)
             {
-                MatchAuthorityRuntime.Instance?.MarkPhase8DebugEvidenceInvalid(
+                authority?.MarkPhase8DebugEvidenceInvalid(
                     Object.InputAuthority,
                     "DEBUG_GOD_MODE_ENABLED");
                 ClearSurvivalTimers();
@@ -948,6 +979,7 @@ namespace EchoProtocol.Networking
                     NetworkPlayerLifeStatus.Alive,
                     NetworkPlayerLifeTransitionCause.None);
             }
+            else authority?.InvalidateV02GodModeSource();
 
             Debug.Log(
                 $"[DebugGodMode] Player={Object.InputAuthority}, Enabled={DebugGodMode}.");

@@ -282,23 +282,28 @@ namespace EchoProtocol.Networking
             });
         }
 
-        public bool IsV02SafeWindow() => IsV02Window(false);
-        public bool IsV02SupportWindow() => IsV02Window(true);
-        private bool IsV02Window(bool emergency)
+        public bool IsV02SafeWindow() => V02WindowBlocker(false) == null;
+        public bool IsV02SupportWindow() => V02WindowBlocker(true) == null;
+        public string V02SafeWindowBlocker() => V02WindowBlocker(false) ?? "OPEN";
+        private string V02WindowBlocker(bool emergency)
         {
-            if (Runner == null || Object == null || !Object.IsValid || !Object.HasStateAuthority || Status != NetworkMatchStatus.Running ||
-                FindObjectsByType<EchoProtocol.AI.Minions.CreepMinionRuntime>().Any(x => x.Runner == Runner &&
-                    x.State is EchoProtocol.AI.Minions.CreepMinionState.Track or EchoProtocol.AI.Minions.CreepMinionState.Harass) ||
-                IsSecurityHoldRunning || IsZone3Charging) return false;
+            if (Runner == null || Object == null || !Object.IsValid || !Object.HasStateAuthority || Status != NetworkMatchStatus.Running)
+                return "HOLD_MATCH_NOT_RUNNING_OR_NOT_HOST";
+            if (FindObjectsByType<EchoProtocol.AI.Minions.CreepMinionRuntime>().Any(x => x.Runner == Runner &&
+                    x.State is EchoProtocol.AI.Minions.CreepMinionState.Track or EchoProtocol.AI.Minions.CreepMinionState.Harass))
+                return "HOLD_MINION_ENGAGED";
+            if (IsSecurityHoldRunning || IsZone3Charging) return "HOLD_OBJECTIVE_BUSY";
             var authority = MatchAuthorityRuntime.Instance;
             if (authority == null || Runner.ActivePlayers.Count() != authority.BoundPlayerCount || RelayA1Operator.IsRealPlayer || RelayA2Operator.IsRealPlayer ||
-                RelayB1Operator.IsRealPlayer || RelayB2Operator.IsRealPlayer || Zone3Pusher.IsRealPlayer || Zone3RefuelOperator.IsRealPlayer) return false;
+                RelayB1Operator.IsRealPlayer || RelayB2Operator.IsRealPlayer || Zone3Pusher.IsRealPlayer || Zone3RefuelOperator.IsRealPlayer)
+                return "HOLD_ROSTER_OR_OBJECTIVE_BUSY";
             var stalkers = FindObjectsByType<StalkerFusionRuntime>().Where(x => x.Runner == Runner).ToArray();
-            if (stalkers.Length == 0 || stalkers.Any(x => !x.IsV02SafeForApply)) return false;
+            if (stalkers.Length == 0 || stalkers.Any(x => !x.IsV02SafeForApply)) return "HOLD_STALKER_ENGAGED";
             foreach (var player in Runner.ActivePlayers)
                 if (!Runner.TryGetPlayerObject(player, out var obj) || !obj.TryGetComponent<NetworkPlayerLifeState>(out var life) ||
-                    !emergency && (life.IsDowned || life.IsEliminated) || life.IsCaught || life.IsReviveInProgress) return false;
-            return true;
+                    !emergency && (life.IsDowned || life.IsEliminated) || life.IsCaught || life.IsReviveInProgress)
+                    return "HOLD_PLAYER_UNSAFE";
+            return null;
         }
         public bool PreviewV02ResourceGrade(int grade, out AEDV02ProposedReservationDto[] proof)
         {
@@ -316,7 +321,7 @@ namespace EchoProtocol.Networking
 
         public bool TryCommitV02Authoritative(AEDV02DecisionRequestDto request, AEDV02DecisionResultDto approval, out string reason)
         {
-            reason = "ABORT_AMBUSH_REVALIDATION";
+            reason = "HOLD_AUTHORITY_SNAPSHOT_OR_REVISION_CHANGED";
             var authority = MatchAuthorityRuntime.Instance;
             var settings = ScenarioConfigAuthorityRuntime.Instance?.RuntimeSettings;
             var snapshot = BackendAdaptiveInputSnapshotProvider.Current;
@@ -325,17 +330,17 @@ namespace EchoProtocol.Networking
                 authority.RequestedScenarioResolutionMode != ScenarioResolutionMode.Adaptive || authority.Difficulty != MatchDifficulty.Normal ||
                 snapshot == null || request.snapshotId != snapshot.SnapshotId.ToString("D") || request.snapshotFingerprint != snapshot.SnapshotFingerprint ||
                 request.expectedPlanRevision != AEDV02PlanRevision) return false;
-            if (authority.Phase8DebugEvidenceInvalidated || authority.Phase8InventoryEvidenceInvalidated)
+            if (authority.V02CaptureExclusion != "NONE")
             { reason = "HOLD_SOURCE_CAPTURE_EXCLUDED"; return false; }
             if (!AEDv2GameplayBridge.IsNormalCompatible()) { reason = "HOLD_FIXED_BASELINE_DRIFT"; return false; }
-            if (request.planValues == null) return false;
+            if (request.planValues == null) { reason = "HOLD_PLAN_MISSING"; return false; }
             if (request.planValues.Length != 12)
             { reason = "HOLD_RESOURCE_PLACEMENT_SOURCE_REQUIRED"; return false; }
             if (authority.HasAutomaticBalance)
             {
                 AEDV02Plan proposed;
                 try { proposed = new AEDV02Plan(request.planValues); }
-                catch (ArgumentException) { return false; }
+                catch (ArgumentException) { reason = "HOLD_PLAN_INVALID"; return false; }
                 if (!MatchesAutomaticV02Approval(authority, proposed, approval,
                     request.decisionPoint == "PRE_MATCH" && request.supportsRelativePreMatchRelief
                         ? approval.initialOptionalBudget
@@ -348,7 +353,8 @@ namespace EchoProtocol.Networking
             if (preMatch ? TeamToolWorldSpawnInitialized || AEDV02PlanRevision != 0
                 : request.phaseOrdinal != authority.V02EvidencePhaseOrdinal ||
                     (request.decisionPoint == "PHASE_BOUNDARY" ? !_v02BoundaryPending || request.targetPhaseName != _v02BoundaryTarget
-                        : request.targetPhaseName != authority.V02EvidencePhaseName) || !safe) return false;
+                        : request.targetPhaseName != authority.V02EvidencePhaseName) || !safe)
+            { reason = !safe ? (emergency ? "HOLD_SUPPORT_SAFE_WINDOW_CLOSED" : V02SafeWindowBlocker()) : "HOLD_PHASE_OR_PREMATCH_CHANGED"; return false; }
             if (!preMatch)
             {
                 var proposed = new AEDV02Plan(request.planValues);
@@ -372,13 +378,17 @@ namespace EchoProtocol.Networking
                         AEDV02ProposedReservation.Fingerprint(request.proposedReservations.Select(x => x.ToModel())))
                     { reason = "HOLD_RESOURCE_PLACEMENT_SOURCE_REQUIRED"; return false; }
                 }
-                if (request.support != null && (!request.support.ToModel().IsValid() || !authority.IsV02NeedCurrent(request.support.ToModel()))) return false;
+                if (request.support != null && (!request.support.ToModel().IsValid() || !authority.IsV02NeedCurrent(request.support.ToModel())))
+                { reason = "HOLD_SUPPORT_NEED_CHANGED"; return false; }
                 var source = authority.LastVerifiedV02Source;
                 if (source == null || source.fingerprint != request.sourceFingerprint || source.planRevision != AEDV02PlanRevision ||
                     source.planFingerprint != request.previousPlanFingerprint || source.rosterIdentity != authority.AEDv2RosterIdentity ||
                     source.sceneManifestFingerprint != request.sceneManifestFingerprint || source.startTick != request.startTick || source.endTick != request.endTick ||
-                    source.endTick > Runner.Tick.Raw || !DateTime.TryParse(source.sourceEndedAtUtc, out var ended) ||
-                    DateTime.UtcNow - ended.ToUniversalTime() > TimeSpan.FromSeconds(authority.V02EvidenceMaxAge)) return false;
+                    source.endTick > Runner.Tick.Raw)
+                { reason = "HOLD_SOURCE_IDENTITY_CHANGED"; return false; }
+                if (!DateTime.TryParse(source.sourceEndedAtUtc, out var ended) ||
+                    DateTime.UtcNow - ended.ToUniversalTime() > TimeSpan.FromSeconds(authority.V02EvidenceMaxAge))
+                { reason = "HOLD_SOURCE_EXPIRED"; return false; }
             }
             if (!AEDv2Authority.CommitV02(authority.MatchId, request, approval, authority.AEDv2RosterIdentity, true, true, true,
                 preMatch || safe, DateTime.UtcNow, out reason, authority.V02Configuration)) return false;

@@ -21,6 +21,18 @@ public sealed class AdaptiveConfigurationService(AppDbContext db, IScenarioConfi
         AEDV02PressureNormalizer.DefaultWeights.ToArray(), .65, .25, AEDV02PilotPolicy.DownRecoverySeconds,
         AEDV02PilotOpportunities.OrdinarySupportQuota, AEDV02PilotOpportunities.EmergencySupportQuota,
         AEDV02PilotOpportunities.SupportSeparationSeconds);
+    public static readonly AdaptivePilotPolicy QualificationPilot = DefaultPilot with
+    {
+        ObservationSeconds = 30,
+        WindowSeconds = 120,
+        EvidenceMaxAgeSeconds = 10,
+        ReliefThreshold = .45,
+        DownRecoverySeconds = 40,
+        IncreasePressureCeiling = .25,
+        ReliefCooldownSeconds = 90,
+        IncreaseCooldownSeconds = 180,
+        ResourceLossNeedSeconds = 30
+    };
 
     public static async Task<AdaptiveConfigurationVersion?> LatestAsync(AppDbContext db, string compatibility, CancellationToken ct) =>
         await db.AdaptiveConfigurationVersions.AsNoTracking().Where(x => x.Compatibility == compatibility)
@@ -78,6 +90,7 @@ public sealed class AdaptiveConfigurationService(AppDbContext db, IScenarioConfi
         return ServiceResult<object>.Success(new
         {
             compatibility, compatibilities, Version = row?.Version, row?.PublishedAtUtc, configuration, catalog,
+            qualificationProfile = new { Name = "AED_V02_QUALIFICATION", Pilot = QualificationPilot },
             History = recentVersions.Select(version => new { version.Version, version.Revision, version.PublishedAtUtc }),
             options = options.Where(x => x.UnityCompatibilityVersion == registryCompatibility),
             ChaseSpeedAdminVerified = chaseVerified, PilotEnabled = pilotSettings.Value.Enabled,
@@ -242,6 +255,7 @@ public sealed class AdaptiveConfigurationService(AppDbContext db, IScenarioConfi
         p.SupportCooldownSeconds >= DefaultPilot.SupportCooldownSeconds && p.SupportCooldownSeconds <= 600 &&
         p.ReliefCooldownSeconds is >= 90 and <= 600 && p.IncreaseCooldownSeconds >= Math.Max(180, p.ReliefCooldownSeconds) &&
         p.IncreaseCooldownSeconds <= 900 &&
+        p.ResourceLossNeedSeconds == AEDV02PilotOpportunities.ResourceLossNeedSeconds &&
         p.TierDwellSeconds is >= 12 and <= 30 && p.ProtectionSeconds is >= 10 and <= 15 &&
         p.ProtectionCooldownSeconds is >= 120 and <= 300 && p.ProtectionQuota is >= 0 and <= 2 &&
         p.PressureWeights is { Length: 5 } && p.PressureWeights.All(x => x is >= .05 and <= .50) &&

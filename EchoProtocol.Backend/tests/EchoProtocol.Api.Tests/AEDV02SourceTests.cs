@@ -13,6 +13,51 @@ namespace EchoProtocol.Api.Tests;
 public sealed partial class ScenarioServiceTests
 {
     [Theory, Trait("Category", "AEDV02")]
+    [InlineData(true, true, true, "DEBUG_GOD_MODE", true)]
+    [InlineData(false, true, true, "DEBUG_GOD_MODE", false)]
+    [InlineData(true, false, true, "DEBUG_GOD_MODE", true)]
+    [InlineData(true, true, false, "DEBUG_GOD_MODE", false)]
+    [InlineData(true, true, true, "DEBUG_GAMEPLAY", false)]
+    [InlineData(true, true, true, "INVENTORY_LINEAGE_INVALID", false)]
+    public async Task V02_GodModeMarkerRequiresPinnedOptIn(bool enabled, bool testOnly, bool pinned, string exclusion, bool verified)
+    {
+        await using var f = await ValidV02Fixture();
+        var scenario = await f.Service.ResolvePreMatchAsync(f.HostId, f.MatchId, AdaptiveRequest());
+        Assert.True(scenario.IsSuccess, scenario.Message);
+        const string version = "AED_ADMIN_GOD_MODE";
+        f.Db.AdaptiveConfigurationVersions.Add(new AdaptiveConfigurationVersion
+        {
+            Compatibility = "0.1.0", Version = version, Revision = 1,
+            ConfigurationJson = JsonSerializer.Serialize(new { Enabled = true,
+                Pilot = AdaptiveConfigurationService.DefaultPilot with { AllowGodMode = enabled } })
+        });
+        f.Db.ScenarioDecisions.Single(x => x.MatchId == f.MatchId && x.IsCurrent).PolicyConfigVersion = version;
+        var match = f.Db.MatchAuthorityBindings.Single(x => x.MatchId == f.MatchId);
+        match.Status = MatchAuthorityStatus.InMatch;
+        match.StartedAtUtc = Now.AddMinutes(-2);
+        match.BalanceBuildVersion = "0.1.0";
+        match.BalanceSource = "LOCAL";
+        match.BalanceProtocolVersion = RemoteFixedBalanceContract.ProtocolVersion;
+        match.MapId = "SciFi";
+        match.Difficulty = "NORMAL";
+        match.ResolutionMode = "ADAPTIVE";
+        match.MatchDataPolicy = testOnly ? RemoteFixedBalanceContract.TestOnly : RemoteFixedBalanceContract.Standard;
+        match.AdaptivePolicyConfigVersion = pinned ? version : null;
+        await f.Db.SaveChangesAsync();
+
+        var (events, request) = await V02WorldEvidence(f, pilot: true);
+        var marker = V02Event(f.MatchId, "AED_V02_CAPTURE_EXCLUDED", events[^1].EventSequence + 1, Now, "1.3",
+            new BsonDocument {
+                ["context"] = new BsonDocument { ["phase"] = "CORE_COLLECTION", ["authorityTick"] = request.EndTick + 1 },
+                ["data"] = new BsonDocument { ["exclusion"] = exclusion }
+            });
+        var result = await new AEDV02SourceVerifier(f.Db, new AcceptedEvidenceRepository([.. events, marker]), new FixedClock(Now))
+            .VerifyAsync(f.MatchId, request);
+        if (verified) Assert.True(result.IsSuccess, result.Message);
+        else Assert.Equal("HOLD_SOURCE_CAPTURE_EXCLUDED", result.Message);
+    }
+
+    [Theory, Trait("Category", "AEDV02")]
     [InlineData("solo", null)]
     [InlineData("legacy", "HOLD_REQUIRED_SUPPLY_RECEIPTS_MISSING")]
     [InlineData("multiplayer", "HOLD_REQUIRED_SUPPLY_RECEIPTS_MISSING")]
@@ -208,6 +253,44 @@ public sealed partial class ScenarioServiceTests
         Assert.Equal(scarcity, result.Data.PressureComponents[user][3], 6);
         Assert.True(result.Data.PressureComponents[user][2] > 0);
         Assert.Equal(0, result.Data.PressureComponents.Single(x => x.Key != user).Value[3]);
+    }
+
+    [Fact, Trait("Category", "AEDV02")]
+    public async Task V02_UnknownReviveAccessKeepsIndependentPressureAndRemainsUnknown()
+    {
+        await using var f = await ValidV02Fixture();
+        var (original, request) = await V02WorldEvidence(f, geometry: true, pilot: true);
+        var user = f.Db.MatchPlayerBindings.First(x => x.MatchId == f.MatchId).UserId;
+        var helper = f.Db.MatchPlayerBindings.Where(x => x.MatchId == f.MatchId).Select(x => x.UserId).Single(x => x != user);
+        var events = original.ToList();
+        foreach (var item in events.Where(x => x.EventType == "AED_V02_WORLD_SAMPLE"))
+        {
+            var sample = JsonSerializer.Deserialize<AEDV02WorldSample>(item.ValueJson["data"]["world"].ToJson())!;
+            var downed = sample.Players.Single(x => x.UserId == user);
+            downed.LifeState = "DOWNED";
+            downed.X = 50;
+            downed.Z = 50;
+            sample.Stalkers[0].State = "CHASE";
+            sample.Stalkers[0].TargetUserId = helper;
+            sample.Stalkers[0].EpisodeId = "verified-chase";
+            item.ValueJson["data"]["world"] = BsonDocument.Parse(JsonSerializer.Serialize(sample));
+        }
+        events.Add(V02Event(f.MatchId, "PLAYER_DOWNED", 0, Now.AddSeconds(-30), "1.1", new BsonDocument {
+            ["context"] = new BsonDocument { ["phase"] = "CORE_COLLECTION", ["authorityTick"] = 600 },
+            ["data"] = new BsonDocument() }, user));
+        var ordered = events.OrderBy(x => x.Ts).ThenBy(x => x.EventType == "AED_V02_WORLD_SAMPLE" ? 1 : 0)
+            .Select((x, i) => V02Event(f.MatchId, x.EventType, i + 1, x.Ts, x.SchemaVersion, x.ValueJson, x.UserId)).ToArray();
+        var manifest = JsonSerializer.Deserialize<AEDV02SceneManifest>(f.Db.AEDV02SceneContents.Single(x => x.Fingerprint == request.SceneManifestFingerprint).ManifestJson)!;
+        var finalWorld = JsonSerializer.Deserialize<AEDV02WorldSample>(ordered.Last(x => x.EventType == "AED_V02_WORLD_SAMPLE").ValueJson["data"]["world"].ToJson())!;
+
+        Assert.Null(AEDV02ResourcePlacement.UsableSupply(manifest, finalWorld, finalWorld.Players.Single(x => x.UserId == user), 3));
+        var result = await new AEDV02SourceVerifier(f.Db, new AcceptedEvidenceRepository(ordered), new FixedClock(Now)).VerifyAsync(f.MatchId, request);
+
+        Assert.True(result.IsSuccess, result.Message);
+        Assert.False(result.Data!.PressureComplete);
+        Assert.Contains("ResourceAccess", result.Data.MissingChannels);
+        Assert.True(result.Data.PressureComponents[helper][0] > 0);
+        Assert.Equal("Unsupported", result.Data.TeamPressureStatus);
     }
 
     [Theory, Trait("Category", "AEDV02")]

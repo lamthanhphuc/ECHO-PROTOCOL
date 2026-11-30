@@ -11,8 +11,15 @@ namespace EchoProtocol.Api.Services;
 
 public sealed class AEDV02HistoricalCompetenceService(AppDbContext db, ITelemetryEventRepository telemetry, TimeProvider clock)
 {
+    private const string LegacyVerificationVersion = "AED_V02_SOURCE_VERIFICATION_REV02_V6";
+    private static readonly string[] SupportedVerificationVersions = [LegacyVerificationVersion, AEDV02SourceVerifier.VerificationVersion];
+
     public async Task<Dictionary<Guid, AEDV02HistoricalCompetence>> ReadAsync(Guid currentMatch, Guid[] users,
-        string sceneFingerprint, string axis, CancellationToken ct = default)
+        string sceneFingerprint, string axis, CancellationToken ct = default) =>
+        (await ReadAxesAsync(currentMatch, users, sceneFingerprint, [axis], ct))[axis];
+
+    internal async Task<Dictionary<string, Dictionary<Guid, AEDV02HistoricalCompetence>>> ReadAxesAsync(Guid currentMatch,
+        Guid[] users, string sceneFingerprint, IReadOnlyList<string> axes, CancellationToken ct)
     {
         var now = clock.GetUtcNow().UtcDateTime;
         var context = AEDV02PilotOpportunities.ComparisonContext(sceneFingerprint, users.Length);
@@ -25,13 +32,14 @@ public sealed class AEDV02HistoricalCompetenceService(AppDbContext db, ITelemetr
         var matches = await db.MatchPlayerBindings.AsNoTracking().Where(x => users.Contains(x.UserId) && x.MatchId != currentMatch)
             .Select(x => x.MatchId).Distinct().ToArrayAsync(ct);
         var ended = await db.MatchAuthorityBindings.AsNoTracking().Where(x => matches.Contains(x.MatchId) && x.Status == MatchAuthorityStatus.Ended &&
+                x.MatchDataPolicy != RemoteFixedBalanceContract.TestOnly &&
                 !db.MatchPlayerBindings.Any(player => player.MatchId == x.MatchId && (player.HadGameplayDisconnect || player.DisconnectedAtUtc != null)))
             .Select(x => x.MatchId).ToArrayAsync(ct);
         var proofs = await db.AEDV02VerifiedSources.AsNoTracking().Where(x => ended.Contains(x.MatchId) &&
             x.SceneManifestFingerprint == sceneFingerprint && x.SourceEndedAtUtc >= cutoff && x.SourceEndedAtUtc <= now)
             .OrderByDescending(x => x.SourceEndedAtUtc).Take(512).ToArrayAsync(ct);
         var observations = new List<AEDV02HistoricalOpportunity>();
-        AEDV02HistoricalCompetence Score(Guid user) => AEDV02PilotOpportunities.Competence(user, axis, context, now, observations,
+        AEDV02HistoricalCompetence Score(string axis, Guid user) => AEDV02PilotOpportunities.Competence(user, axis, context, now, observations,
             tuning?.HistoryMatches ?? AEDV02PilotOpportunities.HistoryMatches,
             tuning?.HistoryOpportunities ?? AEDV02PilotOpportunities.HistoryResolved,
             maxAge, tuning?.HistoryHalfLifeDays ?? AEDV02PilotOpportunities.HistoryHalfLifeDays);
@@ -43,15 +51,17 @@ public sealed class AEDV02HistoricalCompetenceService(AppDbContext db, ITelemetr
                 manifest = JsonSerializer.Deserialize<AEDV02SceneManifest>(content.ManifestJson);
         }
         catch (JsonException) { }
-        if (manifest?.IsValid() != true)
-            return users.ToDictionary(user => user, Score);
+        Dictionary<string, Dictionary<Guid, AEDV02HistoricalCompetence>> Scores() =>
+            axes.ToDictionary(axis => axis, axis => users.ToDictionary(user => user, user => Score(axis, user)));
+        if (manifest?.IsValid() != true) return Scores();
         var cache = new Dictionary<Guid, IReadOnlyList<TelemetryEventDocument>>();
         foreach (var proof in proofs)
         {
+            ct.ThrowIfCancellationRequested();
             AEDV02SourceResult? reconstructed;
             try { reconstructed = JsonSerializer.Deserialize<AEDV02SourceResult>(proof.ReconstructedJson); }
             catch (JsonException) { continue; }
-            if (reconstructed == null || !reconstructed.PressureComplete || reconstructed.OpportunityContractVersion != AEDV02PilotOpportunities.Version ||
+            if (reconstructed == null || reconstructed.OpportunityContractVersion != AEDV02PilotOpportunities.Version ||
                 reconstructed.ComparisonContext != context || reconstructed.Fingerprint != proof.Fingerprint ||
                 reconstructed.RosterIdentity != proof.RosterIdentity || !AEDV02WorldSample.Hash(reconstructed.PlanFingerprint)) continue;
             if (!cache.TryGetValue(proof.MatchId, out var events)) cache.Add(proof.MatchId, events = await telemetry.LoadAcceptedMatchEventsAsync(proof.MatchId, ct));
@@ -67,7 +77,8 @@ public sealed class AEDV02HistoricalCompetenceService(AppDbContext db, ITelemetr
                     seals[0].ValueJson["context"]["authorityTick"].ToInt64() < proof.EndTick ||
                     seals[0].ValueJson["context"]["authorityTick"].ToInt64() > terminal.ValueJson["context"]["authorityTick"].ToInt64()) continue;
                 if (terminal.Ts < proof.SourceEndedAtUtc || terminal.EventSequence <= proof.EndEventSequence) continue;
-                var frames = events.Where(x => x.EventType == "AED_V02_WORLD_SAMPLE" && x.SchemaVersion == "1.3" && x.EventSequence <= proof.EndEventSequence)
+                var frames = events.Where(x => x.EventType == "AED_V02_WORLD_SAMPLE" && x.SchemaVersion == "1.3" &&
+                        x.EventSequence <= proof.EndEventSequence && x.ValueJson["context"]["authorityTick"].ToInt64() >= proof.StartTick)
                     .Select(x => (Event: x, Sample: JsonSerializer.Deserialize<AEDV02WorldSample>(x.ValueJson["data"]["world"].ToJson())!))
                     .Where(x => x.Sample != null && x.Sample.Tick >= proof.StartTick && x.Sample.Tick <= proof.EndTick).OrderBy(x => x.Event.EventSequence).ToList();
                 if (frames.Count < 2 || frames[0].Sample.Tick != proof.StartTick || frames[^1].Sample.Tick != proof.EndTick ||
@@ -78,13 +89,16 @@ public sealed class AEDV02HistoricalCompetenceService(AppDbContext db, ITelemetr
                     .OrderBy(x => x.EventSequence).ToArray();
                 if (sourceRange.Length != frames[^1].Event.EventSequence - frames[0].Event.EventSequence + 1 ||
                     sourceRange.Select(x => x.EventSequence).Distinct().Count() != sourceRange.Length) continue;
-                var fingerprint = AEDV02Plan.Hash(AEDV02SourceVerifier.VerificationVersion + "|" + AEDV02PilotPolicy.Version + "|" + AEDV02WorldSample.SourceVersion + "|" +
-                    proof.RosterIdentity + "|" + sceneFingerprint + "|" + string.Join('|', sourceRange.Select(x => x.Id + ":" + x.EventSequence + ":" + x.SemanticFingerprint + ":" + x.ValueJson.ToJson())));
-                if (fingerprint != proof.Fingerprint) continue;
+                bool fingerprintVerified = SupportedVerificationVersions.Any(verificationVersion =>
+                    AEDV02Plan.Hash(verificationVersion + "|" + AEDV02PilotPolicy.Version + "|" + AEDV02WorldSample.SourceVersion + "|" +
+                        proof.RosterIdentity + "|" + sceneFingerprint + "|" + string.Join('|', sourceRange.Select(x =>
+                            x.Id + ":" + x.EventSequence + ":" + x.SemanticFingerprint + ":" + x.ValueJson.ToJson()))) == proof.Fingerprint);
+                if (!fingerprintVerified) continue;
                 // Rebuild from accepted events again: admin/legacy normalized observation rows confer no competence.
-                foreach (var opportunity in AEDV02SourceVerifier.ResolveOpportunities(events, frames, manifest))
+                foreach (var opportunity in AEDV02SourceVerifier.ResolveOpportunities(events, frames, manifest)
+                    .Where(x => axes.Contains(x.Axis) && x.IsValid() && users.Contains(x.UserId)))
                     observations.Add(new AEDV02HistoricalOpportunity { MatchId = proof.MatchId, Context = context,
-                        ContractVersion = AEDV02PilotOpportunities.Version, SourceFingerprint = fingerprint,
+                        ContractVersion = AEDV02PilotOpportunities.Version, SourceFingerprint = proof.Fingerprint,
                         EndedAtUtc = terminal.Ts, Opportunity = opportunity });
             }
             catch (Exception error) when (error is JsonException or FormatException or InvalidCastException or KeyNotFoundException or OverflowException)
@@ -92,6 +106,6 @@ public sealed class AEDV02HistoricalCompetenceService(AppDbContext db, ITelemetr
                 // A corrupt stored source cannot grant competence; repository and cancellation failures still propagate.
             }
         }
-        return users.ToDictionary(user => user, Score);
+        return Scores();
     }
 }

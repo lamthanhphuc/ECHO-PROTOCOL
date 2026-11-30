@@ -151,7 +151,7 @@ public class PlayerInventoryDropInput : MonoBehaviour
 
         bool godModeScanner =
             lifeState != null
-            && lifeState.DebugGodMode
+            && lifeState.DebugGodModeBypassesToolRules
             && lobbyState != null
             && lobbyState.ToolId == EchoProtocol.Networking.LobbyPlayerState.FieldScannerToolId;
 

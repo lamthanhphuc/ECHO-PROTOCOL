@@ -1,10 +1,65 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using EchoProtocol.AI.Common.AED;
 using NUnit.Framework;
 
 public sealed class AEDV02PilotPolicyTests
 {
+    [Test]
+    public void AttributionConsumesOneDownAndItsAliasButPreservesDistinctAndIndependentCauses()
+    {
+        var user = Guid.NewGuid();
+        var first = new AEDV02ResolvedOpportunity { Id = "StalkerDown:first", UserId = user, Axis = "Stalker", Resolution = "Failure", StartTick = 9, EndTick = 10 };
+        var alias = new AEDV02ResolvedOpportunity { Id = "Stalker:net:episode", UserId = user, Axis = "Stalker", Resolution = "Failure", StartTick = 1, EndTick = 10 };
+        var second = new AEDV02ResolvedOpportunity { Id = "StalkerDown:second", UserId = user, Axis = "Stalker", Resolution = "Failure", StartTick = 19, EndTick = 20 };
+        var rows = new[] { first, alias, second };
+        Assert.That(AEDV02PilotPolicy.CanonicalReliefId(alias, rows), Is.EqualTo(first.Id));
+        Assert.That(AEDV02PilotPolicy.AttributableReliefEpisode(AEDV02Key.ChaseSpeed, rows).Id, Is.EqualTo(second.Id));
+        second.Id = "Consumed:" + second.Id; second.Resolution = "Censored";
+        Assert.That(AEDV02PilotPolicy.ReliefEvidenceAvailable(rows, AEDV02Key.ChaseSpeed, user), Is.True);
+        Assert.That(AEDV02PilotPolicy.AttributableReliefEpisode(AEDV02Key.ChaseSpeed, rows).Id, Is.EqualTo(first.Id));
+        first.Id = "Consumed:" + first.Id; first.Resolution = "Censored";
+        alias.Id = "Consumed:" + alias.Id; alias.Resolution = "Censored";
+        Assert.That(AEDV02PilotPolicy.ReliefEvidenceAvailable(rows, AEDV02Key.ChaseSpeed, user), Is.False);
+        Assert.That(AEDV02PilotPolicy.ReliefEvidenceAvailable(rows, AEDV02Key.Zone1MinionCap, user), Is.True);
+        Assert.That(AEDV02PilotPolicy.ReliefEvidenceAvailable(rows, AEDV02Key.ResourceGrade, user), Is.True);
+        var independent = new AEDV02ResolvedOpportunity { Id = "Stalker:new-escape", UserId = user, Axis = "Stalker", Resolution = "Failure", StartTick = 30, EndTick = 40 };
+        Assert.That(AEDV02PilotPolicy.ReliefEvidenceAvailable(rows.Append(independent), AEDV02Key.ChaseSpeed, user), Is.True);
+        Assert.That(AEDV02PilotPolicy.ReliefEvidenceAvailable(rows, AEDV02Key.ChaseSpeed, Guid.NewGuid()), Is.True);
+    }
+
+    [TestCase(AEDV02Key.Zone1MinionCap)]
+    [TestCase(AEDV02Key.ResourceGrade)]
+    public void DownPriorityPreservesOtherIndependentlyEligibleAxes(AEDV02Key key)
+    {
+        var down = new AEDV02ResolvedOpportunity { Id = "StalkerDown:verified", UserId = Guid.NewGuid(),
+            Axis = "Stalker", Resolution = "Failure", StartTick = 1, EndTick = 2 };
+        var eligible = new Dictionary<AEDV02Key, double> { [key] = 2, [AEDV02Key.SpecialCooldownSeconds] = 1 };
+        Assert.That(AEDV02PilotPolicy.SelectCausalReliefKey(eligible, 5, new[] { down }), Is.EqualTo(key));
+    }
+
+    [Test]
+    public void VerifiedDownPrioritizesSpeedAndUsesBoundedFallbackWithoutRevisionRotation()
+    {
+        var down = new AEDV02ResolvedOpportunity { Id = "StalkerDown:verified-impact", UserId = Guid.NewGuid(),
+            Axis = "Stalker", Resolution = "Failure", StartTick = 10, EndTick = 11 };
+        var evidence = new Dictionary<AEDV02Key, double> { [AEDV02Key.ChaseSpeed] = 1,
+            [AEDV02Key.SpecialCooldownSeconds] = 1, [AEDV02Key.PostChaseCooldownSeconds] = 1 };
+        Assert.That(AEDV02PilotPolicy.SelectCausalReliefKey(evidence, 5, new[] { down }), Is.EqualTo(AEDV02Key.ChaseSpeed));
+        Assert.That(AEDV02PilotPolicy.SelectCausalReliefKey(evidence, 11, new[] { down }), Is.EqualTo(AEDV02Key.ChaseSpeed));
+        evidence.Remove(AEDV02Key.ChaseSpeed);
+        Assert.That(AEDV02PilotPolicy.SelectCausalReliefKey(evidence, 5, new[] { down }), Is.EqualTo(AEDV02Key.PostChaseCooldownSeconds));
+        down.Resolution = "Censored";
+        down.Id = "Consumed:" + down.Id;
+        Assert.That(AEDV02PilotPolicy.ReliefEvidenceAvailable(new[] { down }, AEDV02Key.ChaseSpeed, down.UserId), Is.False);
+        var distinct = new AEDV02ResolvedOpportunity { Id = "StalkerDown:next-impact", UserId = down.UserId,
+            Axis = "Stalker", Resolution = "Failure", StartTick = 20, EndTick = 21 };
+        Assert.That(AEDV02PilotPolicy.ReliefEvidenceAvailable(new[] { down, distinct }, AEDV02Key.ChaseSpeed, down.UserId), Is.True);
+        Assert.That(AEDV02PilotPolicy.IsDownRelief(new AEDV02ResolvedOpportunity { Id = "unrelated-down", UserId = down.UserId,
+            Axis = "Minion", Resolution = "Failure", StartTick = 10, EndTick = 11 }), Is.False);
+    }
+
     [Test]
     public void UnknownOrUnobservedGapCannotSatisfyTierDeclineDwell()
     {
@@ -136,6 +191,41 @@ public sealed class AEDV02PilotPolicyTests
         Assert.That(changed, Is.EqualTo(key));
         Assert.That(AEDV02Plan.IsAdverse(key, previous.Get(key), next.Get(key)), Is.False);
         Assert.That(previous.Fingerprint(), Is.EqualTo(AEDV02Plan.Normal().Fingerprint()));
+    }
+
+    [Test]
+    public void EveryPlanKeyHasARelevantEvidenceAndValidSingleStepPlanPath()
+    {
+        var normal = AEDV02Plan.Normal();
+        foreach (AEDV02Key key in Enum.GetValues(typeof(AEDV02Key)))
+        {
+            var previous = key == AEDV02Key.Zone3AdaptiveMinionCap || key == AEDV02Key.CabinetAmbushEnabled
+                ? normal.With(key, 1) : normal;
+            double current = previous.Get(key);
+            Assert.That(AEDV02PilotOpportunities.TryGetReliefTier(key, current, out var next), Is.True, key.ToString());
+            Assert.That(AEDV02Plan.AllowedValues(key).Contains(next), Is.True, key.ToString());
+            Assert.That(AEDV02Plan.IsAdverse(key, current, next), Is.False, key.ToString());
+            int initialOptionalBudget = key == AEDV02Key.OptionalToolBudget ? 2 : 0;
+            Assert.That(previous.With(key, next).TryValidateChange(previous, AEDV02DecisionPoint.SAFE_WINDOW, false, initialOptionalBudget,
+                out var changed, out _, key == AEDV02Key.Zone3AdaptiveMinionCap), Is.True, key.ToString());
+            Assert.That(changed, Is.EqualTo(key));
+            var axis = AEDV02PilotOpportunities.ReliefAxis(key);
+            var channel = AEDV02PilotPolicy.ReliefChannel(key);
+            Assert.That(axis, Is.EqualTo(channel == AEDV02PressureChannel.Stalker ? "Stalker" :
+                channel == AEDV02PressureChannel.Minion ? "Minion" : "ResourceManagement"), key.ToString());
+        }
+    }
+
+    [Test]
+    public void ReliefSelectionUsesEvidenceThenRotatesEqualEvidenceDeterministically()
+    {
+        var tied = new Dictionary<AEDV02Key, double>
+        { [AEDV02Key.ChaseSpeed] = 1, [AEDV02Key.Zone1MinionCap] = 1 };
+        Assert.That(AEDV02PilotPolicy.SelectReliefKey(tied, 0), Is.EqualTo(AEDV02Key.ChaseSpeed));
+        Assert.That(AEDV02PilotPolicy.SelectReliefKey(tied, 0), Is.EqualTo(AEDV02Key.ChaseSpeed));
+        Assert.That(AEDV02PilotPolicy.SelectReliefKey(tied, 6), Is.EqualTo(AEDV02Key.Zone1MinionCap));
+        tied[AEDV02Key.Zone1MinionCap] = 2;
+        Assert.That(AEDV02PilotPolicy.SelectReliefKey(tied, 0), Is.EqualTo(AEDV02Key.Zone1MinionCap));
     }
 
     [Test]

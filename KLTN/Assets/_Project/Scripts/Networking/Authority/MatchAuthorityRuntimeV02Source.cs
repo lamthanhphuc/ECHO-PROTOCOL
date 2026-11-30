@@ -15,6 +15,12 @@ namespace EchoProtocol.Networking.Authority
 {
     public sealed partial class MatchAuthorityRuntime
     {
+        internal static bool V02ResourceAccessIsOnlyMissingEvidence(AEDV02SourceResultDto source) =>
+            source != null && !source.pressureComplete &&
+            source.opportunityContractVersion == AEDV02PilotOpportunities.Version &&
+            source.missingChannels?.Length > 0 &&
+            source.missingChannels.All(channel => string.Equals(channel, "ResourceAccess", StringComparison.Ordinal));
+
         public string V02CurrentSourcePhase => _currentTelemetryPhase;
         public bool V02CollectToolOutcomes => HasStateAuthority && _telemetryMatchActive && _researchCaptureEnabled &&
             RequestedScenarioResolutionMode == ScenarioResolutionMode.Adaptive && Difficulty == EchoProtocol.Gameplay.MatchDifficulty.Normal;
@@ -28,14 +34,57 @@ namespace EchoProtocol.Networking.Authority
         public AEDV02SourceResultDto LastVerifiedV02Source { get; private set; }
         public string V02SourceHoldReason { get; private set; }
         private bool _v02CarrierEvidenceInvalid;
+        private string _v02CarrierEvidenceReason;
         private bool _v02ExclusionEnqueued, _v02SealEnqueued;
+        private bool _v02OnlyAllowedGodMode, _v02GodModeMarkerEnqueued;
+        private const string V02GodModeMarkerPending = "DEBUG_GOD_MODE_PENDING";
         private int _v02CarrierOrdinal;
         private int _v02CabinetClueOrdinal;
         private readonly Dictionary<PlayerRef, (string Unit, long Tick)> _v02ObservedObjectives = new Dictionary<PlayerRef, (string, long)>();
         private readonly Dictionary<PlayerRef, (Guid EventId, AEDV02CausalImpact Impact)> _v02Impacts = new Dictionary<PlayerRef, (Guid, AEDV02CausalImpact)>();
         private readonly Dictionary<Guid, Guid> _v02DownEvents = new Dictionary<Guid, Guid>();
-        private string V02CaptureExclusion => Phase8DebugEvidenceInvalidated ? "DEBUG_GAMEPLAY" :
-            Phase8InventoryEvidenceInvalidated ? "INVENTORY_LINEAGE_INVALID" : _v02CarrierEvidenceInvalid ? "SOURCE_INCOMPLETE" : "NONE";
+        internal bool V02GodModeAllowed => HasAutomaticBalance && _v02Configuration?.allowGodMode == true;
+        internal string V02CaptureExclusion => Phase8DebugEvidenceInvalidated && !(_v02OnlyAllowedGodMode && V02GodModeAllowed) ? "DEBUG_GAMEPLAY" :
+            Phase8InventoryEvidenceInvalidated ? "INVENTORY_LINEAGE_INVALID" : _v02CarrierEvidenceInvalid ? "SOURCE_INCOMPLETE" :
+            _v02OnlyAllowedGodMode && !_v02GodModeMarkerEnqueued ? V02GodModeMarkerPending : "NONE";
+        internal string V02CaptureExclusionDetail => _v02CarrierEvidenceInvalid ? _v02CarrierEvidenceReason : null;
+        internal void InvalidateV02GodModeSource()
+        {
+            if (_v02OnlyAllowedGodMode) HoldV02Source("HOLD_GOD_MODE_STATE_CHANGED", true);
+        }
+
+        internal bool TryRecordV02DebugRevive(PlayerRef player)
+        {
+            if (!V02GodModeAllowed || !_researchCaptureEnabled || !_telemetryMatchActive || !HasStateAuthority ||
+                NetworkMatchState.Instance is not { IsEnded: false } || !TryResolveBackendUser(player, out var user) ||
+                _telemetry.Phase8LifecycleAdapter == null) return false;
+            return _telemetry.Phase8LifecycleAdapter.EmitAEDV02DebugRevive(
+                $"v02:debug-revive:{user:D}:{CurrentAuthorityTick}", DateTime.UtcNow, _currentTelemetryPhase, user);
+        }
+
+        internal bool TrySelectV02DebugPickup(NetworkPlayerInteractor interactor, PlayerRef player, int toolId)
+        {
+            if (!V02GodModeAllowed || !HasStateAuthority || !_telemetryMatchActive || !_researchCaptureEnabled ||
+                V02CaptureExclusion != "NONE" || NetworkMatchState.Instance is not { IsEnded: false } ||
+                interactor == null || !interactor.TryGetComponent<LobbyPlayerState>(out var state) ||
+                state.ToolId != 0 || state.CarriedCoreId.IsValid || _bootstrap?.Runner == null) return false;
+            int zone = Math.Min(AEDV02PhaseMap.LogicalPhase(_currentTelemetryPhase), 3);
+            foreach (var pickup in FindObjectsByType<NetworkInteractable>()
+                .Where(x => x.Object != null && x.Object.IsValid && x.Object.HasStateAuthority && x.Runner == _bootstrap.Runner &&
+                    (x is NetworkToolPickup scanner && scanner.ToolId == toolId && !scanner.IsPickedUp ||
+                     x is NetworkTeamToolPickup team && team.ToolId == toolId && team.IsAvailable))
+                .OrderBy(x => (x.transform.position - interactor.transform.position).sqrMagnitude))
+            {
+                if (!_aedPhase8Source.TryGetLatestTool(pickup.Object.Id.ToString(), out var tool) || tool.Location != "World" ||
+                    tool.Zone != zone || tool.SourceTick >= CurrentAuthorityTick) continue;
+                var context = new InteractionContext(interactor, pickup, player);
+                if (!pickup.TryExecuteV02DebugPickup(context)) continue;
+                InvalidateV02GodModeSource();
+                Debug.Log($"[AED_V02][QA_TOOL_PICKUP] player={player} tool={toolId} object={pickup.Object.Id}");
+                return true;
+            }
+            return false;
+        }
         private void TrySealV02Capture(DateTime occurredAtUtc)
         {
             var settings = ScenarioConfigAuthorityRuntime.Instance?.RuntimeSettings;
@@ -43,7 +92,7 @@ namespace EchoProtocol.Networking.Authority
                 RequestedScenarioResolutionMode != ScenarioResolutionMode.Adaptive || Difficulty != EchoProtocol.Gameplay.MatchDifficulty.Normal ||
                 settings == null || !settings.PacingV02GameplayEnabled && !settings.PacingV02ShadowEnabled || _telemetry.Phase8LifecycleAdapter == null) return;
             _v02SealEnqueued = _telemetry.Phase8LifecycleAdapter.EmitAEDV02Seal("v02:capture-seal:" + MatchId.ToString("D"),
-                occurredAtUtc, _currentTelemetryPhase, V02CaptureExclusion, out _, out _);
+                occurredAtUtc, _currentTelemetryPhase, Phase8DebugEvidenceInvalidated ? "DEBUG_GAMEPLAY" : V02CaptureExclusion, out _, out _);
             // A missing seal prevents historical learning; it must not prevent baseline match closure.
         }
         public bool TryReadCurrentV02World(out AEDV02WorldSample world)
@@ -77,14 +126,15 @@ namespace EchoProtocol.Networking.Authority
                 impact.ObjectiveUnitId = previous.Unit;
             if (kind == "MINION_TOOL_LOSS")
             {
-                if (toolInstance == null || !_aedPhase8Source.TryGetLatestTool(toolInstance, out var tool)) { _v02CarrierEvidenceInvalid = true; return; }
+                if (toolInstance == null || !_aedPhase8Source.TryGetLatestTool(toolInstance, out var tool))
+                { _v02CarrierEvidenceReason = "MINION_TOOL_PARENT_MISSING:" + toolInstance; _v02CarrierEvidenceInvalid = true; return; }
                 impact.ToolId = tool.ToolId; impact.ToolInstanceId = toolInstance;
                 impact.UntilTick = tick + (long)(runner.TickRate * AEDV02PilotOpportunities.ResourceLossNeedSeconds);
             }
             if (!impact.IsValid() || _telemetry.Phase8LifecycleAdapter == null ||
                 !_telemetry.Phase8LifecycleAdapter.EmitAEDV02Impact("v02:impact:" + kind + ":" + occurrence, DateTime.UtcNow,
                     _currentTelemetryPhase, AEDV02SourceJson.Impact(impact), out var emitted, out _))
-            { _v02CarrierEvidenceInvalid = true; return; }
+            { _v02CarrierEvidenceReason = "CAUSAL_IMPACT_EMISSION_FAILED"; _v02CarrierEvidenceInvalid = true; return; }
             _v02Impacts[player] = (emitted.Id, impact);
         }
         private void TryRecordV02ResourceAction(PlayerRef actor, int toolId, string toolInstanceId, string action,
@@ -118,7 +168,7 @@ namespace EchoProtocol.Networking.Authority
                     DateTime.UtcNow, _currentTelemetryPhase, AEDV02SourceJson.ResourceManagementAction(resourceAction),
                     out _, out _))
             {
-                _v02CarrierEvidenceInvalid = true;
+                _v02CarrierEvidenceReason = "RESOURCE_ACTION_EMISSION_FAILED"; _v02CarrierEvidenceInvalid = true;
                 return;
             }
             _telemetry.TryFlushNow();
@@ -145,10 +195,13 @@ namespace EchoProtocol.Networking.Authority
             var carrier = new AEDV02ToolCarrierSource { ToolInstanceId = item.Object.Id.ToString(), MinionNetworkId = minion.ToString(),
                 Action = stolen ? "STEAL" : "DROP", Tick = _bootstrap.Runner.Tick.Raw };
             if (!_telemetry.Phase8LifecycleAdapter.EmitAEDV02Carrier("v02:carrier:" + ++_v02CarrierOrdinal, DateTime.UtcNow, _currentTelemetryPhase,
-                AEDV02SourceJson.Carrier(carrier), out _, out _)) _v02CarrierEvidenceInvalid = true;
+                AEDV02SourceJson.Carrier(carrier), out _, out _))
+            { _v02CarrierEvidenceReason = "TOOL_CARRIER_EMISSION_FAILED"; _v02CarrierEvidenceInvalid = true; }
         }
 
-        private void TickV02WorldSource(NetworkMatchState matchState)
+        internal void CaptureV02ScannerWorld() => TickV02WorldSource(NetworkMatchState.Instance, captureOnly: true);
+
+        private void TickV02WorldSource(NetworkMatchState matchState, bool captureOnly = false)
         {
             var settings = ScenarioConfigAuthorityRuntime.Instance?.RuntimeSettings;
             var runner = _bootstrap?.Runner;
@@ -159,9 +212,19 @@ namespace EchoProtocol.Networking.Authority
             long tick = runner.Tick.Raw;
             if (_v02CaptureMatch != MatchId)
             {
+                _v02SourceGeneration++; _v02SourcePolling = false;
                 _v02CaptureMatch = MatchId; _v02CaptureContext = null; _v02NextWorldTick = 0; _v02NextSourcePollTick = 0;
                 _v02WorldTicks.Clear(); LastVerifiedV02Source = null;
                 _v02ExclusionEnqueued = false; _v02SealEnqueued = false;
+            }
+            if (V02CaptureExclusion == V02GodModeMarkerPending)
+            {
+                if (!_researchCaptureEnabled || _telemetry.Phase8LifecycleAdapter == null ||
+                    !_telemetry.Phase8LifecycleAdapter.EmitAEDV02Exclusion("v02:god-mode:" + MatchId.ToString("D"),
+                        DateTime.UtcNow, _currentTelemetryPhase, "DEBUG_GOD_MODE", out _, out _))
+                { HoldV02Source("HOLD_DEBUG_GOD_MODE_MARKER_PENDING", true); return; }
+                _v02GodModeMarkerEnqueued = true;
+                _telemetry.TryFlushNow();
             }
             if (V02CaptureExclusion != "NONE")
             {
@@ -170,12 +233,14 @@ namespace EchoProtocol.Networking.Authority
                         DateTime.UtcNow, _currentTelemetryPhase, V02CaptureExclusion, out _, out _);
                 HoldV02Source("HOLD_SOURCE_CAPTURE_EXCLUDED", true); return;
             }
-            if (tick < _v02NextWorldTick) return;
-            _v02NextWorldTick = tick + runner.TickRate;
+            if ((!captureOnly && tick < _v02NextWorldTick) ||
+                (_v02WorldTicks.Count > 0 && _v02WorldTicks.Last() >= tick)) return;
+            if (!captureOnly || _v02NextWorldTick <= tick) _v02NextWorldTick = tick + runner.TickRate;
             if (!TryBuildV02World(matchState, out var sample, out var reason)) { HoldV02Source(reason, true); return; }
             string context = sample.PhaseOrdinal + ":" + sample.PlanRevision + ":" + sample.RosterIdentity;
             if (_v02CaptureContext != context)
             {
+                _v02SourceGeneration++; _v02SourcePolling = false;
                 _v02CaptureContext = context; _v02WorldTicks.Clear(); LastVerifiedV02Source = null; AEDv2Authority.InvalidateV02Source();
             }
             if (!_telemetry.Phase8LifecycleAdapter.EmitAEDV02World("v02:world:" + tick, DateTime.UtcNow, sample.PhaseName,
@@ -184,7 +249,7 @@ namespace EchoProtocol.Networking.Authority
             while (_v02WorldTicks.Count != 0 && tick - _v02WorldTicks.Peek() >
                 runner.TickRate * (_v02Configuration?.windowSeconds ?? AEDV02PilotPolicy.WindowSeconds)) _v02WorldTicks.Dequeue();
             _telemetry.TryFlushNow();
-            if (_v02SourcePolling || tick < _v02NextSourcePollTick) return;
+            if (captureOnly || _v02SourcePolling || tick < _v02NextSourcePollTick) return;
             var end = _v02WorldTicks.Where(x => tick - x >= 2 * runner.TickRate).DefaultIfEmpty(-1).Max();
             bool emergency = sample.Players.Any(x => x.LifeState == "DOWNED");
             if (end < 0 || end - _v02WorldTicks.Peek() < runner.TickRate * (emergency ? AEDV02PilotOpportunities.ScarcityMinimumSeconds
@@ -202,10 +267,17 @@ namespace EchoProtocol.Networking.Authority
             {
                 var api = new AEDV02ApiService(AuthRuntime.EnsureExists().Client);
                 var response = await api.Sources(match, request);
-                if (MatchId != match || !HasStateAuthority || context != _v02CaptureContext || generation != _v02SourceGeneration) return;
+                if (!V02SourceResponseCurrent(match, context, generation)) return;
                 if (response == null || !response.IsSuccess || response.Data == null || !response.Data.success || response.Data.data == null)
                 { HoldV02Source(response?.Data?.message ?? response?.Message ?? "HOLD_BACKEND_SOURCE_NOT_VERIFIED"); return; }
+                // Keep the approved request's evidence stable while revalidation still checks freshness and exclusions.
+                if (_v02DecisionBusy) return;
                 LastVerifiedV02Source = response.Data.data;
+                if (LastVerifiedV02Source.increaseAxes == null && Time.unscaledTime >= _v02NextHistoryRequestAt)
+                {
+                    _v02NextHistoryRequestAt = Time.unscaledTime + 60f;
+                    _ = WarmV02History(api, match, request.sceneManifestFingerprint);
+                }
                 // Shadow retains the verified diagnostic; only an approved policy envelope can feed gameplay pressure.
                 if (!LastVerifiedV02Source.pressureComplete) AEDv2Authority.InvalidateV02Source();
                 else if (AEDv2Authority.TryGetV02(match, out _, out _))
@@ -216,24 +288,44 @@ namespace EchoProtocol.Networking.Authority
                 V02SourceHoldReason = null;
                 Debug.Log($"[AED_V02][SOURCE_VERIFIED] match={match:D} phase={request.phaseOrdinal} ticks={request.startTick}-{request.endTick} revision={LastVerifiedV02Source.planRevision} fingerprint={LastVerifiedV02Source.fingerprint} pressureComplete={LastVerifiedV02Source.pressureComplete} missing={string.Join(",", LastVerifiedV02Source.missingChannels ?? Array.Empty<string>())}");
             }
-            catch (Exception ex) { if (MatchId == match) HoldV02Source("HOLD_SOURCE_REQUEST_FAILED:" + ex.GetType().Name); }
+            catch (Exception ex) { if (V02SourceResponseCurrent(match, context, generation)) HoldV02Source("HOLD_SOURCE_REQUEST_FAILED:" + ex.GetType().Name); }
             finally { if (generation == _v02SourceGeneration) _v02SourcePolling = false; }
         }
+
+        private float _v02NextHistoryRequestAt;
+
+        private static async System.Threading.Tasks.Task WarmV02History(AEDV02ApiService api, Guid match, string scene)
+        {
+            try { await api.Profile(match, scene); }
+            catch (Exception ex) { Debug.LogWarning("[AED_V02] Historical profile unavailable: " + ex.GetType().Name); }
+        }
+        private bool V02SourceResponseCurrent(Guid match, string context, int generation) =>
+            MatchId == match && HasStateAuthority && _telemetryMatchActive && _researchCaptureEnabled &&
+            V02CaptureExclusion == "NONE" && NetworkMatchState.Instance is { IsEnded: false } &&
+            V02SourceResponseMatches(MatchId, match, _v02CaptureContext, context,
+                _v02SourceGeneration, generation, V02CaptureExclusion);
+        internal static bool V02SourceResponseMatches(Guid currentMatch, Guid responseMatch, string currentContext,
+            string responseContext, int currentGeneration, int responseGeneration, string exclusion) =>
+            currentMatch == responseMatch && currentContext == responseContext &&
+            currentGeneration == responseGeneration && exclusion == "NONE";
         private void HoldV02Source(string reason, bool resetCoverage = false)
         {
             LastVerifiedV02Source = null; AEDv2Authority.InvalidateV02Source();
             if (resetCoverage) _v02WorldTicks.Clear();
-            if (V02SourceHoldReason != reason) Debug.LogWarning($"[AED_V02][SOURCE_HOLD] match={MatchId:D} reason={reason}");
+            if (_v02SourcePolling) { _v02SourceGeneration++; _v02SourcePolling = false; }
+            if (V02SourceHoldReason != reason) Debug.LogWarning($"[AED_V02][SOURCE_HOLD] match={MatchId:D} reason={reason} exclusion={V02CaptureExclusion} detail={V02CaptureExclusionDetail ?? "none"}");
             V02SourceHoldReason = reason;
         }
         private void ResetV02WorldSource()
         {
+            _v02NextHistoryRequestAt = 0;
             EchoProtocol.TeamTools.TeamToolWorldSpawn.ResetV02(_v02CaptureMatch);
             _v02SourceGeneration++; _v02CaptureMatch = Guid.Empty; _v02CaptureContext = null; _v02NextWorldTick = 0;
             _v02NextSourcePollTick = 0; _v02SourcePolling = false; _v02WorldTicks.Clear(); LastVerifiedV02Source = null;
             V02SourceHoldReason = null;
-            _v02CarrierEvidenceInvalid = false; _v02CarrierOrdinal = 0;
+            _v02CarrierEvidenceInvalid = false; _v02CarrierEvidenceReason = null; _v02CarrierOrdinal = 0;
             _v02ExclusionEnqueued = false; _v02SealEnqueued = false;
+            _v02OnlyAllowedGodMode = false; _v02GodModeMarkerEnqueued = false;
             _v02CabinetClueOrdinal = 0;
             _v02ObservedObjectives.Clear(); _v02Impacts.Clear(); _v02DownEvents.Clear();
         }
@@ -242,7 +334,7 @@ namespace EchoProtocol.Networking.Authority
         {
             sample = null; reason = "HOLD_WORLD_CENSUS_INCOMPLETE";
             var runner = _bootstrap.Runner;
-            if (!_researchCaptureEnabled || _v02CarrierEvidenceInvalid || _telemetry.Phase8LifecycleAdapter == null || Phase8InventoryEvidenceInvalidated || Phase8DebugEvidenceInvalidated ||
+            if (!_researchCaptureEnabled || V02CaptureExclusion != "NONE" || _telemetry.Phase8LifecycleAdapter == null ||
                 !AEDV02SceneSource.TryLoad(out var manifest, out var sceneFingerprint)) return false;
             if (!UnityEngine.SceneManagement.SceneManager.GetSceneByPath(manifest.ScenePath).isLoaded) { reason = "HOLD_SCENE_CONTENT_MISMATCH"; return false; }
             int logical = AEDV02PhaseMap.LogicalPhase(_currentTelemetryPhase);
@@ -282,6 +374,7 @@ namespace EchoProtocol.Networking.Authority
                 stalkerSources.Add(observed);
             }
             var players = new List<AEDV02PlayerSource>(); var tools = new List<AEDV02ToolSource>();
+            var playerRoots = new Dictionary<Guid, Vector3>();
             var scans = new List<AEDV02ScanSource>();
             AEDV02ScanCandidate[] scannables = null;
             foreach (var player in runner.ActivePlayers)
@@ -289,9 +382,20 @@ namespace EchoProtocol.Networking.Authority
                 if (!TryResolveVerifiedBackendUserId(player, out var identity) || !Guid.TryParse(identity, out var user) ||
                     !runner.TryGetPlayerObject(player, out var obj) || !obj.TryGetComponent<NetworkPlayerLifeState>(out var life) ||
                     !obj.TryGetComponent<LobbyPlayerState>(out var lobby) || !lobby.IsGameplayPlayer || !obj.TryGetComponent<NetworkPlayerMovement>(out var movement)) return false;
+                if (life.DebugGodMode && V02GodModeAllowed) life.KeepNormalTeamToolRulesInGodMode();
+                if (!Phase8DebugEvidenceInvalidated && life.DebugGodMode)
+                {
+                    // A retained player may already have God Mode when the authoritative match capture begins.
+                    MarkPhase8DebugEvidenceInvalid(player, "DEBUG_GOD_MODE_ENABLED");
+                    reason = _v02OnlyAllowedGodMode ? "HOLD_GOD_MODE_STATE_CHANGED" : "HOLD_SOURCE_CAPTURE_EXCLUDED";
+                    return false;
+                }
                 _aedPhase8Source.TryGetHeldTool(identity, out var held);
                 if ((held?.ToolId ?? 0) != lobby.ToolId) return false;
                 var position = obj.transform.position;
+                if (!obj.TryGetComponent<CharacterController>(out var character) ||
+                    !TryV02GroundPosition(character, out var groundPosition))
+                { reason = "HOLD_PLAYER_NAVIGATION_POSITION_REQUIRED"; return false; }
                 if (!matchState.TryGetV02ObjectiveSource(player, out var objective)) { reason = "HOLD_OBJECTIVE_SOURCE_REQUIRED"; return false; }
                 if (lobby.CarriedCoreId.IsValid) objective = "core:" + lobby.CarriedCoreId;
                 var playerSource = new AEDV02PlayerSource { UserId = user, LifeState = life.IsEliminated ? "ELIMINATED" : life.IsDowned ? "DOWNED" : "ALIVE",
@@ -299,7 +403,7 @@ namespace EchoProtocol.Networking.Authority
                     ReviverUserId = life.IsReviveInProgress && TryResolveBackendUser(life.Reviver, out var reviver) ? reviver : (Guid?)null,
                     ObjectiveUnitId = objective, ObjectiveState = objective.Length == 0 ? "NONE" : "OPERATING",
                     HeldToolInstanceId = held?.InstanceId ?? string.Empty, HideSpotId = movement.CurrentHideSpotId.ToString(),
-                    SlowUntilTick = movement.V02SlowUntilTick, X = position.x, Y = position.y, Z = position.z };
+                    SlowUntilTick = movement.V02SlowUntilTick, X = groundPosition.x, Y = groundPosition.y, Z = groundPosition.z };
                 var interactor = obj.GetComponent<NetworkPlayerInteractor>();
                 playerSource.StabilizerUntilTick = interactor != null ? interactor.V02StabilizerUntilTick : 0;
                 playerSource.StabilizerActivationOrdinal = interactor != null ? interactor.V02StabilizerActivationOrdinal : 0;
@@ -322,12 +426,13 @@ namespace EchoProtocol.Networking.Authority
                     { playerSource.RequiredToolId = impact.ToolId; playerSource.ResourceCauseEventId = blocked.EventId.ToString("D"); }
                 }
                 players.Add(playerSource);
+                playerRoots[user] = position;
                 var scanner = obj.GetComponent<NetworkFieldScanner>();
                 if (scanner == null) { reason = "HOLD_SCANNER_WORLD_CENSUS_REQUIRED"; return false; }
                 if (scannables == null) scannables = scanner.ReadV02WorldTargets();
                 if (scanner != null && scanner.V02LastScan is { } scan && scan.MatchId == MatchId && scan.PhaseName == _currentTelemetryPhase)
                 { scan.UserId = user; scans.Add(scan); }
-                if (held != null) tools.Add(Tool(held, position, string.Empty));
+                if (held != null) tools.Add(Tool(held, groundPosition, string.Empty));
             }
             if (!players.Select(x => x.UserId).ToHashSet().SetEquals(_boundPlayers.Values)) return false;
             foreach (var pickup in FindObjectsByType<NetworkTeamToolPickup>(FindObjectsInactive.Exclude).Where(x => x.Runner == runner && x.Object != null && x.Object.IsValid && x.IsAvailableWorldSource))
@@ -387,11 +492,22 @@ namespace EchoProtocol.Networking.Authority
             foreach (var player in sample.Players)
             {
                 bool covered = player.LifeState == "ALIVE" && !player.IsCaught && stabilizers.Any(x =>
-                    x.IsCoreStabilizerCovering(new Vector3((float)player.X, (float)player.Y, (float)player.Z)));
+                    x.IsCoreStabilizerCovering(playerRoots[player.UserId]));
                 if (covered != player.StabilizerBuffed)
                 { reason = "HOLD_STABILIZER_BUFF_NOT_RECONCILED"; sample = null; return false; }
             }
             return true;
+        }
+        private static bool TryV02GroundPosition(CharacterController character, out Vector3 position)
+        {
+            position = default;
+            if (character == null || !character.enabled || !character.gameObject.activeInHierarchy) return false;
+            var bounds = character.bounds;
+            if (bounds.size.y <= 0f || character.height <= 0f) return false;
+            position = character.transform.TransformPoint(character.center - Vector3.up * (character.height * .5f));
+            return !float.IsNaN(position.x) && !float.IsInfinity(position.x) &&
+                !float.IsNaN(position.y) && !float.IsInfinity(position.y) &&
+                !float.IsNaN(position.z) && !float.IsInfinity(position.z);
         }
         private static AEDV02ToolSource Tool(AEDPhase8ToolSourceV1 source, Vector3 position, string marker) => new AEDV02ToolSource
         {

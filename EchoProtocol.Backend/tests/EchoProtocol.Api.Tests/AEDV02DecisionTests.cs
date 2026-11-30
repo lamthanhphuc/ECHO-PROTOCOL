@@ -7,6 +7,7 @@ using EchoProtocol.Api.DTOs.Scenarios;
 using EchoProtocol.Api.Entities;
 using EchoProtocol.Api.Enums;
 using EchoProtocol.Api.Services;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MongoDB.Bson;
 using Xunit;
@@ -163,6 +164,166 @@ public sealed partial class ScenarioServiceTests
     }
 
     [Theory, Trait("Category", "AEDV02")]
+    [InlineData("stalker-relief", "APPROVED")]
+    [InlineData("missing-minion-evidence", "HOLD")]
+    [InlineData("resource-grade", "HOLD")]
+    [InlineData("adverse", "HOLD")]
+    public async Task V02_UnknownResourceAccessOnlyBlocksActionsThatRequireIt(string action, string status)
+    {
+        await using var f = await ValidV02Fixture();
+        var scenario = (await f.Service.ResolvePreMatchAsync(f.HostId, f.MatchId, AdaptiveRequest())).Data!;
+        var (world, sourceRequest) = await V02WorldEvidence(f, geometry: true, planRevision: 1);
+        var events = V02PressureTrace(f, world, pilot: true).ToList();
+        var downedUser = f.Db.MatchPlayerBindings.First(x => x.MatchId == f.MatchId).UserId;
+        foreach (var item in events.Where(x => x.EventType == "AED_V02_WORLD_SAMPLE" &&
+            x.Ts >= Now.AddSeconds(-10) && x.Ts < Now.AddSeconds(-5)))
+        {
+            var sample = JsonSerializer.Deserialize<AEDV02WorldSample>(item.ValueJson["data"]["world"].ToJson())!;
+            sample.Players.Single(x => x.UserId == downedUser).X = 50;
+            sample.Players.Single(x => x.UserId == downedUser).Z = 50;
+            item.ValueJson["data"]["world"] = BsonDocument.Parse(JsonSerializer.Serialize(sample));
+        }
+        events = (await TelemetryServiceTests.IngestV02Trace(f.MatchId, events, Now, V02TelemetryAuthority(f), f.HostId)).ToList();
+        var repository = new MutableV02Repository(events);
+        var clock = new MutableV02Clock(Now);
+        var verifier = new AEDV02SourceVerifier(f.Db, repository, clock);
+        var service = new AEDV02DecisionService(f.Db, verifier, repository, clock, Options.Create(new AEDV02PilotSettings { Enabled = true }));
+        f.Db.MatchAuthorityBindings.Single().Status = MatchAuthorityStatus.Lobby;
+        await f.Db.SaveChangesAsync();
+        var initial = await service.SubmitAsync(f.HostId, f.MatchId,
+            V02Request(f, scenario, sourceRequest.SceneManifestFingerprint, AEDV02Plan.Normal(), 0, null, 0));
+        Assert.True(initial.IsSuccess, initial.Message);
+        Assert.Equal("APPROVED", initial.Data!.ApprovalStatus);
+
+        f.Db.MatchAuthorityBindings.Single().Status = MatchAuthorityStatus.InMatch;
+        await f.Db.SaveChangesAsync();
+        var effect = V02Effect(f, events, initial.Data, "AEDPolicyEnvelope", AEDV02Key.CabinetAmbushEnabled, 2400, events.Count + 1, Now);
+        events.Add(effect);
+        V02AppendWindow(f, events, AEDV02Plan.Normal(), 1, 2401, Now, 1);
+        var receipt = new AEDV02ReceiptRequest(Guid.NewGuid(), effect.Id, 1, initial.Data.PlanFingerprint, 2400);
+        Assert.True((await service.ConfirmAsync(f.HostId, f.MatchId, initial.Data.DecisionId, receipt)).IsSuccess);
+
+        var source = await verifier.VerifyAsync(f.MatchId, sourceRequest);
+        Assert.True(source.IsSuccess, source.Message);
+        Assert.False(source.Data!.PressureComplete);
+        Assert.Equal(new[] { "ResourceAccess" }, source.Data.MissingChannels);
+        Assert.True(source.Data.PressureComponents[downedUser][0] > 0);
+        var plan = action switch
+        {
+            "stalker-relief" => AEDV02Plan.Normal().With(AEDV02Key.ChaseSpeed, 7),
+            "missing-minion-evidence" => AEDV02Plan.Normal().With(AEDV02Key.Zone1MinionCap, 0),
+            "resource-grade" => AEDV02Plan.Normal().With(AEDV02Key.ResourceGrade, 1),
+            _ => AEDV02Plan.Normal().With(AEDV02Key.ChaseSpeed, 8)
+        };
+        var decision = await service.SubmitAsync(f.HostId, f.MatchId,
+            V02Request(f, scenario, sourceRequest.SceneManifestFingerprint, plan, 1, source.Data, 1));
+
+        Assert.True(decision.IsSuccess, decision.Message);
+        Assert.Equal(status, decision.Data!.ApprovalStatus);
+        if (action == "missing-minion-evidence") Assert.Equal("HOLD_RELIEF_CAUSE_UNVERIFIED", decision.Data.ReasonCode);
+        if (action is "resource-grade" or "adverse") Assert.Contains("HOLD", decision.Data.ReasonCode);
+    }
+
+    [Theory, Trait("Category", "AEDV02")]
+    [InlineData(true, "HOLD", 10)]
+    [InlineData(false, "APPROVED", 10)]
+    [InlineData(true, "HOLD", 180)]
+    [InlineData(false, "APPROVED", 180)]
+    [InlineData(true, "HOLD", 180, "FAILED_EFFECT")]
+    [InlineData(true, "APPROVED", 180, "ABORTED")]
+    public async Task V02_ReliefCooldownCannotReuseSevereEpisode(bool sameEpisode, string expected, int elapsed, string applyStatus = "APPLIED")
+    {
+        await using var f = await ValidV02Fixture();
+        var scenario = (await f.Service.ResolvePreMatchAsync(f.HostId, f.MatchId, AdaptiveRequest())).Data!;
+        var (world, sourceRequest) = await V02WorldEvidence(f, geometry: true, planRevision: 1);
+        var events = V02PressureTrace(f, world, pilot: true).ToList();
+        var onsetSampleEvent = events.First(x => x.EventType == "AED_V02_WORLD_SAMPLE");
+        var onsetSample = JsonSerializer.Deserialize<AEDV02WorldSample>(onsetSampleEvent.ValueJson["data"]["world"].ToJson())!;
+        onsetSample.Stalkers[0].State = "SEARCH";
+        onsetSample.Stalkers[0].TargetUserId = null;
+        onsetSampleEvent.ValueJson["data"]["world"] = BsonDocument.Parse(JsonSerializer.Serialize(onsetSample));
+        var repository = new MutableV02Repository(events);
+        var clock = new MutableV02Clock(Now);
+        var verifier = new AEDV02SourceVerifier(f.Db, repository, clock);
+        var service = new AEDV02DecisionService(f.Db, verifier, repository, clock,
+            Options.Create(new AEDV02PilotSettings { Enabled = true }));
+
+        f.Db.MatchAuthorityBindings.Single().Status = MatchAuthorityStatus.Lobby;
+        await f.Db.SaveChangesAsync();
+        var initial = await service.SubmitAsync(f.HostId, f.MatchId,
+            V02Request(f, scenario, sourceRequest.SceneManifestFingerprint, AEDV02Plan.Normal(), 0, null, 0));
+        Assert.Equal("APPROVED", initial.Data!.ApprovalStatus);
+        f.Db.MatchAuthorityBindings.Single().Status = MatchAuthorityStatus.InMatch;
+        await f.Db.SaveChangesAsync();
+        var effect = V02Effect(f, events, initial.Data, "AEDPolicyEnvelope", AEDV02Key.CabinetAmbushEnabled,
+            2400, events.Count + 1, Now);
+        events.Add(effect);
+        V02AppendWindow(f, events, AEDV02Plan.Normal(), 1, 2401, Now, 1);
+        Assert.True((await service.ConfirmAsync(f.HostId, f.MatchId, initial.Data.DecisionId,
+            new AEDV02ReceiptRequest(Guid.NewGuid(), effect.Id, 1, initial.Data.PlanFingerprint, 2400))).IsSuccess);
+
+        var source = await verifier.VerifyAsync(f.MatchId, sourceRequest);
+        Assert.True(source.IsSuccess, source.Message);
+        var severe = Assert.Single(source.Data!.ResolvedOpportunities!, x => x.Axis == "Stalker" && x.Resolution == "Failure" && !AEDV02PilotPolicy.IsDownRelief(x));
+        string priorFingerprint = AEDV02Plan.Hash("prior-source");
+        var priorOpportunities = source.Data.ResolvedOpportunities!.Select(x => new AEDV02ResolvedOpportunity
+        {
+            Id = sameEpisode ? x.Id : x.Id + ":prior", UserId = x.UserId, Axis = x.Axis, ToolId = x.ToolId,
+            Resolution = x.Resolution, StartTick = x.StartTick, EndTick = x.EndTick
+        }).ToArray();
+        f.Db.AEDV02VerifiedSources.Add(new EchoProtocol.Api.Entities.AEDV02VerifiedSource
+        {
+            Fingerprint = priorFingerprint, MatchId = f.MatchId, PhaseOrdinal = source.Data.PhaseOrdinal,
+            StartTick = source.Data.StartTick, EndTick = source.Data.EndTick, EndEventSequence = 1,
+            RosterIdentity = source.Data.RosterIdentity, SceneManifestFingerprint = source.Data.SceneManifestFingerprint,
+            ReconstructedJson = JsonSerializer.Serialize(source.Data with { ResolvedOpportunities = priorOpportunities }),
+            VerifiedAtUtc = Now.AddSeconds(-10), SourceEndedAtUtc = source.Data.SourceEndedAtUtc
+        });
+        var applied = f.Db.AEDV02Decisions.Single(x => x.DecisionId == initial.Data.DecisionId);
+        if (applyStatus == "ABORTED")
+        {
+            // An aborted proposal is a separate ledger row; the applied revision remains the lineage anchor.
+            applied = (EchoProtocol.Api.Entities.AEDV02Decision)f.Db.Entry(applied).CurrentValues.ToObject();
+            applied.DecisionId = Guid.NewGuid(); applied.PlanRevision = 2; applied.ExpectedPlanRevision = 1;
+            applied.PhaseOrdinal = source.Data.PhaseOrdinal; applied.DecisionPoint = "SAFE_WINDOW"; applied.WindowSequence = 1;
+            applied.WindowId = AEDV02Plan.WindowId(f.MatchId, source.Data.PhaseOrdinal, AEDV02DecisionPoint.SAFE_WINDOW,
+                1, source.Data.StartTick, source.Data.EndTick, priorFingerprint);
+            applied.RequestFingerprint = AEDV02Plan.Hash("aborted-proposal");
+            applied.CreatedAtUtc = Now; applied.ExpiresAtUtc = Now.AddSeconds(10);
+            var abortedPlan = AEDV02Plan.Normal().With(AEDV02Key.DetectionAcquireSeconds, 1.5);
+            applied.PlanValuesJson = JsonSerializer.Serialize(abortedPlan.ToArray()); applied.PlanFingerprint = abortedPlan.Fingerprint();
+            applied.PreviousPlanFingerprint = initial.Data.PlanFingerprint;
+            applied.ReceiptId = null; applied.EffectEventId = null; applied.AppliedTick = null;
+            f.Db.AEDV02Decisions.Add(applied);
+        }
+        applied.ChangedKey = AEDV02Key.DetectionAcquireSeconds.ToString();
+        applied.SourceFingerprint = priorFingerprint;
+        applied.ApplyStatus = applyStatus;
+        applied.AppliedAtUtc = applyStatus == "ABORTED" ? null : Now.AddSeconds(-elapsed);
+        await f.Db.SaveChangesAsync();
+
+        string immutableJson = f.Db.AEDV02VerifiedSources.Single(x => x.Fingerprint == source.Data.Fingerprint).ReconstructedJson;
+        var refreshed = await verifier.VerifyAsync(f.MatchId, sourceRequest);
+        Assert.True(refreshed.IsSuccess, refreshed.Message);
+        Assert.Equal(immutableJson, f.Db.AEDV02VerifiedSources.Single(x => x.Fingerprint == source.Data.Fingerprint).ReconstructedJson);
+        Assert.True(source.Data.SafeWindow);
+        if (applyStatus == "ABORTED")
+        {
+            Assert.True(AEDV02PilotPolicy.ReliefEvidenceAvailable(refreshed.Data!.ResolvedOpportunities, AEDV02Key.ChaseSpeed,
+                refreshed.Data.PlayerPressure.First(x => x.Value > 0).Key));
+            Assert.Contains(refreshed.Data.ResolvedOpportunities!, x => AEDV02PilotPolicy.IsDownRelief(x) && x.Resolution == "Failure");
+        }
+        var plan = AEDV02Plan.Normal().With(AEDV02Key.ChaseSpeed, 7);
+        var request = V02Request(f, scenario, sourceRequest.SceneManifestFingerprint, plan, 1, source.Data, applyStatus == "ABORTED" ? 2 : 1);
+        var decision = await service.SubmitAsync(f.HostId, f.MatchId, request);
+        Assert.True(decision.IsSuccess, decision.Message);
+        Assert.Equal(immutableJson, f.Db.AEDV02VerifiedSources.Single(x => x.Fingerprint == source.Data.Fingerprint).ReconstructedJson);
+        Assert.Equal(expected, decision.Data!.ApprovalStatus);
+        if (sameEpisode && applyStatus != "ABORTED") Assert.Equal("HOLD_RELIEF_CAUSE_UNVERIFIED", decision.Data.ReasonCode);
+        else Assert.Equal("APPROVED_REV02_PILOT", decision.Data.ReasonCode);
+    }
+
+    [Theory, Trait("Category", "AEDV02")]
     [InlineData("fixed", "AED_V02_REQUEST_INVALID")]
     [InlineData("difficulty", "AED_V02_REQUEST_INVALID")]
     [InlineData("disabled", "HOLD_GAMEPLAY_DISABLED")]
@@ -221,7 +382,7 @@ public sealed partial class ScenarioServiceTests
         await using var f = await ValidV02Fixture();
         var scenario = (await f.Service.ResolvePreMatchAsync(f.HostId, f.MatchId, AdaptiveRequest())).Data!;
         var (world, sourceRequest) = await V02WorldEvidence(f, geometry: true, planRevision: 1);
-        var events = (await TelemetryServiceTests.IngestV02Trace(f.MatchId, V02PressureTrace(f, world, pilot), Now, V02TelemetryAuthority(f), f.HostId)).ToList();
+        var events = (await TelemetryServiceTests.IngestV02Trace(f.MatchId, V02PressureTrace(f, world, pilot, verifiedDown: true), Now, V02TelemetryAuthority(f), f.HostId)).ToList();
         var storage = new MutableV02Repository(events);
         var clock = new MutableV02Clock(Now);
         var verifier = new AEDV02SourceVerifier(f.Db, storage, clock);
@@ -252,42 +413,126 @@ public sealed partial class ScenarioServiceTests
             Assert.Contains(source.Data.ResolvedOpportunities!, x => x.Axis == "Tool" && x.ToolId == 3 && x.Resolution == "Success");
         }
         Assert.NotEmpty(source.Data!.RecentDownUsers);
-        var plan2 = AEDV02Plan.Normal().With(AEDV02Key.DetectionAcquireSeconds, 1.5);
+        Assert.Contains(source.Data.ResolvedOpportunities!, x => AEDV02PilotPolicy.IsDownRelief(x) && x.Resolution == "Failure");
+        var plan2 = AEDV02Plan.Normal().With(AEDV02Key.ChaseSpeed, 7);
         var request2 = V02Request(f, scenario, sourceRequest.SceneManifestFingerprint, plan2, 1, source.Data, 1);
         var approval2 = await service.SubmitAsync(f.HostId, f.MatchId, request2);
         Assert.True(approval2.IsSuccess, approval2.Message);
-        Assert.Equal("APPROVED", approval2.Data!.ApprovalStatus);
+        Assert.True(approval2.Data!.ApprovalStatus == "APPROVED", approval2.Data.ReasonCode);
         Assert.Equal(2, approval2.Data.PlanRevision);
-        var effect2 = V02Effect(f, events, approval2.Data, "StalkerFusionRuntime", AEDV02Key.DetectionAcquireSeconds, 2401, events.Count + 1, Now);
+        var effect2 = V02Effect(f, events, approval2.Data, "StalkerFusionRuntime", AEDV02Key.ChaseSpeed, 2401, events.Count + 1, Now);
         events.Add(effect2);
         var receipt2 = new AEDV02ReceiptRequest(Guid.NewGuid(), effect2.Id, 2, plan2.Fingerprint(), 2401);
+        Assert.Equal("AED_V02_HOST_REQUIRED", (await service.ConfirmAsync(Guid.NewGuid(), f.MatchId, request2.DecisionId, receipt2)).Message);
+        Assert.Equal("AED_V02_RECEIPT_CONFLICT", (await service.ConfirmAsync(f.HostId, f.MatchId, request2.DecisionId,
+            receipt2 with { PlanRevision = 1 })).Message);
+        Assert.Equal("AED_V02_RECEIPT_CONFLICT", (await service.ConfirmAsync(f.HostId, f.MatchId, request2.DecisionId,
+            receipt2 with { PlanFingerprint = AEDV02Plan.Normal().Fingerprint() })).Message);
+        Assert.Equal("HOLD_EFFECT_NOT_ACCEPTED", (await service.ConfirmAsync(f.HostId, f.MatchId, request2.DecisionId,
+            receipt2 with { EffectEventId = Guid.NewGuid() })).Message);
+        effect2.ValueJson["data"]["effect"]["ObservedValue"] = 999d;
+        Assert.Equal("AED_V02_EFFECT_MISMATCH", (await service.ConfirmAsync(f.HostId, f.MatchId, request2.DecisionId, receipt2)).Message);
+        effect2.ValueJson["data"]["effect"]["ObservedValue"] = plan2.Get(AEDV02Key.ChaseSpeed);
         Assert.Equal("HOLD_WORLD_EFFECT_NOT_OBSERVED", (await service.ConfirmAsync(f.HostId, f.MatchId, request2.DecisionId, receipt2)).Message);
         V02AppendWindow(f, events, plan2, 2, 2401, Now, 1);
         Assert.True((await service.ConfirmAsync(f.HostId, f.MatchId, request2.DecisionId, receipt2)).IsSuccess);
-        Assert.True((await service.ConfirmAsync(f.HostId, f.MatchId, request2.DecisionId, receipt2)).Data!.IsReplay);
+        var persisted = await f.Db.AEDV02Decisions.AsNoTracking()
+            .SingleAsync(item => item.DecisionId == request2.DecisionId);
+        Assert.Equal(f.MatchId, persisted.MatchId);
+        Assert.Equal(request2.DecisionId, persisted.DecisionId);
+        Assert.Equal(2, persisted.PlanRevision);
+        Assert.Equal(plan2.Fingerprint(), persisted.PlanFingerprint);
+        Assert.Equal("APPROVED", persisted.ApprovalStatus);
+        Assert.Equal("APPLIED", persisted.ApplyStatus);
+        Assert.Equal(receipt2.ReceiptId, persisted.ReceiptId);
+        Assert.Equal(effect2.Id, persisted.EffectEventId);
+        Assert.Equal(receipt2.AppliedTick, persisted.AppliedTick);
+        Assert.NotNull(persisted.AppliedAtUtc);
+        Assert.Equal(AEDV02Key.ChaseSpeed.ToString(), persisted.ChangedKey);
+        Assert.Equal(plan2.ToArray(), JsonSerializer.Deserialize<double[]>(persisted.PlanValuesJson));
+        Assert.Equal(plan2.Get(AEDV02Key.ChaseSpeed),
+            effect2.ValueJson["data"]["effect"]["ObservedValue"].AsDouble);
+
+        var replay = await service.ConfirmAsync(f.HostId, f.MatchId, request2.DecisionId, receipt2);
+        Assert.True(replay.Data!.IsReplay);
+        Assert.Equal(1, await f.Db.AEDV02Decisions.AsNoTracking()
+            .CountAsync(item => item.DecisionId == request2.DecisionId));
         Assert.Equal("AED_V02_RECEIPT_IDENTITY_CONFLICT", (await service.ConfirmAsync(f.HostId, f.MatchId, request2.DecisionId, receipt2 with { ReceiptId = Guid.NewGuid() })).Message);
 
         clock.UtcNow = Now.AddSeconds(121);
-        V02AppendWindow(f, events, plan2, 2, 7860, Now.AddSeconds(91), 31);
+        V02AppendWindow(f, events, plan2, 2, 7860, Now.AddSeconds(91), 31, verifiedDown: true);
         var secondSource = await verifier.VerifyAsync(f.MatchId, sourceRequest with { StartTick = 7860, EndTick = 9660 });
         Assert.True(secondSource.IsSuccess, secondSource.Message);
-        var plan3 = plan2.With(AEDV02Key.PostChaseCooldownSeconds, 28);
+        var plan3 = plan2.With(AEDV02Key.DetectionAcquireSeconds, 1.5);
         var request3 = V02Request(f, scenario, sourceRequest.SceneManifestFingerprint, plan3, 2, secondSource.Data!, 2);
         var approval3 = await service.SubmitAsync(f.HostId, f.MatchId, request3);
         Assert.True(approval3.IsSuccess, approval3.Message);
-        Assert.Equal("APPROVED", approval3.Data!.ApprovalStatus);
+        Assert.True(approval3.Data!.ApprovalStatus == "APPROVED", approval3.Data.ReasonCode);
         Assert.Equal(3, approval3.Data.PlanRevision);
         Assert.Equal(2, approval3.Data.WindowSequence);
         Assert.Equal(approval2.Data.PhaseOrdinal, approval3.Data.PhaseOrdinal);
         Assert.Equal("HOLD_PREVIOUS_RECEIPT_PENDING", (await service.SubmitAsync(f.HostId, f.MatchId,
             request3 with { DecisionId = Guid.NewGuid(), WindowSequence = 3 })).Message);
-        var effect3 = V02Effect(f, events, approval3.Data, "StalkerFusionRuntime", AEDV02Key.PostChaseCooldownSeconds, 9661, events.Count + 1, clock.UtcNow);
+        var effect3 = V02Effect(f, events, approval3.Data, "StalkerFusionRuntime", AEDV02Key.DetectionAcquireSeconds, 9661, events.Count + 1, clock.UtcNow);
         events.Add(effect3);
         V02AppendWindow(f, events, plan3, 3, 9661, clock.UtcNow, 1);
         var receipt3 = new AEDV02ReceiptRequest(Guid.NewGuid(), effect3.Id, 3, plan3.Fingerprint(), 9661);
         Assert.True((await service.ConfirmAsync(f.HostId, f.MatchId, request3.DecisionId, receipt3)).IsSuccess);
         Assert.Equal("ABORT_STALE_SOURCE_REVISION", (await service.SubmitAsync(f.HostId, f.MatchId,
             request3 with { DecisionId = Guid.NewGuid(), ExpectedPlanRevision = 3, PreviousPlanFingerprint = plan3.Fingerprint(), WindowSequence = 3 })).Message);
+    }
+
+    [Theory, Trait("Category", "AEDV02")]
+    [InlineData("future-relief", true)]
+    [InlineData("current-zone", false)]
+    [InlineData("downed-recipient", false)]
+    [InlineData("wrong-direction", false)]
+    public async Task V02_PlacementServiceValidatesUnspawnedTransitionReservation(string mode, bool expected)
+    {
+        await using var f = await ValidV02Fixture();
+        var (accepted, _) = await V02WorldEvidence(f, geometry: true, planRevision: 1);
+        var events = accepted.ToList();
+        var last = events.Last(x => x.EventType == "AED_V02_WORLD_SAMPLE");
+        var world = JsonSerializer.Deserialize<AEDV02WorldSample>(last.ValueJson["data"]["world"].ToJson())!;
+        var user = world.Players[0].UserId;
+        var oldId = AEDV02Plan.Hash("future-old");
+        var newId = AEDV02Plan.Hash("future-new");
+        var manifest = new AEDV02SceneManifest { SceneVersion = "transition-test", MinimumToolSpacing = 0, Markers = [
+            new AEDV02SceneMarker { Id = "Z2_ENTRY", Zone = 2, Kind = "ENTRY", X = 4, Z = 1 },
+            new AEDV02SceneMarker { Id = oldId, Zone = 2, Kind = "TOOL", AllowedToolIds = [3], ResourceRole = "SideRoom", X = 6, Z = 1 },
+            new AEDV02SceneMarker { Id = newId, Zone = 2, Kind = "TOOL", AllowedToolIds = [3],
+                ResourceRole = mode == "wrong-direction" ? "SideRoom" : "MainRoute", X = 5, Z = 1 },
+            new AEDV02SceneMarker { Id = AEDV02Plan.Hash("safe"), Zone = 2, Kind = "SAFE_ROOM",
+                X = 71, Z = 71, InteractionBounds = [70, -1, 70, 72, 3, 72] }
+        ], NavCells = [new AEDV02NavCell { Id = 0, A = [0, 0, 0], B = [10, 0, 0], C = [0, 0, 10] }] };
+        world.Players[0].X = 5; world.Players[0].Z = 2;
+        world.Supply = new AEDV02SupplySource { SpawnedZones = [1], Reservations = [
+            new AEDV02SupplyReservation { Zone = 2, ToolId = 3, MarkerId = oldId } ] };
+        Assert.True(world.IsValid());
+        last.ValueJson["data"]["world"] = BsonDocument.Parse(JsonSerializer.Serialize(world));
+        var repository = new MutableV02Repository(events);
+        var service = new AEDV02DecisionService(f.Db, new AEDV02SourceVerifier(f.Db, repository, new FixedClock(Now)), repository,
+            new FixedClock(Now), Options.Create(new AEDV02PilotSettings { Enabled = true }));
+        var source = new AEDV02SourceResult(AEDV02Plan.Hash("transition-source"), world.PhaseOrdinal, 600, world.Tick,
+            world.RosterIdentity, world.SceneManifestFingerprint, new() { [user] = .5 }, new() { [user] = [0, 0, 0, 0, .5] },
+            new() { [user] = "resource:1" }, [], true, world.LogicalPhase, world.Zone, world.PhaseName,
+            world.PlanRevision, world.PlanFingerprint, Now, true, [], ResourceNeeds: [new AEDV02ResourceNeed {
+                UserId = user, CauseEventId = Guid.NewGuid(), ToolId = 3, Downed = mode == "downed-recipient" }]);
+        var method = typeof(AEDV02DecisionService).GetMethod("ValidatePlacement", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var proposed = new[] { new AEDV02ProposedReservation { Zone = 2, ToolId = 3, MarkerId = newId } };
+        if (mode == "future-relief")
+        {
+            Assert.True(manifest.TryIsInsideSafeRoom(5, 0, 1, out var inside));
+            Assert.False(inside);
+            Assert.True(manifest.TryPathIntersectsSafeRoom([[4, 0, 1], [5, 0, 1]], out var intersects));
+            Assert.False(intersects);
+            Assert.True(manifest.HasReachableGeometry([4, 0, 1], [5, 0, 1], world.Doors));
+            Assert.True(AEDV02ResourcePlacement.ValidateProposed(manifest, world, proposed, 1));
+            Assert.True(AEDV02ResourcePlacement.HasMaterialPlacementEffect(manifest, world, source.ResourceNeeds!, proposed, 2));
+        }
+        var result = await (Task<bool>)method.Invoke(service, [f.MatchId, proposed, source, 1,
+            mode == "current-zone" ? 1 : 2, false, JsonSerializer.Serialize(manifest), CancellationToken.None, false])!;
+        Assert.Equal(expected, result);
     }
 
     private static AEDV02DecisionRequest V02Request(Fixture f, ScenarioDecisionResponse scenario, string manifest, AEDV02Plan plan,
@@ -300,7 +545,7 @@ public sealed partial class ScenarioServiceTests
             scenario.SnapshotContentFingerprint, scenario.RosterIdentity, source?.Fingerprint ?? string.Empty,
             source?.StartTick ?? 0, source?.EndTick ?? 0, manifest, AEDV02PilotPolicy.Version, AEDV02Plan.CatalogVersion, "Adaptive", "Normal", source?.PhaseName ?? "CORE_COLLECTION");
     }
-    private static TelemetryEventDocument[] V02PressureTrace(Fixture f, TelemetryEventDocument[] events, bool pilot = false)
+    private static TelemetryEventDocument[] V02PressureTrace(Fixture f, TelemetryEventDocument[] events, bool pilot = false, bool verifiedDown = false)
     {
         var user = f.Db.MatchPlayerBindings.First(x => x.MatchId == f.MatchId).UserId;
         var reviver = f.Db.MatchPlayerBindings.First(x => x.MatchId == f.MatchId && x.UserId != user).UserId;
@@ -326,7 +571,7 @@ public sealed partial class ScenarioServiceTests
             ["context"] = new BsonDocument { ["phase"] = "CORE_COLLECTION", ["authorityTick"] = 598 },
             ["data"] = new BsonDocument { ["action"] = "LOADOUT", ["instanceId"] = "loadout:aid", ["toolId"] = 3, ["zone"] = 0, ["origin"] = "LobbyLoadout", ["ownerUserId"] = reviver.ToString("D") } }));
         trace.Add(V02Event(f.MatchId, "PLAYER_DOWNED", 0, Now.AddSeconds(-10), "1.1", new BsonDocument { ["context"] = new BsonDocument { ["phase"] = "CORE_COLLECTION", ["authorityTick"] = 1800 }, ["data"] = new BsonDocument() }, user));
-        if (pilot) trace.Add(V02ImpactEvent(f.MatchId, user, "stalker:1", 1800, 0, Now.AddSeconds(-10)));
+        if (pilot || verifiedDown) trace.Add(V02ImpactEvent(f.MatchId, user, "stalker:1", 1800, 0, Now.AddSeconds(-10)));
         trace.Add(V02Event(f.MatchId, "TEAM_TOOL_LIFECYCLE", 0, Now.AddSeconds(-5), "1.2", new BsonDocument {
             ["context"] = new BsonDocument { ["phase"] = "CORE_COLLECTION", ["authorityTick"] = 2100 },
             ["data"] = new BsonDocument { ["action"] = "CONSUME", ["instanceId"] = "loadout:aid", ["toolId"] = 3, ["zone"] = 0, ["remainingCharges"] = 0, ["ownerUserId"] = reviver.ToString("D") } }));
@@ -346,7 +591,7 @@ public sealed partial class ScenarioServiceTests
         return V02Event(f.MatchId, "AED_V02_ACTION_EFFECT", sequence, time, "1.3", BsonDocument.Parse(JsonSerializer.Serialize(new
             { context = new { phase = "CORE_COLLECTION", authorityTick = tick }, data = new { effect } })));
     }
-    private static void V02AppendWindow(Fixture f, List<TelemetryEventDocument> events, AEDV02Plan plan, int revision, long startTick, DateTime started, int count)
+    private static void V02AppendWindow(Fixture f, List<TelemetryEventDocument> events, AEDV02Plan plan, int revision, long startTick, DateTime started, int count, bool verifiedDown = false)
     {
         var previous = events.Last(x => x.EventType == "AED_V02_WORLD_SAMPLE");
         var user = f.Db.MatchPlayerBindings.First(x => x.MatchId == f.MatchId).UserId;
@@ -376,7 +621,7 @@ public sealed partial class ScenarioServiceTests
             if (i == 20 || i == 25) events.Add(V02Event(f.MatchId, i == 20 ? "PLAYER_DOWNED" : "PLAYER_REVIVED", events.Count + 1,
                 started.AddSeconds(i), "1.1", new BsonDocument { ["context"] = new BsonDocument { ["phase"] = "CORE_COLLECTION", ["authorityTick"] = sample.Tick },
                     ["data"] = i == 25 ? new BsonDocument { ["reviverPlayerId"] = f.Db.MatchPlayerBindings.First(x => x.MatchId == f.MatchId && x.UserId != user).UserId.ToString("D"), ["usedFirstAidKit"] = true } : new BsonDocument() }, user));
-            if (i == 20 && sample.OpportunityContractVersion == AEDV02PilotOpportunities.Version)
+            if (i == 20 && (sample.OpportunityContractVersion == AEDV02PilotOpportunities.Version || verifiedDown))
                 events.Add(V02ImpactEvent(f.MatchId, user, sample.Stalkers[0].NetworkId, sample.Tick, events.Count + 1, started.AddSeconds(i)));
             sample.Players.Single(x => x.UserId == user).LifeState = i >= 20 && i < 25 ? "DOWNED" : "ALIVE";
             if (sample.OpportunityContractVersion == AEDV02PilotOpportunities.Version)

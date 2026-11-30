@@ -7,6 +7,29 @@ namespace EchoProtocol.AI.Stalker.Tests
     public sealed class StalkerPatrolDirectorPacingTests
     {
         [Test]
+        public void V02_AppliedPostChaseCooldownChangesActualRecoveryDeadline()
+        {
+            var settingsType = ResolveProductionType(SettingsTypeName);
+            var settings = Activator.CreateInstance(settingsType);
+            var directorType = ResolveProductionType(DirectorTypeName);
+            var director = Activator.CreateInstance(directorType, settings);
+            settingsType.GetMethod("SetAEDv2Pacing").Invoke(settings, new object[] { 28f, 22f, 15f });
+            var stateType = ResolveProductionType(StateTypeName);
+            var update = directorType.GetMethod("Update");
+            var chase = Enum.Parse(stateType, "CHASE");
+            var patrol = Enum.Parse(stateType, "PATROL");
+            update.Invoke(director, new[] { chase, null, null, (object)100d });
+            update.Invoke(director, new[] { patrol, null, null, (object)101d });
+            var cooldown = (double)directorType.GetField("_cooldownUntilSeconds",
+                BindingFlags.Instance | BindingFlags.NonPublic).GetValue(director);
+            Assert.That(cooldown, Is.EqualTo(129d));
+            update.Invoke(director, new[] { patrol, null, null, (object)128d });
+            Assert.That(directorType.GetMethod("CanStartMajorEncounter").Invoke(director, new object[] { 1f }), Is.False);
+            update.Invoke(director, new[] { patrol, null, null, (object)130d });
+            Assert.That(directorType.GetMethod("CanStartMajorEncounter").Invoke(director, new object[] { 1f }), Is.True);
+        }
+
+        [Test]
         public void STK_DIRECTOR_PACING_002_SeeksAfterThreeMinutesAndResetsOnDetection()
         {
             var directorType = ResolveProductionType(

@@ -41,8 +41,13 @@ namespace EchoProtocol.AI.Stalker.Networking
             if (Runner.Tick.Raw < _cabinetNextAttemptTick) return;
             _cabinetNextAttemptTick = Runner.Tick.Raw + Runner.TickRate;
             var clue = _cabinetClue; var eventId = _cabinetClueEvent;
-            if (step.Time.Seconds - _cabinetClueAt > AEDV02PilotPolicy.AmbushClueAgeSeconds) return;
-            if (!TryCabinetContext(clue, eventId, out var pressure, out var clients, out var roots, out var movement)) return;
+            if (!IsCabinetReservationFresh(clue.Tick, Runner.Tick.Raw, Runner.TickRate))
+            {
+                _cabinetClue = null; _cabinetClueEvent = Guid.Empty; _cabinetClueAt = 0;
+                CabinetHold("HOLD_CABINET_CLUE_EXPIRED");
+                return;
+            }
+            if (!TryCabinetContext(clue, eventId, true, out var pressure, out var clients, out var roots, out var movement)) return;
             if (!global::HidingSpot.TryResolveByStableId(ulong.Parse(clue.HideSpotId), out var spot) ||
                 !TryCabinetEntry(spot, roots, out var entry, out var inspectPoint))
             { _cabinetNextAttemptTick = Runner.Tick.Raw + (long)(Runner.TickRate * AEDV02PilotPolicy.AmbushBackoffSeconds); CabinetHold("HOLD_CABINET_ROUTE"); return; }
@@ -53,7 +58,7 @@ namespace EchoProtocol.AI.Stalker.Networking
             {
                 if (MatchAuthorityRuntime.Instance?.MatchId != match || MatchAuthorityRuntime.Instance.V02EvidencePhaseOrdinal != ordinal ||
                     MatchAuthorityRuntime.Instance.LastVerifiedV02Source?.planRevision != planRevision ||
-                    !TryCabinetContext(clue, eventId, out _, out _, out var currentRoots, out var currentMovement) ||
+                    !TryCabinetContext(clue, eventId, false, out _, out _, out var currentRoots, out var currentMovement) ||
                     currentRoots.Any(x => Vector3.Distance(x.position, entry) < 7f)) return false;
                 var phase = specialEncounterRuntime.Cabinet.Phase;
                 if (phase != checkedPhase || Runner.Tick.Raw >= nextRouteCheck)
@@ -85,7 +90,11 @@ namespace EchoProtocol.AI.Stalker.Networking
                 MatchAuthorityRuntime.Instance.LastVerifiedV02Source.fingerprint, AEDv2Authority.V02PositiveTokens(match), clients,
                 entry, inspectPoint, roots, Revalidate, Inspect)) _cabinetHold = null;
         }
-        private bool TryCabinetContext(AEDV02CabinetClueSource clue, Guid eventId, out AEDV02PressureSnapshot pressure,
+        internal static bool IsCabinetReservationFresh(long clueTick, long currentTick, int tickRate) =>
+            clueTick >= 0 && currentTick >= clueTick && tickRate > 0 &&
+            (currentTick - clueTick) / (double)tickRate <= AEDV02PilotPolicy.AmbushClueAgeSeconds;
+
+        private bool TryCabinetContext(AEDV02CabinetClueSource clue, Guid eventId, bool reservation, out AEDV02PressureSnapshot pressure,
             out Guid[] clients, out List<Transform> roots, out NetworkPlayerMovement subject)
         {
             pressure = default; clients = Array.Empty<Guid>(); roots = new List<Transform>(); subject = null;
@@ -101,8 +110,9 @@ namespace EchoProtocol.AI.Stalker.Networking
                 source.teamPressureTier is < 3 or > 4) { CabinetHold("HOLD_TEAM_PRESSURE_UNSUPPORTED"); return false; }
             if (source == null || !source.pressureComplete || source.logicalPhase is < 1 or > 2 || source.phaseOrdinal != authority.V02EvidencePhaseOrdinal ||
                 source.rosterIdentity != authority.AEDv2RosterIdentity || source.planRevision != revision || source.planFingerprint != plan.Fingerprint() ||
-                source.sceneManifestFingerprint != clue.SceneManifestFingerprint || source.cabinetClueEventIds == null || !source.cabinetClueEventIds.Contains(eventId.ToString("D")) ||
-                Runner.Tick.Raw / (double)Runner.TickRate - clue.Tick / (double)Runner.TickRate > AEDV02PilotPolicy.AmbushClueAgeSeconds ||
+                source.sceneManifestFingerprint != clue.SceneManifestFingerprint || reservation &&
+                    (source.cabinetClueEventIds == null || !source.cabinetClueEventIds.Contains(eventId.ToString("D")) ||
+                     !IsCabinetReservationFresh(clue.Tick, Runner.Tick.Raw, Runner.TickRate)) ||
                 !AEDv2Authority.TryGetV02Pressure(authority.MatchId, clue.UserId, DateTime.UtcNow, out pressure) || pressure.Tier is < 0 or > 1)
             { CabinetHold("HOLD_CABINET_SOURCE_INCOMPLETE"); return false; }
             var users = new List<Guid>();

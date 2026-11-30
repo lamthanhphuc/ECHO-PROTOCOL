@@ -19,6 +19,7 @@ namespace EchoProtocol.Networking.Authority
         [Serializable] private sealed class ControlReceipt
         {
             public string id, action, target, status, utc, match, fingerprint, sessionState;
+            public string evidenceScope = "REQUEST_SUBMISSION_ONLY", backendDecisionStatus = "NOT_OBSERVED", gameplayEffectStatus = "NOT_OBSERVED";
             public int revision, reconnectAttempt;
             public bool reconnecting;
         }
@@ -165,12 +166,65 @@ namespace EchoProtocol.Networking.Authority
             public bool reconnecting;
             public PlayerReadback[] players;
             public ActorReadback[] stalkers, minions, tools;
-            public AEDV02SourceResultDto verifiedSource;
+            public PressureSourceReadback verifiedSource;
+        }
+        [Serializable] private sealed class PressureSourceReadback
+        {
+            public string fingerprint, rosterIdentity, sceneManifestFingerprint, phaseName, planFingerprint, sourceEndedAtUtc;
+            public int phaseOrdinal, logicalPhase, zone, planRevision, teamPressureTier = -1, ordinarySupportRemaining, emergencySupportRemaining;
+            public double teamPressureSeverity = -1;
+            public long startTick, endTick;
+            public bool pressureComplete, safeWindow, supportSafeWindow;
+            public string[] missingChannels, recentDownUsers, cabinetClueEventIds, increaseAxes;
+            public string teamPressureStatus, opportunityContractVersion, nextOrdinarySupportAtUtc;
+            public int unknownValueSentinel = -1;
+            public PressurePlayerReadback[] players;
+            public AEDV02ResourceNeedDto[] resourceNeeds;
+            public AEDV02ResolvedOpportunityDto[] resolvedOpportunities;
+        }
+        [Serializable] private sealed class PressurePlayerReadback
+        {
+            public string userId, episodeId;
+            public double score = -1, conservativeLowerBound = -1;
+            public double[] components;
+            public int tier = -1;
+            public bool scoreKnown, lowerBoundKnown;
+        }
+
+        internal static object CreatePressureSourceReadback(AEDV02SourceResultDto source)
+        {
+            if (source == null) return null;
+            bool resourceOnlyMissing = !source.pressureComplete && source.missingChannels != null &&
+                source.missingChannels.Length == 1 && source.missingChannels[0] == "ResourceAccess";
+            var players = (source.players ?? Array.Empty<AEDV02PlayerPressureDto>()).Select(player =>
+            {
+                var components = player.components == null ? Array.Empty<double>() : player.components.ToArray();
+                if (!source.pressureComplete && source.missingChannels != null && source.missingChannels.Contains("ResourceAccess") && components.Length > 3)
+                    components[3] = -1;
+                return new PressurePlayerReadback { userId = player.userId, episodeId = player.episodeId,
+                    scoreKnown = source.pressureComplete, score = source.pressureComplete ? player.score : -1,
+                    lowerBoundKnown = resourceOnlyMissing, conservativeLowerBound = resourceOnlyMissing ? player.score : -1,
+                    tier = source.pressureComplete ? player.tier : -1, components = components };
+            }).ToArray();
+            return new PressureSourceReadback { fingerprint = source.fingerprint, phaseOrdinal = source.phaseOrdinal,
+                startTick = source.startTick, endTick = source.endTick, rosterIdentity = source.rosterIdentity,
+                sceneManifestFingerprint = source.sceneManifestFingerprint, phaseName = source.phaseName, logicalPhase = source.logicalPhase,
+                zone = source.zone, planRevision = source.planRevision, planFingerprint = source.planFingerprint,
+                sourceEndedAtUtc = source.sourceEndedAtUtc, pressureComplete = source.pressureComplete,
+                missingChannels = source.missingChannels ?? Array.Empty<string>(), players = players,
+                recentDownUsers = source.recentDownUsers ?? Array.Empty<string>(), safeWindow = source.safeWindow,
+                cabinetClueEventIds = source.cabinetClueEventIds ?? Array.Empty<string>(), teamPressureStatus = source.teamPressureStatus,
+                opportunityContractVersion = source.opportunityContractVersion, teamPressureTier = source.pressureComplete ? source.teamPressureTier : -1,
+                teamPressureSeverity = source.pressureComplete ? source.teamPressureSeverity : -1, increaseAxes = source.increaseAxes ?? Array.Empty<string>(),
+                resourceNeeds = source.resourceNeeds ?? Array.Empty<AEDV02ResourceNeedDto>(), supportSafeWindow = source.supportSafeWindow,
+                ordinarySupportRemaining = source.ordinarySupportRemaining, emergencySupportRemaining = source.emergencySupportRemaining,
+                nextOrdinarySupportAtUtc = source.nextOrdinarySupportAtUtc,
+                resolvedOpportunities = source.resolvedOpportunities ?? Array.Empty<AEDV02ResolvedOpportunityDto>() };
         }
         [Serializable] private sealed class PlayerReadback
         {
             public string id, userId, life, hideSpot, protectionToken;
-            public bool hidden, caught, local, flashlight;
+            public bool hidden, caught, local, flashlight, protectionSecondsKnown, graceSecondsKnown;
             public int toolId, grantsUsed;
             public long slowUntilTick;
             public float x, y, z, protectionSeconds, graceSeconds;
@@ -178,6 +232,7 @@ namespace EchoProtocol.Networking.Authority
         [Serializable] private sealed class ActorReadback
         {
             public string id, state, origin, location, markerId;
+            public bool actualConsumerAvailable;
             public int zone, toolId, charges;
             public float x, y, z;
             public double[] actualConsumer;
@@ -190,6 +245,8 @@ namespace EchoProtocol.Networking.Authority
                 .Where(x => x.Runner == runner && x.Object != null && x.Object.IsValid).Select(life =>
                 {
                     var movement = life.GetComponent<NetworkPlayerMovement>(); var lobby = life.GetComponent<LobbyPlayerState>(); var p = life.transform.position;
+                    var protectionRemaining = movement != null ? movement.AEDV02HideProtectionTimer.RemainingTime(runner) : null;
+                    var graceRemaining = movement != null ? movement.AEDV02HideGraceTimer.RemainingTime(runner) : null;
                     return new PlayerReadback { id = life.Object.Id.ToString(), local = life.Object.HasInputAuthority,
                         userId = authority != null && authority.TryResolveVerifiedBackendUserId(life.Object.InputAuthority, out var identity) ? identity : string.Empty,
                         life = life.IsEliminated ? "ELIMINATED" : life.IsDowned ? "DOWNED" : "ALIVE", caught = life.IsCaught,
@@ -199,8 +256,8 @@ namespace EchoProtocol.Networking.Authority
                         slowUntilTick = movement != null ? movement.V02SlowUntilTick : 0,
                         protectionToken = movement != null ? movement.AEDV02HideTokenId.ToString() : string.Empty,
                         grantsUsed = movement != null ? movement.AEDV02HideGrantsUsed : 0,
-                        protectionSeconds = movement != null ? movement.AEDV02HideProtectionTimer.RemainingTime(runner) ?? 0 : 0,
-                        graceSeconds = movement != null ? movement.AEDV02HideGraceTimer.RemainingTime(runner) ?? 0 : 0,
+                        protectionSeconds = protectionRemaining ?? -1, protectionSecondsKnown = protectionRemaining.HasValue,
+                        graceSeconds = graceRemaining ?? -1, graceSecondsKnown = graceRemaining.HasValue,
                         x = p.x, y = p.y, z = p.z };
                 }).ToArray();
             var stalkers = FindObjectsByType<StalkerFusionRuntime>(FindObjectsInactive.Exclude)
@@ -211,7 +268,7 @@ namespace EchoProtocol.Networking.Authority
                         x.TryReadReplicatedV02ConsumerValue((EchoProtocol.AI.Common.AED.AEDV02Key)i, out values[i]);
                     var p = x.transform.position;
                     return new ActorReadback { id = x.Object.Id.ToString(), state = x.ReplicatedState.ToString(), x = p.x, y = p.y, z = p.z,
-                        actualConsumer = read ? values : Array.Empty<double>() };
+                        actualConsumer = read ? values : Array.Empty<double>(), actualConsumerAvailable = read };
                 }).ToArray();
             var minions = FindObjectsByType<CreepMinionRuntime>(FindObjectsInactive.Exclude)
                 .Where(x => x.Runner == runner && x.Object != null && x.Object.IsValid).Select(x => new ActorReadback {
@@ -242,7 +299,7 @@ namespace EchoProtocol.Networking.Authority
                 revision = state != null && state.Object != null && state.Object.IsValid ? state.AEDV02PlanRevision : 0,
                 sessionState = bootstrap.State.ToString(), reconnecting = bootstrap.IsReconnecting, reconnectAttempt = bootstrap.ReconnectAttempt,
                 tick = runner.Tick.Raw, players = players, stalkers = stalkers, minions = minions, tools = tools,
-                verifiedSource = _config.role == "Host" ? authority?.LastVerifiedV02Source : null };
+                verifiedSource = _config.role == "Host" ? (PressureSourceReadback)CreatePressureSourceReadback(authority?.LastVerifiedV02Source) : null };
             File.AppendAllText(Path.Combine(_config.output, EvidenceRole + "-world.jsonl"), JsonUtility.ToJson(world) + Environment.NewLine);
         }
     }

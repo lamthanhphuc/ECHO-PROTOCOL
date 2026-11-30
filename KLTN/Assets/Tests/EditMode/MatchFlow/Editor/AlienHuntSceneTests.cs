@@ -400,7 +400,7 @@ public sealed class AlienHuntSceneTests
         Assert.That(meatCollider, Is.Not.Null);
         float meatBottom = mission.Read(31).Position.y
             + (meatCollider.center.y - meatCollider.size.y * .5f) * meatCollider.transform.lossyScale.y;
-        Assert.That(meatBottom, Is.EqualTo(platform.GetComponent<BoxCollider>().bounds.max.y).Within(.03f));
+        Assert.That(meatBottom, Is.EqualTo(platform.GetComponent<BoxCollider>().bounds.max.y).Within(.01f));
         // An alien cannot be stranded on that isolated floor.
         var isolatedAlien=mission.Read(4); isolatedAlien.Stage=(int)AlienStage.Stunned; isolatedAlien.Remaining=30;
         write.Invoke(mission,new object[]{4,isolatedAlien});

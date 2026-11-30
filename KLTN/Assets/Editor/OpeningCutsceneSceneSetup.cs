@@ -79,26 +79,29 @@ namespace EchoProtocol.Editor.Cinematics
         internal static bool TryConsumeRequest(string path, out string command)
         {
             command = null;
+            string claimedPath = path + "." + Guid.NewGuid().ToString("N") + ".claimed";
+            bool consumed = false;
             try
             {
-                // On Windows the consumer must allow deletion through its open handle.
-                // Linux can unlink an open file, so use an exclusive share mode to defer shared writers.
-                var sharing = Application.platform == RuntimePlatform.WindowsEditor ? FileShare.Delete : FileShare.None;
-                using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, sharing))
+                // Producers publish a complete same-directory temp file by rename.
+                // Claim by rename so only one consumer can dispatch the request.
+                if (!File.Exists(path)) return false;
+                File.Move(path, claimedPath);
+                string pending;
+                using (var stream = new FileStream(claimedPath, FileMode.Open, FileAccess.Read, FileShare.Read))
                 using (var reader = new StreamReader(stream, Encoding.UTF8, true))
                 {
-                    string pending = reader.ReadToEnd().Trim();
-                    if (pending.Length == 0) return false;
-                    // Delete before releasing the handle so a writer cannot reopen and change the file
-                    // between our read and deletion. Dispatch only after successful consumption.
-                    File.Delete(path);
-                    command = pending;
-                    return true;
+                    pending = reader.ReadToEnd().Trim();
                 }
+                File.Delete(claimedPath);
+                consumed = true;
+                if (pending.Length == 0) return false;
+                command = pending;
+                return true;
             }
             catch (IOException)
             {
-                // Includes sharing/lock violations and a producer removing/replacing the file.
+                // Includes concurrent claims and a producer removing/replacing the file.
                 command = null;
                 return false;
             }
@@ -106,6 +109,16 @@ namespace EchoProtocol.Editor.Cinematics
             {
                 command = null;
                 return false;
+            }
+            finally
+            {
+                try
+                {
+                    if (!consumed && File.Exists(claimedPath) && !File.Exists(path))
+                        File.Move(claimedPath, path);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
             }
         }
 

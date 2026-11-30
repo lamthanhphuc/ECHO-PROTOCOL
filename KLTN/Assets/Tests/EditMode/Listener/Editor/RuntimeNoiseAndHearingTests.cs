@@ -1316,6 +1316,7 @@ namespace EchoProtocol.AI.Listener.Tests
             Assert.That(method, Is.Not.Null);
             var sourceText = File.ReadAllText("Assets/_Project/Scripts/Networking/Authority/HostRuntimeNoiseService.cs");
             StringAssert.Contains("|| !actor.IsValid)", sourceText);
+            StringAssert.Contains("OpeningCutsceneCoordinator.IsGameplayBlocked", sourceText);
             StringAssert.Contains("SourceActionRejected", sourceText);
             Object.DestroyImmediate(service.gameObject);
         }

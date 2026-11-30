@@ -456,6 +456,7 @@ namespace EchoProtocol.AI.Common.AED
     }
     public sealed class AEDV02NavCell
     {
+        private const double BarycentricTolerance = .00001; // Unity stores baked vertices as floats; this covers only edge-rounding error.
         public int Id { get; set; }
         public double[] A { get; set; } = Array.Empty<double>();
         public double[] B { get; set; } = Array.Empty<double>();
@@ -504,7 +505,7 @@ namespace EchoProtocol.AI.Common.AED
             double uu = Dot(u, u), uv = Dot(u, v), vv = Dot(v, v), wu = Dot(w, u), wv = Dot(w, v);
             double denominator = uu * vv - uv * uv;
             double b = (vv * wu - uv * wv) / denominator, c = (uu * wv - uv * wu) / denominator;
-            if (b < -.000001 || c < -.000001 || b + c > 1.000001) return false;
+            if (b < -BarycentricTolerance || c < -BarycentricTolerance || b + c > 1 + BarycentricTolerance) return false;
             // Item origins can be above the baked floor; horizontal projection must remain inside a real triangle.
             double error = 0;
             for (int i = 0; i < 3; i++) { double d = w[i] - b * u[i] - c * v[i]; error += d * d; }

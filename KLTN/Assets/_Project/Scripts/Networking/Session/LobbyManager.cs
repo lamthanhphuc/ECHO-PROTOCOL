@@ -259,6 +259,9 @@ namespace EchoProtocol.Networking
             return true;
         }
 
+        internal static bool RequiresAutomaticBalance(bool developmentBuild, bool salvage, ScenarioResolutionMode mode) =>
+            !salvage && (!developmentBuild || mode == ScenarioResolutionMode.Adaptive);
+
         private async Task StartMatchAsync(NetworkRunner runner, string loadingAttempt)
         {
             string selectedScene = LobbyMapCatalog.SceneName(LobbyMapCatalog.RoomGameMode(runner), LobbyMapCatalog.Selected(runner));
@@ -310,7 +313,9 @@ namespace EchoProtocol.Networking
                 var settings = ScenarioConfigAuthorityRuntime.EnsureExists().RuntimeSettings;
                 bool salvage = LobbyMapCatalog.RoomGameMode(runner) == LobbyMapCatalog.SalvageMode;
                 if (salvage) authority.RequestScenarioResolutionMode(ScenarioResolutionMode.Fixed);
-                bool automaticMode = !Debug.isDebugBuild && !salvage;
+                // Adaptive QA must pin the same policy and data isolation as release matches.
+                bool automaticMode = RequiresAutomaticBalance(Debug.isDebugBuild, salvage,
+                    authority.RequestedScenarioResolutionMode);
                 if (automaticMode)
                 {
                     var prepared = await authority.PrepareAutomaticBalanceAsync(selectedScene);

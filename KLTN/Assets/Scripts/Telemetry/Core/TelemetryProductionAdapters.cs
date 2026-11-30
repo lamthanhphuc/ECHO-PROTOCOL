@@ -773,6 +773,11 @@ namespace EchoProtocol.Telemetry
             Emit(occurrenceKey, TelemetryEventTypes.AEDV02CaptureSeal, occurredAtUtc, phase,
                 new TelemetryJsonObject().AddString("exclusion", kind), out telemetryEvent, out failureReason);
 
+        public bool EmitAEDV02DebugRevive(string occurrenceKey, DateTime occurredAtUtc, string phase, Guid userId) =>
+            Emit(occurrenceKey, TelemetryEventTypes.AEDV02CaptureExcluded, occurredAtUtc, phase,
+                new TelemetryJsonObject().AddString("exclusion", "DEBUG_GOD_MODE").AddString("debugReviveUserId", userId.ToString("D")),
+                out _, out _);
+
         private bool Emit(string occurrenceKey, string eventType, DateTime occurredAtUtc, string phase,
             TelemetryJsonObject data, out TelemetryEvent telemetryEvent,
             out TelemetryBufferFailureReason failureReason) => _emitter.TryEmit(

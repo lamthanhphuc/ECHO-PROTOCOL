@@ -9,6 +9,41 @@ namespace EchoProtocol.Api.Tests;
 public sealed partial class ScenarioServiceTests
 {
     [Fact, Trait("Category", "AEDV02")]
+    public async Task V02_UnityBakedEdgeRounding_ResolvesWithoutSnappingInvalidOrCrossFloorPositions()
+    {
+        var json = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Content/AEDV02/Rev02SceneManifest.json"));
+        var manifest = JsonSerializer.Deserialize<AEDV02SceneManifest>(json)!;
+        var edge = new[] { 32.25101, 1.05000091, -123.116188 };
+        var down = new[] { 36.85519, 1.163795, -118.47784 };
+        var doors = manifest.DoorIds.Select(id => new AEDV02DoorSource { DoorId = id, State = "OPEN" }).ToArray();
+
+        Assert.Contains(manifest.NavCells, cell => cell.Contains(edge));
+        Assert.True(manifest.TryReachableGeometry(edge, down, doors, out var reachable));
+        Assert.True(reachable);
+        Assert.DoesNotContain(manifest.NavCells, cell => cell.Contains([1000, 1.3, 1000]));
+        Assert.DoesNotContain(manifest.NavCells, cell => cell.Contains([35.834446, 6.300647, -77.35453]));
+        Assert.False(manifest.TryReachableGeometry(edge, down, Array.Empty<AEDV02DoorSource>(), out _));
+    }
+
+    [Fact, Trait("Category", "AEDV02")]
+    public async Task V02_Adaptive03GroundEvidenceDistinguishesPlayerFeetFromRootAndInvalidGeometry()
+    {
+        var json = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Content/AEDV02/Rev02SceneManifest.json"));
+        var manifest = JsonSerializer.Deserialize<AEDV02SceneManifest>(json)!;
+        foreach (var (x, rootY, z) in new[]
+        {
+            (35.834446, 2.300647, -77.35453),
+            (34.766804, 2.205, -75.776802)
+        })
+        {
+            Assert.DoesNotContain(manifest.NavCells, cell => cell.Contains([x, rootY, z]));
+            Assert.Contains(manifest.NavCells, cell => cell.Contains([x, rootY - 1, z]));
+            Assert.DoesNotContain(manifest.NavCells, cell => cell.Contains([x, rootY + 4, z]));
+        }
+        Assert.DoesNotContain(manifest.NavCells, cell => cell.Contains([1000, 1.3, 1000]));
+    }
+
+    [Fact, Trait("Category", "AEDV02")]
     public async Task V02_BakedSciFiManifest_ReconstructsSourceFromActualMeshAndToolWhitelist()
     {
         await using var f = await ValidV02Fixture();
