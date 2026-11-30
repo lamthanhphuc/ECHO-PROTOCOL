@@ -86,8 +86,9 @@ public sealed partial class ScenarioServiceTests
             var world = JsonSerializer.Deserialize<AEDV02WorldSample>(frame.ValueJson["data"]["world"].ToJson())!;
             world.SceneManifestFingerprint = scene;
             world.Players.Single(x => x.UserId == user).X = 2; world.Players.Single(x => x.UserId == user).Z = 3;
-            world.Minions = [new AEDV02ThreatSource { NetworkId = "minion:1", State = world.Tick is >= 900 and < 1020 ? "HARASS" : "IDLE",
-                Zone = 1, TargetUserId = world.Tick is >= 900 and < 1020 ? user : null, EpisodeId = "minion:episode" }];
+            world.Minions = [new AEDV02ThreatSource { NetworkId = "minion:1",
+                State = world.Tick == 660 ? "TRACK" : world.Tick is >= 720 and < 1020 ? "HARASS" : "IDLE",
+                Zone = 1, TargetUserId = world.Tick is >= 660 and < 1020 ? user : null, EpisodeId = "minion:episode" }];
             world.Supply = new AEDV02SupplySource { SpawnedZones = [1], Reservations = oldReservations };
             var aid = world.Tools.Single(x => x.ToolId == 3);
             if (world.Tick is >= 900 and < 1020)
@@ -133,6 +134,8 @@ public sealed partial class ScenarioServiceTests
         var sourceRequest = new AEDV02SourceRequest(1, 600, 2820, scene);
         var verified = await verifier.VerifyAsync(f.MatchId, sourceRequest);
         Assert.True(verified.IsSuccess, verified.Message);
+        Assert.Contains(verified.Data!.ResolvedOpportunities!, x => x.Id == "Minion:minion:1:minion:episode" &&
+            x.UserId == user && x.Resolution == "Failure" && x.StartTick == 720 && x.EndTick == 1020);
         Assert.Contains(verified.Data!.ResourceNeeds!, x => x.UserId == user && x.CauseEventId == impactEvent.Id && x.ToolId == 3 && !x.Downed);
         var proposed = newMarkers.Select(marker => new AEDV02ProposedReservation { Zone = marker.Zone,
             ToolId = marker.AllowedToolIds.Single(), MarkerId = marker.Id }).ToArray();

@@ -110,9 +110,6 @@ public sealed partial class AEDV02SourceVerifier
                 double exposure = episode.Sum(x => samples.FirstOrDefault(s => s.Tick > x.Sample.Tick) is { } next
                     ? (next.Tick - x.Sample.Tick) / (double)rate : 0);
                 if (exposure < AEDV02PilotOpportunities.MinimumExposureSeconds) continue;
-                var onset = samples.LastOrDefault(x => x.Tick < start);
-                bool observedOnset = onset != null && (minion ? onset.Minions : onset.Stalkers).Any(x => x.NetworkId == episode.Key.NetworkId &&
-                    (x.TargetUserId != episode.Key.User || x.State is "IDLE" or "FLEE" or "PATROL" or "SEARCH"));
                 var down = accepted.FirstOrDefault(x => x.EventType == "PLAYER_DOWNED" && x.UserId == episode.Key.User &&
                     x.ValueJson["context"]["authorityTick"].ToInt64() >= start && x.ValueJson["context"]["authorityTick"].ToInt64() <= end + rate &&
                     (!minion && impacts.Values.Any(impact => impact.Kind == "STALKER_DOWN" && impact.EntityId == episode.Key.NetworkId &&
@@ -120,6 +117,15 @@ public sealed partial class AEDV02SourceVerifier
                 var minionImpact = minion ? impacts.Values.Where(x => x.EntityId == episode.Key.NetworkId && x.UserId == episode.Key.User &&
                     x.Tick >= start && x.Tick <= end + rate && x.Kind is "MINION_SLOW" or "MINION_CORE_DROP" or "MINION_TOOL_LOSS")
                     .OrderBy(x => x.Tick).FirstOrDefault() : null;
+                int beforeOnset = Array.FindLastIndex(samples, x => x.Tick < start);
+                // TRACK is part of this Minion's pursuit, but only HARASS counts toward exposure.
+                if (minionImpact != null)
+                    while (beforeOnset >= 0 && samples[beforeOnset].Minions.Any(x => x.NetworkId == episode.Key.NetworkId &&
+                        x.TargetUserId == episode.Key.User && x.EpisodeId == episode.Key.EpisodeId && x.State == "TRACK"))
+                        beforeOnset--;
+                var onset = beforeOnset >= 0 ? samples[beforeOnset] : null;
+                bool observedOnset = onset != null && (minion ? onset.Minions : onset.Stalkers).Any(x => x.NetworkId == episode.Key.NetworkId &&
+                    (x.TargetUserId != episode.Key.User || x.State is "IDLE" or "FLEE" or "PATROL" or "SEARCH"));
                 var resolved = samples.Where(x => x.Tick > end && x.Tick <= end + rate * AEDV02PilotOpportunities.SafeResolutionSeconds).ToArray();
                 bool success = observedOnset && resolved.Length >= 2 && resolved[^1].Tick >= end + rate * AEDV02PilotOpportunities.SafeResolutionSeconds &&
                     resolved.All(s => IsThreatFree(s, episode.Key.User) &&
