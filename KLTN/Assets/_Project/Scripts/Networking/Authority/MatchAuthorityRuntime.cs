@@ -2473,6 +2473,9 @@ namespace EchoProtocol.Networking.Authority
             return (true, context.resolutionMode == "ADAPTIVE", string.Empty);
         }
 
+        internal static bool UseAdaptiveStart(bool lockedBalance, bool developmentBuild, ScenarioResolutionMode mode) =>
+            (lockedBalance || !developmentBuild) && mode == ScenarioResolutionMode.Adaptive;
+
         public async Task<(bool Accepted, string Error)> StartMatchAsync(
             bool useRemoteFixed = false)
         {
@@ -2509,8 +2512,8 @@ namespace EchoProtocol.Networking.Authority
             }
             var mapId = LobbyMapCatalog.SceneName(LobbyMapCatalog.RoomGameMode(runner), LobbyMapCatalog.Selected(runner));
             var difficulty = requestedDifficulty.ToString().ToUpperInvariant();
-            bool automaticAdaptive = !Debug.isDebugBuild &&
-                requestedScenarioResolutionMode == ScenarioResolutionMode.Adaptive;
+            bool automaticAdaptive = UseAdaptiveStart(HasAutomaticBalance, Debug.isDebugBuild,
+                requestedScenarioResolutionMode);
             var result = !salvage && (useRemoteFixed || HasAutomaticBalance || automaticAdaptive)
                 ? await _api.StartV2Async(matchId, mapId, difficulty, automaticAdaptive)
                 : await _api.StartAsync(matchId, mapId, difficulty, supportsSalvageDaily: salvage);

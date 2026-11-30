@@ -402,12 +402,19 @@ public sealed class MatchAuthorityServiceTests
         Assert.True(prepared.IsSuccess, prepared.Message);
         Assert.Equal(mode, prepared.Data!.ResolutionMode);
         Assert.Equal(dataPolicy, prepared.Data.MatchDataPolicy);
+        var pinnedPolicy = (await db.MatchAuthorityBindings.SingleAsync(x => x.MatchId == matchId)).AdaptivePolicyConfigVersion;
+        Assert.Equal(supportsAdaptive ? "AED_ADMIN_GOD_MODE" : null, pinnedPolicy);
 
         request.PrepareBalance = false;
         request.ResolutionMode = mode;
         var started = await service.StartV2Async(host, matchId, request, CancellationToken.None);
         Assert.True(started.IsSuccess, started.Message);
         Assert.Equal(dataPolicy, started.Data!.MatchDataPolicy);
+        var binding = await db.MatchAuthorityBindings.SingleAsync(x => x.MatchId == matchId);
+        Assert.Equal(mode, binding.ResolutionMode);
+        Assert.Equal(dataPolicy, binding.MatchDataPolicy);
+        Assert.Equal(pinnedPolicy, binding.AdaptivePolicyConfigVersion);
+        Assert.Equal("0.1.0", binding.BalanceBuildVersion);
     }
 
     [Theory]

@@ -9,6 +9,58 @@ namespace EchoProtocol.Networking.Tests
 {
     public sealed class AEDV02HostGuardTests
     {
+        [TestCase(true, true, false)]
+        [TestCase(true, false, true)]
+        [TestCase(false, true, false)]
+        [TestCase(false, false, false)]
+        public void V02_GodModeWithNormalToolsRejectsDebugInventoryOverride(bool godMode, bool normalTools, bool expected)
+        {
+            var life = Type.GetType("EchoProtocol.Networking.NetworkPlayerLifeState, Assembly-CSharp", true);
+            var guard = life.GetMethod("CanOverrideDebugTeamTool", BindingFlags.Static | BindingFlags.NonPublic);
+            Assert.That(guard, Is.Not.Null);
+            Assert.That(guard.Invoke(null, new object[] { godMode, normalTools }), Is.EqualTo(expected));
+        }
+
+        [TestCase(true, true, true, true)]
+        [TestCase(true, true, false, false)]
+        [TestCase(false, true, true, false)]
+        [TestCase(false, true, false, false)]
+        [TestCase(false, false, true, true)]
+        [TestCase(false, false, false, false)]
+        public void V02_LockedAdaptiveStartPreservesModeInDevelopment(
+            bool lockedBalance, bool development, bool adaptive, bool expected)
+        {
+            var runtime = Type.GetType("EchoProtocol.Networking.Authority.MatchAuthorityRuntime, Assembly-CSharp", true);
+            var guard = runtime.GetMethod("UseAdaptiveStart", BindingFlags.Static | BindingFlags.NonPublic);
+            Assert.That(guard, Is.Not.Null);
+            var mode = Enum.Parse(guard.GetParameters()[2].ParameterType, adaptive ? "Adaptive" : "Fixed");
+            Assert.That(guard.Invoke(null, new[] { (object)lockedBalance, development, mode }), Is.EqualTo(expected));
+            if (lockedBalance && development && adaptive)
+            {
+                var lobby = Type.GetType("EchoProtocol.Networking.LobbyManager, Assembly-CSharp", true);
+                var prepare = lobby.GetMethod("RequiresAutomaticBalance", BindingFlags.Static | BindingFlags.NonPublic);
+                Assert.That(prepare.Invoke(null, new[] { (object)development, false, mode }), Is.True,
+                    "Adaptive QA must use the same mode at preparation and start.");
+            }
+        }
+
+        [TestCase(true, false, true, true)]
+        [TestCase(true, false, false, false)]
+        [TestCase(false, false, true, true)]
+        [TestCase(false, false, false, true)]
+        [TestCase(true, true, true, false)]
+        [TestCase(false, true, true, false)]
+        public void V02_AdaptiveDevelopmentPinsBackendPolicyBeforeStart(
+            bool development, bool salvage, bool adaptive, bool expected)
+        {
+            var lobby = Type.GetType("EchoProtocol.Networking.LobbyManager, Assembly-CSharp", true);
+            var guard = lobby.GetMethod("RequiresAutomaticBalance", BindingFlags.Static | BindingFlags.NonPublic);
+            Assert.That(guard, Is.Not.Null);
+            var modeType = guard.GetParameters()[2].ParameterType;
+            var mode = Enum.Parse(modeType, adaptive ? "Adaptive" : "Fixed");
+            Assert.That(guard.Invoke(null, new[] { (object)development, salvage, mode }), Is.EqualTo(expected));
+        }
+
         [Test]
         public void V02_AsyncSourceResponseRejectsExcludedAndSupersededCapture()
         {

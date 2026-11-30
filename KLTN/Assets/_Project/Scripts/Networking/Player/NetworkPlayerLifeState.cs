@@ -830,6 +830,7 @@ namespace EchoProtocol.Networking
         public void RequestDebugTeamTool(
             int toolId)
         {
+            if (!CanOverrideDebugTeamTool(DebugGodMode, DebugGodModeUsesNormalTeamTools)) return;
             if (Object == null
                 || !Object.IsValid
                 || !Object.HasInputAuthority
@@ -868,7 +869,7 @@ namespace EchoProtocol.Networking
         private void SetDebugTeamToolAuthoritative(
             int toolId)
         {
-            if (!DebugGodMode
+            if (!CanOverrideDebugTeamTool(DebugGodMode, DebugGodModeUsesNormalTeamTools)
                 || !IsDebugTeamToolId(toolId))
             {
                 return;
@@ -885,6 +886,9 @@ namespace EchoProtocol.Networking
                 Object.InputAuthority,
                 "DEBUG_INVENTORY_OVERRIDE");
         }
+
+        internal static bool CanOverrideDebugTeamTool(bool godMode, bool normalTeamTools) =>
+            godMode && !normalTeamTools;
 
         private static bool IsDebugTeamToolId(
             int toolId)
