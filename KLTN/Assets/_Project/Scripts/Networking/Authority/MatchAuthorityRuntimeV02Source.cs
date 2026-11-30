@@ -217,6 +217,8 @@ namespace EchoProtocol.Networking.Authority
                 if (!V02SourceResponseCurrent(match, context, generation)) return;
                 if (response == null || !response.IsSuccess || response.Data == null || !response.Data.success || response.Data.data == null)
                 { HoldV02Source(response?.Data?.message ?? response?.Message ?? "HOLD_BACKEND_SOURCE_NOT_VERIFIED"); return; }
+                // Keep the approved request's evidence stable while revalidation still checks freshness and exclusions.
+                if (_v02DecisionBusy) return;
                 LastVerifiedV02Source = response.Data.data;
                 // Shadow retains the verified diagnostic; only an approved policy envelope can feed gameplay pressure.
                 if (!LastVerifiedV02Source.pressureComplete) AEDv2Authority.InvalidateV02Source();

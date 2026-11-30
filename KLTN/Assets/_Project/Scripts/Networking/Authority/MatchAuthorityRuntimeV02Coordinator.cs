@@ -271,12 +271,31 @@ namespace EchoProtocol.Networking.Authority
             next = null;
             var opportunities = source.resolvedOpportunities?.Select(x => x?.ToModel()).Where(x => x != null).ToArray() ?? Array.Empty<AEDV02ResolvedOpportunity>();
             var evidence = new Dictionary<AEDV02Key, double>();
+#if UNITY_EDITOR || (DEVELOPMENT_BUILD && AED_V02_PILOT_HARNESS)
+            _v02HudEligibilitySource = source.fingerprint;
+#endif
             double threshold = _v02Configuration?.reliefThreshold ?? .65;
             var supply = _bootstrap?.Runner != null
                 ? EchoProtocol.TeamTools.TeamToolWorldSpawn.ReadV02Supply(_bootstrap.Runner, MatchId) : null;
             foreach (AEDV02Key key in Enum.GetValues(typeof(AEDV02Key)))
             {
-                if (!AEDV02PilotOpportunities.TryGetReliefTier(key, previous.Get(key), out var tier) || !V02TierAllowed(key, tier)) continue;
+#if UNITY_EDITOR || (DEVELOPMENT_BUILD && AED_V02_PILOT_HARNESS)
+                HudEligibility(key, "HOLD_ACTION_PREREQUISITE");
+#endif
+                if (!AEDV02PilotOpportunities.TryGetReliefTier(key, previous.Get(key), out var tier))
+                {
+#if UNITY_EDITOR || (DEVELOPMENT_BUILD && AED_V02_PILOT_HARNESS)
+                    HudEligibility(key, "HOLD_NO_NEXT_RELIEF_TIER");
+#endif
+                    continue;
+                }
+                if (!V02TierAllowed(key, tier))
+                {
+#if UNITY_EDITOR || (DEVELOPMENT_BUILD && AED_V02_PILOT_HARNESS)
+                    HudEligibility(key, "HOLD_COMPATIBILITY_OR_CONFIG_TIER");
+#endif
+                    continue;
+                }
                 int channel = (int)AEDV02PilotPolicy.ReliefChannel(key);
                 if (channel == (int)AEDV02PressureChannel.Resource && resourceAccessUnknown) continue;
                 if (key == AEDV02Key.CabinetAmbushEnabled &&
@@ -297,11 +316,13 @@ namespace EchoProtocol.Networking.Authority
                 double strongest = 0;
                 foreach (var player in source.players)
                 {
+                    if (!Guid.TryParse(player.userId, out var evidenceUser) ||
+                        !AEDV02PilotPolicy.ReliefEvidenceAvailable(opportunities, key, evidenceUser)) continue;
                     if (player.components == null || player.components.Length != 5 || player.components.Any(x => !AEDV02PilotPolicy.Finite(x) || x < 0 || x > 1) ||
                         !AEDV02PilotPolicy.Finite(player.score) || player.score < 0 || player.score > 1 || player.components[channel] <= 0) continue;
                     bool causal = AEDV02PilotOpportunities.HasCausalRelief(opportunities, key,
                         Guid.TryParse(player.userId, out var user) ? user : Guid.Empty) ||
-                        channel == (int)AEDV02PressureChannel.Stalker && source.recentDownUsers?.Contains(player.userId) == true ||
+
                         channel == (int)AEDV02PressureChannel.Resource && source.resourceNeeds?.Any(x => x.userId == player.userId) == true;
                     bool scoreEligible = source.pressureComplete && player.score >= threshold ||
                         V02ResourceAccessIsOnlyMissingEvidence(source) && channel != (int)AEDV02PressureChannel.Resource && player.score >= threshold;
@@ -309,9 +330,15 @@ namespace EchoProtocol.Networking.Authority
                     strongest = Math.Max(strongest, player.components[channel] + (causal ? 1 : 0));
                 }
                 if (strongest > 0) evidence[key] = strongest;
+#if UNITY_EDITOR || (DEVELOPMENT_BUILD && AED_V02_PILOT_HARNESS)
+                HudEligibility(key, strongest > 0 ? "ELIGIBLE next tier " + tier : "HOLD_RELIEF_CAUSE_UNVERIFIED_OR_CONSUMED");
+#endif
             }
-            var selected = AEDV02PilotPolicy.SelectReliefKey(evidence, revision);
+            var selected = AEDV02PilotPolicy.SelectCausalReliefKey(evidence, revision, opportunities);
             if (!selected.HasValue || !AEDV02PilotOpportunities.TryGetReliefTier(selected.Value, previous.Get(selected.Value), out var selectedTier)) return false;
+#if UNITY_EDITOR || (DEVELOPMENT_BUILD && AED_V02_PILOT_HARNESS)
+            RecordV02HudSelection(selected.Value, opportunities, source);
+#endif
             next = previous.With(selected.Value, selectedTier);
             return true;
         }
@@ -399,14 +426,18 @@ namespace EchoProtocol.Networking.Authority
 
         private async void ApplyV02DecisionAsync(NetworkMatchState state, AEDV02DecisionRequestDto request, Action continueTransition)
         {
+            V02Log("PROPOSED", "AWAITING_BACKEND_APPROVAL");
             _v02DecisionBusy = true; var match = MatchId; int generation = _v02CoordinatorGeneration;
             try
             {
                 var approval = await RequestV02ApprovalAsync(match, request);
                 AEDv2Authority.TryGetV02(match, out var previous, out _);
-                if (generation != _v02CoordinatorGeneration || MatchId != match || !V02GameplayActive || state == null ||
-                    !state.TryCommitV02Authoritative(request, approval, out var reason))
-                { QueueV02Abort(match, request); return; }
+                string reason = generation != _v02CoordinatorGeneration ? "ABORT_COORDINATOR_CHANGED" :
+                    MatchId != match ? "ABORT_MATCH_CHANGED" : !V02GameplayActive ? "HOLD_GAMEPLAY_INACTIVE" :
+                    state == null ? "HOLD_NO_MATCH_STATE" : approval?.approvalStatus != "APPROVED" ?
+                    approval?.reasonCode ?? "HOLD_BACKEND_APPROVAL_MISSING" : string.Empty;
+                if (reason.Length != 0 || !state.TryCommitV02Authoritative(request, approval, out reason))
+                { V02Log("HOST_COMMIT_REJECTED", reason, approval); QueueV02Abort(match, request); return; }
                 AwaitV02Consumer(request, approval, previous ?? AEDV02Plan.Normal());
             }
             finally
@@ -418,6 +449,7 @@ namespace EchoProtocol.Networking.Authority
 
         private void AwaitV02Consumer(AEDV02DecisionRequestDto request, AEDV02DecisionResultDto approval, AEDV02Plan previous)
         {
+            V02Log("HOST_COMMITTED", "AWAITING_CONSUMER_READBACK", approval);
             _v02PendingRequest = request; _v02PendingApproval = approval; _v02Receipt = null; _v02NextReceiptAt = 0;
             var plan = new AEDV02Plan(approval.planValues);
             bool solo = NetworkMatchState.Instance?.IsAutomaticSoloMatch == true;

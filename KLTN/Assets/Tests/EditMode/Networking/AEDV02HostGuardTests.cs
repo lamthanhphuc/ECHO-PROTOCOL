@@ -67,6 +67,14 @@ namespace EchoProtocol.Networking.Tests
                 controller.GetType().GetMethod("SetAEDv2ProfileOwnership").Invoke(controller, new object[] { true });
                 controller.GetType().GetMethod("ApplyMatchDifficulty").Invoke(controller, new[] { profile });
                 Assert.That(controller.GetType().GetProperty("AppliedChaseSpeed").GetValue(controller), Is.EqualTo(7));
+                var agent = gameObject.GetComponent<UnityEngine.AI.NavMeshAgent>();
+                Assert.That(agent, Is.Not.Null);
+                var stateField = controller.GetType().GetField("currentState", BindingFlags.Instance | BindingFlags.NonPublic);
+                Assert.That(stateField, Is.Not.Null);
+                stateField.SetValue(controller, Enum.Parse(stateField.FieldType, "CHASE"));
+                controller.GetType().GetMethod("ApplyMovementSpeedForCurrentState", BindingFlags.Instance | BindingFlags.NonPublic)
+                    .Invoke(controller, null);
+                Assert.That(agent.speed, Is.EqualTo(7f), "Approved chase speed must reach the actual navigation consumer.");
                 Assert.That(controller.GetType().GetProperty("AppliedSearchDuration").GetValue(controller), Is.EqualTo(2.25));
             }
             finally { UnityEngine.Object.DestroyImmediate(gameObject); }

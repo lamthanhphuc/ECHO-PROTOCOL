@@ -383,6 +383,7 @@ public sealed partial class AEDV02SourceVerifier(AppDbContext db, ITelemetryEven
             string.Join('|', sourceRange.Select(x => x.Id + ":" + x.EventSequence + ":" + x.SemanticFingerprint + ":" + x.ValueJson.ToJson())));
         bool supportSafe = last.Sample.Stalkers.All(x => x.State is "PATROL" or "SEARCH") && last.Sample.Minions.All(x => x.State is not ("TRACK" or "HARASS")) &&
             last.Sample.Players.Any(x => x.LifeState == "ALIVE") && last.Sample.Players.All(x => !x.IsCaught && !x.IsReviving && x.ObjectiveState == "NONE");
+        var downs = RevivedStalkerDowns(accepted, impacts, last.Sample);
         var result = new AEDV02SourceResult(fingerprint, request.PhaseOrdinal, request.StartTick, request.EndTick, roster,
             content.Fingerprint, pressure.ToDictionary(x => x.Key, x => x.Value.Score),
             pressure.ToDictionary(x => x.Key, x => x.Value.Components.ToArray()),
@@ -396,7 +397,7 @@ public sealed partial class AEDV02SourceVerifier(AppDbContext db, ITelemetryEven
                 ? ["ResourceAccess"] : pilotOpportunities ? ["MinimumObservation"] : ["ResourceNeedOutsideRevive", "ObjectiveThreatInterruption"], cabinetClues.ToArray(),
             fullPressure && team.Complete ? "Verified" : "Unsupported", last.Sample.Supply, last.Sample.Minions.Count(x => x.Zone == 3),
             pilotOpportunities ? AEDV02PilotOpportunities.Version : string.Empty, pilotOpportunities ? team.Tier : -1, pilotOpportunities ? team.Severity : 0,
-            pilotOpportunities ? ResolveOpportunities(accepted, frames, manifest) : [], AEDV02PilotOpportunities.ComparisonContext(content.Fingerprint, users.Length), needs.ToArray(), supportSafe);
+            (pilotOpportunities ? ResolveOpportunities(accepted, frames, manifest) : []).Concat(downs).ToArray(), AEDV02PilotOpportunities.ComparisonContext(content.Fingerprint, users.Length), needs.ToArray(), supportSafe);
         if (!await db.AEDV02VerifiedSources.AnyAsync(x => x.Fingerprint == fingerprint, ct))
         {
             db.AEDV02VerifiedSources.Add(new AEDV02VerifiedSource { Fingerprint = fingerprint, MatchId = matchId,
@@ -404,6 +405,49 @@ public sealed partial class AEDV02SourceVerifier(AppDbContext db, ITelemetryEven
                 EndEventSequence = last.Event.EventSequence, RosterIdentity = roster, SceneManifestFingerprint = content.Fingerprint,
                 ReconstructedJson = JsonSerializer.Serialize(result), VerifiedAtUtc = clock.GetUtcNow().UtcDateTime, SourceEndedAtUtc = last.Event.Ts });
             await db.SaveChangesAsync(ct);
+        }
+        // Replay one attributable episode per effective relief decision; stored proofs remain immutable.
+        var ledger = await db.AEDV02Decisions.AsNoTracking().Where(x => x.MatchId == matchId)
+            .OrderBy(x => x.PlanRevision).ToArrayAsync(ct);
+        var proofIds = ledger.Where(x => x.ApplyStatus is "APPLIED" or "FAILED_EFFECT")
+            .Select(x => x.SourceFingerprint).Distinct().ToArray();
+        var proofs = await db.AEDV02VerifiedSources.AsNoTracking().Where(x => proofIds.Contains(x.Fingerprint))
+            .ToDictionaryAsync(x => x.Fingerprint, x => x.ReconstructedJson, ct);
+        var consumed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var row in ledger.Where(x => x.ApplyStatus is "APPLIED" or "FAILED_EFFECT"))
+        {
+            if (row.SourceFingerprint.Length == 0 || !Enum.TryParse<AEDV02Key>(row.ChangedKey, out var key) || !Enum.IsDefined(key)) continue;
+            if (!proofs.TryGetValue(row.SourceFingerprint, out var json)) return Hold("HOLD_RELIEF_HISTORY_MISSING");
+            var previousRow = ledger.FirstOrDefault(x => x.PlanRevision == row.ExpectedPlanRevision);
+            if (row.ExpectedPlanRevision > 0 && previousRow == null) return Hold("HOLD_RELIEF_HISTORY_MISSING");
+            AEDV02Plan previousPlan, appliedPlan;
+            try
+            {
+                previousPlan = previousRow == null ? AEDV02Plan.Normal() : new AEDV02Plan(JsonSerializer.Deserialize<double[]>(previousRow.PlanValuesJson)!);
+                appliedPlan = new AEDV02Plan(JsonSerializer.Deserialize<double[]>(row.PlanValuesJson)!);
+            }
+            catch (Exception ex) when (ex is JsonException or ArgumentException) { return Hold("HOLD_RELIEF_HISTORY_INVALID"); }
+            if (AEDV02Plan.IsAdverse(key, previousPlan.Get(key), appliedPlan.Get(key))) continue;
+            AEDV02SourceResult? prior;
+            try { prior = JsonSerializer.Deserialize<AEDV02SourceResult>(json); }
+            catch (JsonException) { return Hold("HOLD_RELIEF_HISTORY_INVALID"); }
+            if (prior == null) return Hold("HOLD_RELIEF_HISTORY_INVALID");
+            var priorEpisodes = (prior.ResolvedOpportunities ?? []).ToList();
+            if (!priorEpisodes.Any(AEDV02PilotPolicy.IsDownRelief))
+                priorEpisodes.AddRange(downs.Where(d => d.EndTick >= prior.StartTick && d.EndTick <= prior.EndTick &&
+                    accepted.Any(e => e.EventType == "PLAYER_REVIVED" && e.UserId == d.UserId &&
+                        e.ValueJson["context"]["authorityTick"].ToInt64() > d.EndTick &&
+                        e.ValueJson["context"]["authorityTick"].ToInt64() <= prior.EndTick)));
+            var eligible = priorEpisodes.Where(x => !consumed.Contains(AEDV02PilotPolicy.CanonicalReliefId(x, priorEpisodes))).ToArray();
+            var attributed = AEDV02PilotPolicy.AttributableReliefEpisode(key, eligible);
+            if (attributed != null) consumed.Add(AEDV02PilotPolicy.CanonicalReliefId(attributed, priorEpisodes));
+        }
+        var currentEpisodes = result.ResolvedOpportunities ?? [];
+        var consumedEpisodes = currentEpisodes.Where(x => consumed.Contains(AEDV02PilotPolicy.CanonicalReliefId(x, currentEpisodes))).ToArray();
+        foreach (var episode in consumedEpisodes)
+                    {
+            episode.Resolution = "Censored";
+            episode.Id = "Consumed:" + (episode.Id.Length <= 247 ? episode.Id : AEDV02Plan.Hash(episode.Id));
         }
         return ServiceResult<AEDV02SourceResult>.Success(result, "AED v0.2 source reconstructed");
 

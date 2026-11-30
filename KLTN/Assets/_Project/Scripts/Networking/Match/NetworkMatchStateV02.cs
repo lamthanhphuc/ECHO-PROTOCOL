@@ -321,7 +321,7 @@ namespace EchoProtocol.Networking
 
         public bool TryCommitV02Authoritative(AEDV02DecisionRequestDto request, AEDV02DecisionResultDto approval, out string reason)
         {
-            reason = "ABORT_AMBUSH_REVALIDATION";
+            reason = "HOLD_AUTHORITY_SNAPSHOT_OR_REVISION_CHANGED";
             var authority = MatchAuthorityRuntime.Instance;
             var settings = ScenarioConfigAuthorityRuntime.Instance?.RuntimeSettings;
             var snapshot = BackendAdaptiveInputSnapshotProvider.Current;
@@ -333,14 +333,14 @@ namespace EchoProtocol.Networking
             if (authority.V02CaptureExclusion != "NONE")
             { reason = "HOLD_SOURCE_CAPTURE_EXCLUDED"; return false; }
             if (!AEDv2GameplayBridge.IsNormalCompatible()) { reason = "HOLD_FIXED_BASELINE_DRIFT"; return false; }
-            if (request.planValues == null) return false;
+            if (request.planValues == null) { reason = "HOLD_PLAN_MISSING"; return false; }
             if (request.planValues.Length != 12)
             { reason = "HOLD_RESOURCE_PLACEMENT_SOURCE_REQUIRED"; return false; }
             if (authority.HasAutomaticBalance)
             {
                 AEDV02Plan proposed;
                 try { proposed = new AEDV02Plan(request.planValues); }
-                catch (ArgumentException) { return false; }
+                catch (ArgumentException) { reason = "HOLD_PLAN_INVALID"; return false; }
                 if (!MatchesAutomaticV02Approval(authority, proposed, approval,
                     request.decisionPoint == "PRE_MATCH" && request.supportsRelativePreMatchRelief
                         ? approval.initialOptionalBudget
@@ -353,7 +353,8 @@ namespace EchoProtocol.Networking
             if (preMatch ? TeamToolWorldSpawnInitialized || AEDV02PlanRevision != 0
                 : request.phaseOrdinal != authority.V02EvidencePhaseOrdinal ||
                     (request.decisionPoint == "PHASE_BOUNDARY" ? !_v02BoundaryPending || request.targetPhaseName != _v02BoundaryTarget
-                        : request.targetPhaseName != authority.V02EvidencePhaseName) || !safe) return false;
+                        : request.targetPhaseName != authority.V02EvidencePhaseName) || !safe)
+            { reason = !safe ? (emergency ? "HOLD_SUPPORT_SAFE_WINDOW_CLOSED" : V02SafeWindowBlocker()) : "HOLD_PHASE_OR_PREMATCH_CHANGED"; return false; }
             if (!preMatch)
             {
                 var proposed = new AEDV02Plan(request.planValues);
@@ -377,13 +378,17 @@ namespace EchoProtocol.Networking
                         AEDV02ProposedReservation.Fingerprint(request.proposedReservations.Select(x => x.ToModel())))
                     { reason = "HOLD_RESOURCE_PLACEMENT_SOURCE_REQUIRED"; return false; }
                 }
-                if (request.support != null && (!request.support.ToModel().IsValid() || !authority.IsV02NeedCurrent(request.support.ToModel()))) return false;
+                if (request.support != null && (!request.support.ToModel().IsValid() || !authority.IsV02NeedCurrent(request.support.ToModel())))
+                { reason = "HOLD_SUPPORT_NEED_CHANGED"; return false; }
                 var source = authority.LastVerifiedV02Source;
                 if (source == null || source.fingerprint != request.sourceFingerprint || source.planRevision != AEDV02PlanRevision ||
                     source.planFingerprint != request.previousPlanFingerprint || source.rosterIdentity != authority.AEDv2RosterIdentity ||
                     source.sceneManifestFingerprint != request.sceneManifestFingerprint || source.startTick != request.startTick || source.endTick != request.endTick ||
-                    source.endTick > Runner.Tick.Raw || !DateTime.TryParse(source.sourceEndedAtUtc, out var ended) ||
-                    DateTime.UtcNow - ended.ToUniversalTime() > TimeSpan.FromSeconds(authority.V02EvidenceMaxAge)) return false;
+                    source.endTick > Runner.Tick.Raw)
+                { reason = "HOLD_SOURCE_IDENTITY_CHANGED"; return false; }
+                if (!DateTime.TryParse(source.sourceEndedAtUtc, out var ended) ||
+                    DateTime.UtcNow - ended.ToUniversalTime() > TimeSpan.FromSeconds(authority.V02EvidenceMaxAge))
+                { reason = "HOLD_SOURCE_EXPIRED"; return false; }
             }
             if (!AEDv2Authority.CommitV02(authority.MatchId, request, approval, authority.AEDv2RosterIdentity, true, true, true,
                 preMatch || safe, DateTime.UtcNow, out reason, authority.V02Configuration)) return false;

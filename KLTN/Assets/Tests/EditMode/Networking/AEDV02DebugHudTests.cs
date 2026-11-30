@@ -10,8 +10,57 @@ namespace EchoProtocol.Networking.Tests
 {
     public sealed class AEDV02DebugHudTests
     {
+        private static UnityEditor.TestTools.TestRunner.Api.TestRunnerApi _resultApi;
+        private static UnityEditor.TestTools.TestRunner.Api.ICallbacks _resultWriter;
+        public static void RegisterQualificationResultArtifact(string path)
+        {
+            if (_resultApi == null) _resultApi = ScriptableObject.CreateInstance<UnityEditor.TestTools.TestRunner.Api.TestRunnerApi>();
+            if (_resultWriter != null) _resultApi.UnregisterCallbacks(_resultWriter);
+            _resultWriter = new QualificationResultWriter(path);
+            _resultApi.RegisterCallbacks(_resultWriter);
+        }
+        private sealed class QualificationResultWriter : UnityEditor.TestTools.TestRunner.Api.ICallbacks
+        {
+            private readonly string _path;
+            public QualificationResultWriter(string path) { _path = path; }
+            public void RunStarted(UnityEditor.TestTools.TestRunner.Api.ITestAdaptor test) { }
+            public void TestStarted(UnityEditor.TestTools.TestRunner.Api.ITestAdaptor test) { }
+            public void TestFinished(UnityEditor.TestTools.TestRunner.Api.ITestResultAdaptor result) { }
+            public void RunFinished(UnityEditor.TestTools.TestRunner.Api.ITestResultAdaptor result)
+            {
+                UnityEditor.TestTools.TestRunner.Api.TestRunnerApi.SaveResultToFile(result, _path);
+                _resultApi.UnregisterCallbacks(this);
+            }
+        }
+
         private static readonly Type Runtime = Type.GetType("EchoProtocol.Networking.Authority.MatchAuthorityRuntime, Assembly-CSharp", true);
         private const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+
+        [Test]
+        public void LastSuccessfulRuntimeChangeSurvivesRejectedDecisionAndUnknownGameplayStaysUnknown()
+        {
+            var go = new GameObject("AED success history");
+            try
+            {
+                var runtime = go.AddComponent(Runtime);
+                Runtime.GetField("_v02HudSuccess", Hidden).SetValue(runtime, "verified runtime speed 7.5 -> 7");
+                Runtime.GetMethod("RecordV02DebugDecision", Hidden).Invoke(runtime, new object[] { "HOST_COMMIT_REJECTED", "HOLD_SOURCE_EXPIRED", null });
+                Assert.That(Runtime.GetField("_v02HudSuccess", Hidden).GetValue(runtime), Is.EqualTo("verified runtime speed 7.5 -> 7"));
+                Assert.That(Runtime.GetField("_v02HudLifecycle", Hidden).GetValue(runtime).ToString(), Does.Contain("Host committed NO"));
+                Assert.That(Runtime.GetField("_v02HudLifecycle", Hidden).GetValue(runtime).ToString(), Does.Contain("Gameplay UNKNOWN"));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(go); }
+        }
+
+        [Test]
+        public void TriggerAgeDoesNotInventUnknownOrFutureTimes()
+        {
+            var elapsed = Runtime.GetMethod("HudElapsed", BindingFlags.Static | BindingFlags.NonPublic);
+            var now = DateTime.UtcNow;
+            Assert.That(elapsed.Invoke(null, new object[] { null, now }), Is.EqualTo("UNKNOWN"));
+            Assert.That(elapsed.Invoke(null, new object[] { now.AddSeconds(1), now }), Is.EqualTo("UNKNOWN"));
+            Assert.That(elapsed.Invoke(null, new object[] { now.AddSeconds(-5), now }), Does.StartWith("5"));
+        }
 
         [TestCase(true, true, true, true)]
         [TestCase(true, true, false, false)]
