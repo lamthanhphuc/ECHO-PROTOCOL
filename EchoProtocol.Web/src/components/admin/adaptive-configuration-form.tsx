@@ -212,7 +212,7 @@ export function AdaptiveConfigurationForm({ data, compatibility }: { data: Adapt
             onChange={(e) => update({ ...configuration, pilot: { ...configuration.pilot, allowGodMode: e.target.checked } })} />
           Cho phép AED hoạt động khi bật God Mode
         </label>
-        <p id="adaptive-god-mode-help" className="muted mt-1">Khi bật và xuất bản, các trận Adaptive mới dùng cấu hình này là trận thử nghiệm. Các trận đó không nhận thưởng và không cập nhật hồ sơ Adaptive, kể cả khi người chơi không bật God Mode.</p>
+        <p id="adaptive-god-mode-help" className="muted mt-1">Khi bật và xuất bản, mọi người chơi trong trận Adaptive Map 1 / Mode 1 có thể dùng God Mode. Trận vẫn ghi thưởng và tiến trình bình thường; AED tiếp tục xác minh bằng chứng và giữ các giới hạn an toàn.</p>
       </div>
       <div className="mb-4 space-y-3 rounded border border-[var(--line)] p-3 text-sm">
         <h3 className="font-medium">Xem thử điều chỉnh · Cơ sở nghiên cứu / Thường</h3>

@@ -735,8 +735,6 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
             match.BalanceBuildVersion = buildVersion;
             match.ResolutionMode = adaptive?.Enabled == true ? "ADAPTIVE" : "FIXED";
             match.AdaptivePolicyConfigVersion = match.ResolutionMode == "ADAPTIVE" ? configuration!.Version : null;
-            if (adaptive?.Enabled == true && adaptive.Pilot?.AllowGodMode == true)
-                match.MatchDataPolicy = RemoteFixedBalanceContract.TestOnly;
             match.UpdatedAtUtc = now;
             await _db.SaveChangesAsync(cancellationToken);
             return ServiceResult<MatchAuthorityResponse>.Success(Map(match), "Balance locked");

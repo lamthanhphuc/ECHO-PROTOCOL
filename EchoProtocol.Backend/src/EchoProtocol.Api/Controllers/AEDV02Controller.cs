@@ -62,7 +62,7 @@ public sealed class AEDV02Controller(AppDbContext db, AEDV02SourceVerifier sourc
             config.Pilot.ReliefThreshold, config.Pilot.IncreasePressureCeiling, config.Pilot.PressureWeights,
             config.Pilot.TierDwellSeconds, config.Pilot.ProtectionSeconds, config.Pilot.ProtectionCooldownSeconds,
             config.Pilot.ProtectionQuota, settings.Value.CabinetAmbushEnabled,
-            AllowGodMode = config.Pilot.AllowGodMode && binding.MatchDataPolicy == RemoteFixedBalanceContract.TestOnly &&
+            AllowGodMode = config.Pilot.AllowGodMode &&
                 binding.AdaptivePolicyConfigVersion == scenario.PolicyConfigVersion
         }));
     }

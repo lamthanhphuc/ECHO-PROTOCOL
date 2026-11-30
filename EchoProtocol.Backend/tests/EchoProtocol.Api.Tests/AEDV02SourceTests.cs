@@ -15,11 +15,11 @@ public sealed partial class ScenarioServiceTests
     [Theory, Trait("Category", "AEDV02")]
     [InlineData(true, true, true, "DEBUG_GOD_MODE", true)]
     [InlineData(false, true, true, "DEBUG_GOD_MODE", false)]
-    [InlineData(true, false, true, "DEBUG_GOD_MODE", false)]
+    [InlineData(true, false, true, "DEBUG_GOD_MODE", true)]
     [InlineData(true, true, false, "DEBUG_GOD_MODE", false)]
     [InlineData(true, true, true, "DEBUG_GAMEPLAY", false)]
     [InlineData(true, true, true, "INVENTORY_LINEAGE_INVALID", false)]
-    public async Task V02_GodModeMarkerRequiresPinnedTestOnlyOptIn(bool enabled, bool testOnly, bool pinned, string exclusion, bool verified)
+    public async Task V02_GodModeMarkerRequiresPinnedOptIn(bool enabled, bool testOnly, bool pinned, string exclusion, bool verified)
     {
         await using var f = await ValidV02Fixture();
         var scenario = await f.Service.ResolvePreMatchAsync(f.HostId, f.MatchId, AdaptiveRequest());

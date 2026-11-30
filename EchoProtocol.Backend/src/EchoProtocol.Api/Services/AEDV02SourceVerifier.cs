@@ -33,7 +33,7 @@ public sealed partial class AEDV02SourceVerifier(AppDbContext db, ITelemetryEven
                 PinnedAdaptivePolicy = x.AdaptivePolicyConfigVersion != null && db.ScenarioDecisions.Any(s =>
                     s.MatchId == x.MatchId && s.IsCurrent && s.PolicyConfigVersion == x.AdaptivePolicyConfigVersion) }).SingleOrDefaultAsync(ct);
         bool godModeAllowed = policy.AllowGodMode && automatic is { Status: MatchAuthorityStatus.InMatch,
-            ResolutionMode: "ADAPTIVE", MatchDataPolicy: RemoteFixedBalanceContract.TestOnly, PinnedAdaptivePolicy: true };
+            ResolutionMode: "ADAPTIVE", PinnedAdaptivePolicy: true };
         var bindings = await db.MatchPlayerBindings.AsNoTracking().Where(x => x.MatchId == matchId)
             .Select(x => new { x.UserId, x.Participated, x.DisconnectedAtUtc }).ToArrayAsync(ct);
         var participants = bindings.Where(x => x.Participated).ToArray();

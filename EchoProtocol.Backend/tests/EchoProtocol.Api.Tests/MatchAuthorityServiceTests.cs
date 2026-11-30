@@ -377,10 +377,10 @@ public sealed class MatchAuthorityServiceTests
     }
 
     [Theory]
-    [InlineData(true, true, "ADAPTIVE", "TEST_ONLY")]
+    [InlineData(true, true, "ADAPTIVE", "STANDARD")]
     [InlineData(false, true, "ADAPTIVE", "STANDARD")]
     [InlineData(true, false, "FIXED", "STANDARD")]
-    public async Task PreparedGodModeConfigurationIsIsolatedOnlyForOptedInAdaptiveMatches(
+    public async Task PreparedGodModeConfigurationPreservesStandardRewardsForAdaptiveMatches(
         bool allowGodMode, bool supportsAdaptive, string mode, string dataPolicy)
     {
         await using var db = CreateDb();
