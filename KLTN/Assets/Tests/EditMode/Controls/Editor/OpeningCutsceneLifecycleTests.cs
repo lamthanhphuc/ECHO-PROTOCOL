@@ -65,15 +65,91 @@ namespace EchoProtocol.Tests.EditMode.Controls
         }
 
         [Test]
-        public void SciFiTimelineHasFiveContinuousShotsAndTwentySevenSeconds()
+        public void ConsecutiveShotsCanShareOneVisualWithoutTurningItOffEarly()
+        {
+            var root = new GameObject("Opening visual test");
+            root.SetActive(false);
+            try
+            {
+                var controller = root.AddComponent<OpeningCutsceneController>();
+                var shared = new GameObject("Shared fill light");
+                shared.transform.SetParent(root.transform, false);
+                var other = new GameObject("Later shot visual");
+                other.transform.SetParent(root.transform, false);
+                typeof(OpeningCutsceneController).GetField("_shotVisuals", BindingFlags.Instance | BindingFlags.NonPublic)
+                    .SetValue(controller, new[] { shared, shared, other });
+
+                controller.SetShotVisuals(0);
+                Assert.That(shared.activeSelf, Is.True);
+                Assert.That(other.activeSelf, Is.False);
+                controller.SetShotVisuals(1);
+                Assert.That(shared.activeSelf, Is.True);
+                controller.SetShotVisuals(2);
+                Assert.That(shared.activeSelf, Is.False);
+                Assert.That(other.activeSelf, Is.True);
+                controller.SetShotVisuals(-1);
+                Assert.That(other.activeSelf, Is.False);
+            }
+            finally { Object.DestroyImmediate(root); }
+        }
+
+        [Test]
+        public void OpeningFogOnlyChangesForTheCinematicCameraAndIsRestored()
+        {
+            var root = new GameObject("Opening fog test");
+            root.SetActive(false);
+            var fog = RenderSettings.fog;
+            var mode = RenderSettings.fogMode;
+            var density = RenderSettings.fogDensity;
+            try
+            {
+                var controller = root.AddComponent<OpeningCutsceneController>();
+                var openingCamera = root.AddComponent<Camera>();
+                var gameplayCamera = new GameObject("Gameplay camera").AddComponent<Camera>();
+                gameplayCamera.transform.SetParent(root.transform, false);
+                controller.Configure(null, null, openingCamera, null, null, null);
+                var context = default(UnityEngine.Rendering.ScriptableRenderContext);
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                var begin = typeof(OpeningCutsceneController).GetMethod("BeginOpeningCameraRendering", flags);
+                var end = typeof(OpeningCutsceneController).GetMethod("EndOpeningCameraRendering", flags);
+                RenderSettings.fog = true;
+                RenderSettings.fogMode = FogMode.ExponentialSquared;
+                RenderSettings.fogDensity = .04f;
+
+                begin.Invoke(controller, new object[] { context, gameplayCamera });
+                Assert.That(RenderSettings.fogDensity, Is.EqualTo(.04f).Within(.0001f));
+                begin.Invoke(controller, new object[] { context, openingCamera });
+                Assert.That(RenderSettings.fogDensity, Is.EqualTo(.008f).Within(.0001f));
+                end.Invoke(controller, new object[] { context, openingCamera });
+                Assert.That(RenderSettings.fogDensity, Is.EqualTo(.04f).Within(.0001f));
+                begin.Invoke(controller, new object[] { context, openingCamera });
+                controller.Cleanup();
+                Assert.That(RenderSettings.fogDensity, Is.EqualTo(.04f).Within(.0001f));
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+                RenderSettings.fog = fog;
+                RenderSettings.fogMode = mode;
+                RenderSettings.fogDensity = density;
+            }
+        }
+
+        [Test]
+        public void SciFiTimelineCoversTheBriefingAndMissionInContinuousShots()
         {
             var definition = AssetDatabase.LoadAssetAtPath<OpeningCutsceneDefinition>("Assets/_Project/Cinematics/SciFiOpeningDefinition.asset");
             Assert.That(definition, Is.Not.Null, "Run Build SciFi Opening before asset validation.");
             Assert.That(definition.IsPlayable, Is.True);
-            Assert.That(definition.Duration, Is.EqualTo(27).Within(0.01f));
+            Assert.That(definition.Duration, Is.EqualTo(33.5).Within(0.01f));
             var track = definition.timeline.GetOutputTracks().OfType<AnimationTrack>().Single();
             var clips = track.GetClips().ToArray();
-            Assert.That(clips.Length, Is.EqualTo(5));
+            Assert.That(clips.Length, Is.EqualTo(8));
+            Assert.That(definition.shots.Select(shot => shot.name), Is.EqualTo(new[]
+            {
+                "Facility00_Briefing", "Facility01_PowerStation", "Facility02_SecurityTerminal", "Facility03_RelayA", "Facility04_RelayB",
+                "Facility05_Convoy", "Facility06_Dock", "Facility07_Evacuation"
+            }));
             double time = 0;
             foreach (var clip in clips)
             {
@@ -84,9 +160,9 @@ namespace EchoProtocol.Tests.EditMode.Controls
             Assert.That(time, Is.EqualTo(definition.Duration).Within(0.01));
         }
 
-        [TestCase("SciFi", 27f)]
-        [TestCase("Scene_A", 25f)]
-        [TestCase("Scene_B", 28f)]
+        [TestCase("SciFi", 33.5f)]
+        [TestCase("Scene_A", 30.5f)]
+        [TestCase("Scene_B", 34.5f)]
         [TestCase(LobbyMapCatalog.SalvageScene, 17f)]
         public void TimelineEvaluatesCameraAtEachAuthoredShot(string sceneName, float duration)
         {
@@ -95,6 +171,7 @@ namespace EchoProtocol.Tests.EditMode.Controls
             {
                 var controller = scene.GetRootGameObjects().Select(root => root.GetComponent<OpeningCutsceneController>()).First(c => c != null);
                 Assert.That(controller.Definition.Duration, Is.EqualTo(duration).Within(0.01));
+                Assert.That(controller.Definition.soundtrack.length, Is.EqualTo(duration).Within(0.05));
                 double start = 0;
                 foreach (var shot in controller.Definition.shots)
                 {
@@ -122,7 +199,7 @@ namespace EchoProtocol.Tests.EditMode.Controls
                     Assert.That(controller.Definition.sceneName, Is.EqualTo(name));
                     Assert.That(controller.Definition.locationTitle, Is.Not.Empty, name);
                     Assert.That(controller.Definition.locationTitleEnglish, Is.Not.Empty, name);
-                    Assert.That(controller.Definition.hidePlayers, Is.EqualTo(name == "Scene_B"));
+                    Assert.That(controller.Definition.hidePlayers, Is.EqualTo(name != LobbyMapCatalog.SalvageScene), name);
                     Assert.That(controller.IsPlayable, Is.True);
                     Assert.That(controller.Director.playOnAwake, Is.False);
                     Assert.That(controller.CinematicCamera.enabled, Is.False);

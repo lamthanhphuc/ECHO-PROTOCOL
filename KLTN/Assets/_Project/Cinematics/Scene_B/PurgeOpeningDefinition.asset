@@ -13,41 +13,62 @@ MonoBehaviour:
   m_Name: PurgeOpeningDefinition
   m_EditorClassIdentifier: Assembly-CSharp::EchoProtocol.Cinematics.OpeningCutsceneDefinition
   sceneName: Scene_B
-  locationTitle: "Thanh tr\u1EEBng\nV\xF9ng Ng\u1EADp"
-  locationTitleEnglish: 'Purge
-
-    Flooded Grounds'
+  locationTitle: "Thanh tr\u1EEBng  \u2022  V\xF9ng Ng\u1EADp"
+  locationTitleEnglish: "Purge  \u2022  Flooded Grounds"
   timeline: {fileID: 11400000, guid: ab36b1eb32587084e8a2479c997e345a, type: 2}
   soundtrack: {fileID: 8300000, guid: 81499665bace26e42b41b2b94ea4ea8d, type: 3}
   hidePlayers: 1
   shots:
-  - name: Shot01_ContaminatedZone
-    sourceHierarchy: GameObject/WaterPlane 2
-    startPosition: {x: 598.7, y: 48.059998, z: 396.2}
-    endPosition: {x: 597.1708, y: 46.059998, z: 395.72946}
-    startEuler: {x: 23.803652, y: 162.89728, z: 0.00000023328835}
-    endEuler: {x: 22.372374, y: 161.54953, z: 0.00000023081708}
-    duration: 6
-    subtitle: "\u0110\xE3 ph\xE1t hi\u1EC7n sinh v\u1EADt trong khu c\xE1ch ly."
-    subtitleEnglish: Organisms detected inside the quarantine zone.
+  - name: Purge00_Briefing
+    sourceHierarchy: GameObject/Prop_Ship_A
+    startPosition: {x: 622, y: 29, z: 345}
+    endPosition: {x: 621.4, y: 29.1, z: 344.4}
+    startEuler: {x: 13.485226, y: 288.43494, z: 0.00000043898973}
+    endEuler: {x: 13.757659, y: 289.5923, z: -0.0000008789916}
+    duration: 6.5
+    subtitle: "T\xE0u \u0111\u01B0a \u0111\u1ED9i ECHO \u0111\u1EBFn V\xF9ng Ng\u1EADp.\nH\xE3y
+      ti\xEAu di\u1EC7t ch\xEDn Alien non tr\u01B0\u1EDBc khi ch\xFAng lan ra."
+    subtitleEnglish: 'A boat brought ECHO to the Flooded Grounds.
+
+      Eliminate
+      nine juvenile aliens before they spread.'
     audioKey: 
     audioOverride: {fileID: 0}
-    fillMultiplier: 0
+    fillMultiplier: 1
+    powerFlicker: 0
+    visualLoop: {fileID: 0}
+  - name: Shot01_ContaminatedZone
+    sourceHierarchy: GameObject/FlyingSaucer (11)
+    startPosition: {x: 246, y: 30, z: 720}
+    endPosition: {x: 246.55, y: 30.2, z: 721}
+    startEuler: {x: 8.661994, y: 55.86614, z: 0.0000004318121}
+    endEuler: {x: 9.178304, y: 56.641273, z: 0.00000043242323}
+    duration: 5
+    subtitle: "Sau khi \u0111\u0129a bay h\u1EA1 c\xE1nh, \u0111\xE0n Alien bi\u1EBFn
+      khu d\xE2n c\u01B0\nth\xE0nh \u1ED5 \u1EA5p tr\u1EE9ng."
+    subtitleEnglish: 'After landing, the aliens turned the flooded district
+
+      into
+      a hatchery.'
+    audioKey: 
+    audioOverride: {fileID: 0}
+    fillMultiplier: 1
     powerFlicker: 0
     visualLoop: {fileID: 0}
   - name: Shot02_HostileDetection
     sourceHierarchy: AlienHunt_Gameplay/AlienNests/AlienNest_01/AlienYoung_01
     startPosition: {x: 460.1776, y: 19.264585, z: 428.97293}
     endPosition: {x: 460.57986, y: 19.264585, z: 428.57068}
-    startEuler: {x: 10.1247225, y: 224.99998, z: 0}
-    endEuler: {x: 9.926086, y: 236.4844, z: -0.000000433374}
-    duration: 5
-    subtitle: "D\xF9ng th\u1ECBt d\u1EE5 Alien non kh\u1ECFi \u1ED5 r\u1ED3i b\u1EAFt
-      gi\u1EEF."
-    subtitleEnglish: Lure juveniles out with meat, then capture them.
-    audioKey: purge_alien/idle_01
+    startEuler: {x: 10.124726, y: 224.99998, z: -0.00000021681984}
+    endEuler: {x: 9.926088, y: 236.48439, z: -0.0000026002435}
+    duration: 6
+    subtitle: "\u0110\u1EB7t th\u1ECBt l\xE0m m\u1ED3i. Khi Alien non r\u1EDDi \u1ED5,
+      \xE1p s\xE1t \u0111\u1EC3 b\u1EAFt."
+    subtitleEnglish: Set down meat as bait. Once a juvenile leaves its nest, move
+      in to catch it.
+    audioKey: 
     audioOverride: {fileID: 0}
-    fillMultiplier: 1
+    fillMultiplier: 0.8
     powerFlicker: 0
     visualLoop: {fileID: 0}
   - name: Shot03_PurgeProtocol
@@ -55,43 +76,50 @@ MonoBehaviour:
     startPosition: {x: 474.688, y: 19.118866, z: 420.1501}
     endPosition: {x: 475.12668, y: 19.118866, z: 421.35538}
     startEuler: {x: 10.784289, y: 289.99994, z: -0.0000004345618}
-    endEuler: {x: 10.572433, y: 278.49216, z: 0.00000043425885}
+    endEuler: {x: 10.572437, y: 278.49216, z: -0.0000017370354}
     duration: 7
-    subtitle: "Ti\u1EBFp nhi\xEAn li\u1EC7u v\xE0 x\u1EED l\xFD c\xE1c m\u1EABu t\u1EA1i
-      l\xF2."
-    subtitleEnglish: Fuel the furnaces and dispose of the specimens.
-    audioKey: ui/objective_update
+    subtitle: "\u0110\u1ED5 nhi\xEAn li\u1EC7u r\u1ED3i \u0111\u01B0a Alien \u0111\xE3
+      b\u1EAFt v\xE0o l\xF2.\nM\u1ED7i l\xF2 x\u1EED l\xFD t\u1ED1i \u0111a ba con."
+    subtitleEnglish: 'Fuel the furnace, then load a captured juvenile.
+
+      Each
+      furnace holds up to three.'
+    audioKey: 
     audioOverride: {fileID: 0}
-    fillMultiplier: 1
+    fillMultiplier: 0.8
     powerFlicker: 0
     visualLoop: {fileID: 0}
   - name: Shot04_UnknownThreat
-    sourceHierarchy: SpawnPoints/MonsterSpawn_Stalker_EMPTY
-    startPosition: {x: 467.36, y: 18.95, z: 434.55}
-    endPosition: {x: 466.44, y: 18.95, z: 434.88}
-    startEuler: {x: 0.43775037, y: 190.65372, z: -0.0000000066703008}
-    endEuler: {x: 0.41510376, y: 179.18633, z: -2.084463e-10}
+    sourceHierarchy: OpeningCutscene_Purge/Lizard_VisualOnly/Lizard Cinematic Motion
+    startPosition: {x: 473.48157, y: 19.021194, z: 429.05157}
+    endPosition: {x: 473.32074, y: 18.971195, z: 428.6449}
+    startEuler: {x: 5.069411, y: 279.0421, z: -0.0000002142816}
+    endEuler: {x: 4.6706586, y: 283.04202, z: -0.00000042830916}
     duration: 5
-    subtitle: 
-    subtitleEnglish: 
-    audioKey: horror_ambience/distant_monster_sound
+    subtitle: "D\u1EA5u v\u1EBFt cho th\u1EA5y \u0111\xE0n Alien \u0111\xE3 t\u1EA1o
+      ra Lizard \u0111\u1EC3 b\u1EA3o v\u1EC7 \u1ED5."
+    subtitleEnglish: Evidence suggests the aliens bred Lizard to guard their nests.
+    audioKey: 
     audioOverride: {fileID: 0}
-    fillMultiplier: 0.34
+    fillMultiplier: 1
     powerFlicker: 0
     visualLoop: {fileID: 1827226128182048838, guid: 7af4d73ab07918f4fbf078cab489e4b8, type: 3}
   - name: Shot05_MissionStart
     sourceHierarchy: SpawnPoints/PlayerStart_EMPTY
-    startPosition: {x: 618.7, y: 21.06, z: 381.2}
-    endPosition: {x: 617.10004, y: 21.06, z: 381.2}
-    startEuler: {x: 7.40691, y: 180, z: 0}
-    endEuler: {x: 7.3149004, y: 170.90985, z: 0.0000000537987}
+    startPosition: {x: 619, y: 20.5, z: 371}
+    endPosition: {x: 618.4, y: 20.55, z: 372.05}
+    startEuler: {x: 1.4232324, y: 333.43494, z: -0.000000053377317}
+    endEuler: {x: 1.6653434, y: 333.63806, z: 0.0000000266917}
     duration: 5
-    subtitle: "X\u1EED l\xFD ch\xEDn Alien non. \u0110\u1ED9i ECHO, b\u1EAFt \u0111\u1EA7u
-      Thanh Tr\u1EEBng."
-    subtitleEnglish: Dispose of nine juveniles. ECHO team, begin the purge.
-    audioKey: ui/match_start
+    subtitle: "T\xECm th\u1ECBt l\xE0m m\u1ED3i r\u1ED3i ti\u1EBFn v\xE0o khu d\xE2n
+      c\u01B0.\nGi\u1EEF \u0111\u1ED9i h\xECnh v\xE0 coi ch\u1EEBng Lizard."
+    subtitleEnglish: 'Find meat for bait and move into the district.
+
+      Stick
+      together and watch out for Lizard.'
+    audioKey: 
     audioOverride: {fileID: 0}
-    fillMultiplier: 1
+    fillMultiplier: 0.78
     powerFlicker: 0
     visualLoop: {fileID: 0}
   fieldOfView: 52

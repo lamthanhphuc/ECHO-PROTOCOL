@@ -28,7 +28,7 @@ AnimationClip:
         outWeight: {x: 0, y: 0, z: 0}
       - serializedVersion: 3
         time: 7
-        value: {x: 10.572436, y: 278.49216, z: 0.00000043425894}
+        value: {x: 10.572436, y: 278.49216, z: -0.0000004345618}
         inSlope: {x: 0, y: 0, z: 0}
         outSlope: {x: 0, y: 0, z: 0}
         tangentMode: 0

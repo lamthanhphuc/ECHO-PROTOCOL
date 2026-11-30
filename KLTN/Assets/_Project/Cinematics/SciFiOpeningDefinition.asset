@@ -13,84 +13,136 @@ MonoBehaviour:
   m_Name: SciFiOpeningDefinition
   m_EditorClassIdentifier: Assembly-CSharp::EchoProtocol.Cinematics.OpeningCutsceneDefinition
   sceneName: SciFi
-  locationTitle: "Kh\xE1m ph\xE1\nC\u01A1 s\u1EDF nghi\xEAn c\u1EE9u"
-  locationTitleEnglish: 'Expedition
-
-    Research Facility'
+  locationTitle: "Kh\xE1m ph\xE1  \u2022  C\u01A1 s\u1EDF nghi\xEAn c\u1EE9u"
+  locationTitleEnglish: "Expedition  \u2022  Research Facility"
   timeline: {fileID: 11400000, guid: 8dd950bc29bc0494a8ede7854cd3d2d0, type: 2}
   soundtrack: {fileID: 8300000, guid: eb6dd064346522348b27f6ca2bb3b0ae, type: 3}
-  hidePlayers: 0
+  hidePlayers: 1
   shots:
-  - name: Shot01_Establishing
-    sourceHierarchy: GameObject/Zone01_ResearchStorage/AED_Z1_RESOURCE_ENTRY
-    startPosition: {x: 36.378, y: 2.733334, z: -81}
-    endPosition: {x: 36.35911, y: 2.733334, z: -80.200226}
-    startEuler: {x: 0.43148082, y: 358.64716, z: 4.168935e-10}
-    endEuler: {x: 0.45189914, y: 358.64716, z: 0}
-    duration: 6
-    subtitle: "C\u01A1 s\u1EDF \u0111ang b\u1ECB phong t\u1ECFa."
-    subtitleEnglish: The facility is sealed.
-    audioKey: ui/confirm
-    audioOverride: {fileID: 0}
-    fillMultiplier: 1
-    powerFlicker: 0
-    visualLoop: {fileID: 0}
-  - name: Shot02_Incident
-    sourceHierarchy: zone2_GamePlay/PF_SecurityTerminal_Imported
-    startPosition: {x: 25.591354, y: 3.3200002, z: -341.61816}
-    endPosition: {x: 25.456768, y: 3.3200002, z: -342.12045}
-    startEuler: {x: 7.042038, y: 195, z: 0.00000010753288}
-    endEuler: {x: 8.297163, y: 195.00005, z: -0.00000010785059}
-    duration: 5
-    subtitle: "Ngu\u1ED3n \u0111i\u1EC7n d\u1EF1 ph\xF2ng kh\xF4ng ph\u1EA3n h\u1ED3i."
-    subtitleEnglish: Backup power is unresponsive.
-    audioKey: security_terminal/access_denied
-    audioOverride: {fileID: 0}
-    fillMultiplier: 0.45
-    powerFlicker: 1
-    visualLoop: {fileID: 0}
-  - name: Shot03_Mission
-    sourceHierarchy: NetworkSectorBox
-    startPosition: {x: 36.39, y: 2.733334, z: -172.11}
-    endPosition: {x: 36.39, y: 2.733334, z: -171.31}
-    startEuler: {x: 5.826428, y: -0, z: -0}
-    endEuler: {x: 7.5351834, y: -0, z: -0}
-    duration: 7
-    subtitle: "Kh\xF4i ph\u1EE5c \u0111i\u1EC7n \u0111\u1EC3 m\u1EDF tuy\u1EBFn s\u01A1
-      t\xE1n."
-    subtitleEnglish: Restore power to open the evacuation route.
-    audioKey: ui/objective_update
-    audioOverride: {fileID: 0}
-    fillMultiplier: 0.35
-    powerFlicker: 0
-    visualLoop: {fileID: 0}
-  - name: Shot04_Threat
+  - name: Facility00_Briefing
     sourceHierarchy: GameObject/Zone01_ResearchStorage/03_Central_Junction/route/Corridor
       Passthrough (1)/Tunnel Floor
-    startPosition: {x: -5.5000057, y: 2.733334, z: -165.6}
-    endPosition: {x: -6.300006, y: 2.733334, z: -165.6}
-    startEuler: {x: -0, y: 270, z: 0}
-    endEuler: {x: -0, y: 270, z: 0}
-    duration: 3
-    subtitle: 
-    subtitleEnglish: 
-    audioKey: horror_ambience/distant_monster_sound
+    startPosition: {x: -5.5, y: 2.73, z: -165.6}
+    endPosition: {x: -4.6499996, y: 2.62, z: -165.5}
+    startEuler: {x: 0, y: 270, z: 0}
+    endEuler: {x: 2.1897926, y: 268.00793, z: 0}
+    duration: 6.5
+    subtitle: "Th\xED nghi\u1EC7m v\u01B0\u1EE3t t\u1EA7m ki\u1EC3m so\xE1t. Sinh
+      v\u1EADt tho\xE1t kh\u1ECFi khu c\xE1ch ly.\n\u0110\u1ED9i ECHO, kh\xF4i ph\u1EE5c
+      \u0111i\u1EC7n v\xE0 m\u1EDF \u0111\u01B0\u1EDDng s\u01A1 t\xE1n."
+    subtitleEnglish: 'An experiment went wrong. The creatures broke containment.
+
+      ECHO
+      team, restore power and reopen the evacuation route.'
+    audioKey: 
     audioOverride: {fileID: 0}
-    fillMultiplier: 0.5
+    fillMultiplier: 0.64
+    powerFlicker: 0
+    visualLoop: {fileID: 7400000, guid: 8396930e403809c4285455ad076bb083, type: 2}
+  - name: Facility01_PowerStation
+    sourceHierarchy: NetworkSectorBox
+    startPosition: {x: 36.593964, y: 6.6948676, z: -172.57487}
+    endPosition: {x: 36.32831, y: 6.6948676, z: -172.25658}
+    startEuler: {x: 47.73547, y: 357.02112, z: 0.0000003173622}
+    endEuler: {x: 50.172222, y: 0.98142093, z: -0.00000012497031}
+    duration: 4.3
+    subtitle: "T\xECm l\xF5i n\u0103ng l\u01B0\u1EE3ng v\xE0 n\u1EA1p v\xE0o c\u1EA3
+      hai tr\u1EA1m c\u1EA5p \u0111i\u1EC7n."
+    subtitleEnglish: Find energy cores and load both power stations.
+    audioKey: 
+    audioOverride: {fileID: 0}
+    fillMultiplier: 0.66
+    powerFlicker: 0
+    visualLoop: {fileID: 7400000, guid: 2ebad8f8d002b504d9ae729ae8ef6bf4, type: 2}
+  - name: Facility02_SecurityTerminal
+    sourceHierarchy: zone2_GamePlay/PF_SecurityTerminal_Imported
+    startPosition: {x: 25.943382, y: 5.1301374, z: -340.20535}
+    endPosition: {x: 26.040775, y: 5.1301374, z: -340.43787}
+    startEuler: {x: 27.828306, y: 194.14403, z: 0}
+    endEuler: {x: 28.806309, y: 195.95908, z: -0.00000048717266}
+    duration: 3.5
+    subtitle: "B\u1EADt m\xE1y an ninh \u0111\u1EC3 x\xE1c \u0111\u1ECBnh c\xE1c
+      tr\u1EA1m c\u1EA7n s\u1EEDa."
+    subtitleEnglish: Activate the security terminal to locate the relays.
+    audioKey: 
+    audioOverride: {fileID: 0}
+    fillMultiplier: 0.66
     powerFlicker: 0
     visualLoop: {fileID: 0}
-  - name: Shot05_PlayerSpawn
-    sourceHierarchy: GameObject/SpawnPoints/PlayerStart_EMPTY
-    startPosition: {x: 33.67, y: 2.8416672, z: -70.060005}
-    endPosition: {x: 33.86222, y: 2.8416672, z: -70.83657}
-    startEuler: {x: 358.85458, y: 166.09691, z: -0.000000026685761}
-    endEuler: {x: 358.7671, y: 166.09691, z: -0.000000013343302}
-    duration: 6
-    subtitle: "\u0110\u1ED9i ECHO, v\xE0o v\u1ECB tr\xED."
-    subtitleEnglish: ECHO team, move into position.
-    audioKey: ui/match_start
+  - name: Facility03_RelayA
+    sourceHierarchy: zone2_GamePlay/RelayA
+    startPosition: {x: -85.99864, y: 5.766802, z: -348.6805}
+    endPosition: {x: -86.30775, y: 5.766802, z: -348.62637}
+    startEuler: {x: 28.989843, y: 316.80377, z: 0.0000009760696}
+    endEuler: {x: 30.044294, y: 318.7129, z: -0.0000009862936}
+    duration: 3
+    subtitle: "S\u1EEDa hai tr\u1EA1m Relay A."
+    subtitleEnglish: Repair both Relay A stations.
+    audioKey: 
     audioOverride: {fileID: 0}
-    fillMultiplier: 1
+    fillMultiplier: 0.72
+    powerFlicker: 0
+    visualLoop: {fileID: 0}
+  - name: Facility04_RelayB
+    sourceHierarchy: zone2_GamePlay/RelayB
+    startPosition: {x: 104.530975, y: 2.816941, z: -285.61124}
+    endPosition: {x: 104.785576, y: 2.712541, z: -285.2242}
+    startEuler: {x: 14.986253, y: 65.99993, z: 0.0000017676695}
+    endEuler: {x: 14.931898, y: 70.995766, z: 0.0000013254162}
+    duration: 4.3
+    subtitle: "\u0110\u1ED3ng b\u1ED9 hai Relay B. V\u1EC1 m\xE1y an ninh x\xE1c
+      th\u1EF1c v\xE0 l\u1EA5y m\xE3."
+    subtitleEnglish: Synchronize both Relay B stations. Return to the terminal for
+      the access code.
+    audioKey: 
+    audioOverride: {fileID: 0}
+    fillMultiplier: 0.13458334
+    powerFlicker: 0
+    visualLoop: {fileID: 0}
+  - name: Facility05_Convoy
+    sourceHierarchy: Spacefrigate
+    startPosition: {x: 126.005264, y: 4.24, z: -370.75333}
+    endPosition: {x: 125.63452, y: 4.24, z: -370.53528}
+    startEuler: {x: 8.075906, y: 335.9999, z: -0.00000021558135}
+    endEuler: {x: 8.4659, y: 338.03085, z: 0.00000021579476}
+    duration: 4.7
+    subtitle: "\u0110i s\xE1t t\xE0u \u0111\u1EC3 h\u1ED9 t\u1ED1ng. T\xECm pin ti\u1EBFp
+      nhi\xEAn li\u1EC7u n\u1EBFu t\xE0u d\u1EEBng."
+    subtitleEnglish: Stay close to escort the ship. If it runs out of fuel, find
+      a fuel cell.
+    audioKey: 
+    audioOverride: {fileID: 0}
+    fillMultiplier: 0.30874997
+    powerFlicker: 0
+    visualLoop: {fileID: 0}
+  - name: Facility06_Dock
+    sourceHierarchy: PF_ScifiCharge
+    startPosition: {x: -88.98412, y: 4.093545, z: -552.46295}
+    endPosition: {x: -89.203575, y: 4.093545, z: -552.88336}
+    startEuler: {x: 7.7651715, y: 250.00009, z: 0}
+    endEuler: {x: 8.122521, y: 252.49301, z: 0.00000043121264}
+    duration: 3.8
+    subtitle: "\u0110\u01B0a t\xE0u v\xE0o tr\u1EA1m, r\u1ED3i chuy\u1EC3n \u0111i\u1EC7n
+      cho c\u1EEDa s\u01A1 t\xE1n."
+    subtitleEnglish: Dock the ship and transfer power to the evacuation door.
+    audioKey: 
+    audioOverride: {fileID: 0}
+    fillMultiplier: 0.82
+    powerFlicker: 0
+    visualLoop: {fileID: 0}
+  - name: Facility07_Evacuation
+    sourceHierarchy: DoorExit/Doorexit
+    startPosition: {x: 126.76451, y: 8.149126, z: -358.41373}
+    endPosition: {x: 126.36649, y: 8.149126, z: -358.18762}
+    startEuler: {x: 31.59806, y: 336.47144, z: -0.000001503573}
+    endEuler: {x: 32.830666, y: 338.60132, z: 0.00000050803123}
+    duration: 3.4
+    subtitle: "C\u1EEDa m\u1EDF. C\u1EA3 \u0111\u1ED9i t\u1EADp trung t\u1EA1i l\u1ED1i
+      tho\xE1t."
+    subtitleEnglish: Once the door opens, regroup at the exit.
+    audioKey: 
+    audioOverride: {fileID: 0}
+    fillMultiplier: 0.92
     powerFlicker: 0
     visualLoop: {fileID: 0}
   fieldOfView: 58
