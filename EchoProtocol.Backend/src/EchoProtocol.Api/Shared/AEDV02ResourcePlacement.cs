@@ -11,26 +11,41 @@ namespace EchoProtocol.AI.Common.AED
     {
         public static Func<double[], double[], AEDV02DoorSource[], bool?> CreateReachabilityCache(AEDV02SceneManifest manifest)
         {
-            var results = new Dictionary<string, bool?>(StringComparer.Ordinal);
+            var locations = new Dictionary<string, int[]>(StringComparer.Ordinal);
+            var results = new Dictionary<(string From, string To, string Doors), bool?>();
+            string? lastDoorKey = null;
+            Func<double[], double[], bool?>? query = null;
+            int[] FindCells(double[] point)
+            {
+                string key = PointIdentity(point);
+                if (!locations.TryGetValue(key, out var cells)) locations.Add(key, cells = manifest.FindNavCells(point));
+                return cells;
+            }
             return (from, to, doors) =>
             {
                 if (manifest == null || from == null || to == null || doors == null) return null;
-                string identity = ReachabilityIdentity(from, to, doors);
+                string doorKey = DoorIdentity(doors);
+                var identity = (PointIdentity(from), PointIdentity(to), doorKey);
                 if (!results.TryGetValue(identity, out var reachable))
-                    results.Add(identity, reachable = manifest.TryReachableGeometry(from, to, doors, out var found) ? found : null);
+                {
+                    if (query == null || lastDoorKey != doorKey)
+                    {
+                        query = manifest.CreateGeometryQuery(doors, FindCells);
+                        lastDoorKey = doorKey;
+                    }
+                    results.Add(identity, reachable = query(from, to));
+                }
                 return reachable;
             };
         }
 
-        private static string ReachabilityIdentity(double[] from, double[] to, AEDV02DoorSource[] doors)
+        private static string PointIdentity(double[] point) =>
+            string.Join(",", point.Select(value => value.ToString("R", CultureInfo.InvariantCulture)));
+
+        private static string DoorIdentity(AEDV02DoorSource[] doors)
         {
             var key = new StringBuilder();
             void Append(string value) => key.Append(value.Length.ToString(CultureInfo.InvariantCulture)).Append(':').Append(value);
-            Append(from.Length.ToString(CultureInfo.InvariantCulture));
-            foreach (double value in from) Append(value.ToString("R", CultureInfo.InvariantCulture));
-            Append(to.Length.ToString(CultureInfo.InvariantCulture));
-            foreach (double value in to) Append(value.ToString("R", CultureInfo.InvariantCulture));
-            Append(doors.Length.ToString(CultureInfo.InvariantCulture));
             foreach (var door in doors) { Append(door?.DoorId ?? string.Empty); Append(door?.State ?? string.Empty); }
             return key.ToString();
         }
