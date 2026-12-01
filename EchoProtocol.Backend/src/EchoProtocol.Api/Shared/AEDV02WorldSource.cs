@@ -41,6 +41,7 @@ namespace EchoProtocol.AI.Common.AED
         public double DestinationZ { get; set; }
         public string JammerBlockerId { get; set; } = string.Empty;
         public double JammerProgress { get; set; }
+        public string DoorBlockerId { get; set; } = string.Empty;
         public bool MatchesStalkerConsumer(AEDV02Plan plan, double[]? resolved = null) => plan != null && ConsumerValues != null && ConsumerValues.Length == 6 &&
             (resolved == null || resolved.Length == 6) && ConsumerValues.Select((value, index) =>
                 AEDV02PilotPolicy.Finite(value) && Math.Abs(value - (resolved == null ? plan.Get((AEDV02Key)index) : resolved[index])) < .0001).All(matches => matches);
@@ -224,7 +225,8 @@ namespace EchoProtocol.AI.Common.AED
                 !AEDV02PilotPolicy.Finite(x.BreakSeconds) || x.BreakSeconds <= 0 || x.BreakSeconds > 120 ||
                 x.ColliderBlocking != x.Active || !Position(x.X, x.Y, x.Z)) ||
                 Jammers.Select(x => x.NetworkId).Distinct(StringComparer.Ordinal).Count() != Jammers.Length ||
-                Stalkers.Any(x => x.JammerBlockerId.Length != 0 && !Jammers.Any(j => j.NetworkId == x.JammerBlockerId && j.Active))) return false;
+                 Stalkers.Any(x => x.JammerBlockerId.Length != 0 && !Jammers.Any(j => j.NetworkId == x.JammerBlockerId && j.Active) ||
+                     x.DoorBlockerId.Length != 0 && !Doors.Any(d => d.DoorId == x.DoorBlockerId && d.State == "CLOSED_UNLOCKED"))) return false;
             if (Tools.Any(x => x == null || !Text(x.InstanceId) || !Text(x.Origin) || x.Zone < 0 || x.Zone > 3 ||
                 x.ToolId != 1 && x.ToolId != 2 && x.ToolId != 3 && x.ToolId != 4 && x.ToolId != 6 ||
                 x.Location != "World" && x.Location != "Player" && x.Location != "Minion" ||
@@ -243,6 +245,8 @@ namespace EchoProtocol.AI.Common.AED
                 x.JammerBlockerId != null && x.JammerBlockerId.Length <= 128 && (!minion || x.JammerBlockerId.Length == 0) &&
                 AEDV02PilotPolicy.Finite(x.JammerProgress) && x.JammerProgress >= 0 && x.JammerProgress <= 1 &&
                 (x.JammerBlockerId.Length != 0 || x.JammerProgress == 0) &&
+                 x.DoorBlockerId != null && (x.DoorBlockerId.Length == 0 || !minion && Text(x.DoorBlockerId) &&
+                     x.State == "CHASE" && x.TargetUserId.HasValue && Text(x.EpisodeId) && x.JammerBlockerId.Length == 0) &&
                 (x.InvestigationNoiseId.Length == 0 || !minion && x.State == "SEARCH") && Position(x.DestinationX, x.DestinationY, x.DestinationZ) &&
                 Position(x.X, x.Y, x.Z) &&
                 (!x.TargetUserId.HasValue || users.Contains(x.TargetUserId.Value)) &&
@@ -409,26 +413,39 @@ namespace EchoProtocol.AI.Common.AED
 
         public bool TryReachableGeometry(double[] from, double[] to, AEDV02DoorSource[] doors, out bool reachable)
         {
-            reachable = false;
-            if (from == null || to == null || doors == null || NavCells.Length == 0) return false;
-            var starts = NavCells.Where(x => x.Contains(from)).Select(x => x.Id).ToHashSet();
-            var ends = NavCells.Where(x => x.Contains(to)).Select(x => x.Id).ToHashSet();
-            if (starts.Count == 0 || ends.Count == 0) return false;
+            var result = from == null || to == null || doors == null ? null : CreateGeometryQuery(doors, FindNavCells)(from, to);
+            reachable = result == true;
+            return result.HasValue;
+        }
+
+        internal int[] FindNavCells(double[] point) => NavCells.Where(x => x.Contains(point)).Select(x => x.Id).ToArray();
+
+        internal Func<double[], double[], bool?> CreateGeometryQuery(AEDV02DoorSource[] doors, Func<double[], int[]> findCells)
+        {
             var doorIds = doors.Select(x => x.DoorId).ToHashSet(StringComparer.Ordinal);
-            if (DoorIds.Any(x => !doorIds.Contains(x)) || NavCells.Any(x => x.DoorIds.Any(d => !doorIds.Contains(d))) ||
-                NavLinks.Any(x => x.DoorIds.Any(d => !doorIds.Contains(d)))) return false;
+            if (NavCells.Length == 0 || DoorIds.Any(x => !doorIds.Contains(x)) ||
+                NavCells.Any(x => x.DoorIds.Any(d => !doorIds.Contains(d))) ||
+                NavLinks.Any(x => x.DoorIds.Any(d => !doorIds.Contains(d)))) return (_, _) => null;
             var open = doors.Where(x => x.State is "OPEN" or "BROKEN" or "CLOSED_UNLOCKED").Select(x => x.DoorId).ToHashSet(StringComparer.Ordinal);
             var usable = NavCells.Where(x => x.DoorIds.All(open.Contains)).Select(x => x.Id).ToHashSet();
-            starts.IntersectWith(usable); ends.IntersectWith(usable);
             var links = NavLinks.Where(x => usable.Contains(x.From) && usable.Contains(x.To) && x.DoorIds.All(open.Contains))
                 .GroupBy(x => x.From).ToDictionary(x => x.Key, x => x.Select(l => l.To).ToArray());
-            var queue = new Queue<int>(starts);
-            while (queue.Count != 0)
+            return (from, to) =>
             {
-                int cell = queue.Dequeue(); if (ends.Contains(cell)) { reachable = true; return true; }
-                if (links.TryGetValue(cell, out var next)) foreach (var id in next) if (starts.Add(id)) queue.Enqueue(id);
-            }
-            return true;
+                var origins = findCells(from);
+                var destinations = findCells(to);
+                if (origins.Length == 0 || destinations.Length == 0) return null;
+                var starts = origins.Where(usable.Contains).ToHashSet();
+                var ends = destinations.Where(usable.Contains).ToHashSet();
+                var queue = new Queue<int>(starts);
+                while (queue.Count != 0)
+                {
+                    int cell = queue.Dequeue();
+                    if (ends.Contains(cell)) return true;
+                    if (links.TryGetValue(cell, out var next)) foreach (var id in next) if (starts.Add(id)) queue.Enqueue(id);
+                }
+                return false;
+            };
         }
 
         public bool TryRoute(string from, string to, string[] edgeIds, AEDV02DoorSource[] doors, out double meters)

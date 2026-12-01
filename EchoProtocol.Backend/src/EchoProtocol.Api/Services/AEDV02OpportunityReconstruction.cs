@@ -100,7 +100,7 @@ public sealed partial class AEDV02SourceVerifier
 
     internal static AEDV02ResolvedOpportunity[] ResolveOpportunities(IReadOnlyList<TelemetryEventDocument> accepted,
         List<(TelemetryEventDocument Event, AEDV02WorldSample Sample)> frames, AEDV02SceneManifest? manifest = null,
-        string? relevantAxis = null)
+        string? relevantAxis = null, bool verifyDefensiveCounterplay = true)
     {
         if (frames.Count < 2 || !TryReadImpacts(accepted, frames, out var impacts)) return [];
         var toolOutcomes = new List<AEDV02ResolvedOpportunity>();
@@ -115,13 +115,13 @@ public sealed partial class AEDV02SourceVerifier
             toolOutcomes.AddRange(resourceOutcomes.Concat(noiseOutcomes).Concat(stabilizerOutcomes)
                 .Concat(jammerOutcomes).Concat(scannerOutcomes));
         }
-        return ResolveVerifiedOpportunities(accepted, frames, manifest, impacts, toolOutcomes, relevantAxis);
+        return ResolveVerifiedOpportunities(accepted, frames, manifest, impacts, toolOutcomes, relevantAxis, verifyDefensiveCounterplay);
     }
 
     private static AEDV02ResolvedOpportunity[] ResolveVerifiedOpportunities(IReadOnlyList<TelemetryEventDocument> accepted,
         List<(TelemetryEventDocument Event, AEDV02WorldSample Sample)> frames, AEDV02SceneManifest? manifest,
         IReadOnlyDictionary<Guid, AEDV02CausalImpact> impacts, IEnumerable<AEDV02ResolvedOpportunity> toolOutcomes,
-        string? relevantAxis = null)
+        string? relevantAxis = null, bool verifyDefensiveCounterplay = true)
     {
         var results = toolOutcomes.ToList();
         var samples = frames.Select(x => x.Sample).ToArray();
@@ -129,12 +129,35 @@ public sealed partial class AEDV02SourceVerifier
         foreach (bool minion in new[] { false, true })
         {
             var episodes = samples.SelectMany(s => (minion ? s.Minions : s.Stalkers)
-                .Where(x => x.TargetUserId.HasValue && x.EpisodeId.Length != 0 && x.State is "CHASE" or "ATTACK" or "HARASS")
+                .Where(x => x.TargetUserId.HasValue && x.EpisodeId.Length != 0 &&
+                    (x.State is "CHASE" or "ATTACK" or "HARASS" || verifyDefensiveCounterplay && minion && x.State == "TRACK"))
                 .Select(x => (Sample: s, Threat: x))).GroupBy(x => (x.Threat.NetworkId, x.Threat.EpisodeId, User: x.Threat.TargetUserId!.Value));
             foreach (var episode in episodes)
             {
-                long start = episode.Min(x => x.Sample.Tick), end = episode.Max(x => x.Sample.Tick);
-                double exposure = episode.Sum(x => samples.FirstOrDefault(s => s.Tick > x.Sample.Tick) is { } next
+                string id = (minion ? "Minion:" : "Stalker:") + episode.Key.NetworkId + ":" + episode.Key.EpisodeId;
+                var user = episode.Key.User;
+                if (verifyDefensiveCounterplay && minion)
+                {
+                    long pursuitStart = episode.First().Sample.Tick;
+                    var before = samples.LastOrDefault(s => s.Tick < pursuitStart);
+                    var death = samples.FirstOrDefault(s => s.Tick > episode.Last().Sample.Tick);
+                    if (before != null && before.Minions.Any(x => x.NetworkId == episode.Key.NetworkId && x.State != "DYING" &&
+                            (x.TargetUserId != user || x.State is "IDLE" or "FLEE")) &&
+                        death != null && death.Minions.Any(x => x.NetworkId == episode.Key.NetworkId && x.State == "DYING") &&
+                        !impacts.Values.Any(x => x.EntityId == episode.Key.NetworkId && x.UserId == user &&
+                            x.Tick >= pursuitStart && x.Tick <= death.Tick && x.Kind is "MINION_SLOW" or "MINION_CORE_DROP" or "MINION_TOOL_LOSS") &&
+                        VerifiedDefenseRecovery(samples, accepted, user, pursuitStart, death.Tick, rate,
+                            s => s.Minions.All(x => x.NetworkId != episode.Key.NetworkId || x.State == "DYING")) is { } recovered)
+                    {
+                        results.Add(new AEDV02ResolvedOpportunity { Id = id, UserId = user, Axis = "Minion",
+                            StartTick = pursuitStart, EndTick = recovered, Resolution = "Success" });
+                        continue;
+                    }
+                }
+                var exposed = episode.Where(x => !minion || x.Threat.State != "TRACK").ToArray();
+                if (exposed.Length == 0) continue;
+                long start = exposed[0].Sample.Tick, end = exposed[^1].Sample.Tick;
+                double exposure = exposed.Sum(x => samples.FirstOrDefault(s => s.Tick > x.Sample.Tick) is { } next
                     ? (next.Tick - x.Sample.Tick) / (double)rate : 0);
                 if (exposure < AEDV02PilotOpportunities.MinimumExposureSeconds) continue;
                 var down = accepted.FirstOrDefault(x => x.EventType == "PLAYER_DOWNED" && x.UserId == episode.Key.User &&
@@ -153,12 +176,29 @@ public sealed partial class AEDV02SourceVerifier
                 var onset = beforeOnset >= 0 ? samples[beforeOnset] : null;
                 bool observedOnset = onset != null && (minion ? onset.Minions : onset.Stalkers).Any(x => x.NetworkId == episode.Key.NetworkId &&
                     (x.TargetUserId != episode.Key.User || x.State is "IDLE" or "FLEE" or "PATROL" or "SEARCH"));
+                string doorId = exposed[^1].Threat.DoorBlockerId;
+                if (verifyDefensiveCounterplay && !minion && observedOnset && down == null &&
+                    doorId.Length != 0 && manifest?.DoorIds.Contains(doorId) == true && exposed.Length >= 2 &&
+                    exposed[^2].Threat.DoorBlockerId == doorId && exposed[^2].Sample == samples.LastOrDefault(s => s.Tick < end))
+                {
+                    var open = exposed.LastOrDefault(x => x.Sample.Doors.Any(d => d.DoorId == doorId && d.State == "OPEN")).Sample;
+                    var recovery = samples.FirstOrDefault(s => s.Tick > end);
+                    if (open != null && recovery != null && samples.Where(s => s.Tick > open.Tick && s.Tick <= end)
+                            .All(s => s.Doors.Any(d => d.DoorId == doorId && d.State == "CLOSED_UNLOCKED")) &&
+                        VerifiedDefenseRecovery(samples, accepted, user, start, recovery.Tick, rate,
+                            s => s.Stalkers.Any(x => x.NetworkId == episode.Key.NetworkId && x.State is "PATROL" or "SEARCH")) is { } escaped)
+                    {
+                        results.Add(new AEDV02ResolvedOpportunity { Id = id, UserId = user, Axis = "Stalker",
+                            StartTick = start, EndTick = escaped, Resolution = "Success", DoorBlockerId = doorId });
+                        continue;
+                    }
+                }
                 var resolved = samples.Where(x => x.Tick > end && x.Tick <= end + rate * AEDV02PilotOpportunities.SafeResolutionSeconds).ToArray();
                 bool success = observedOnset && resolved.Length >= 2 && resolved[^1].Tick >= end + rate * AEDV02PilotOpportunities.SafeResolutionSeconds &&
                     resolved.All(s => IsThreatFree(s, episode.Key.User) &&
                         (minion ? s.Minions : s.Stalkers).Any(x => x.NetworkId == episode.Key.NetworkId &&
                             x.State is "IDLE" or "FLEE" or "DYING" or "PATROL" or "SEARCH"));
-                results.Add(new AEDV02ResolvedOpportunity { Id = (minion ? "Minion:" : "Stalker:") + episode.Key.NetworkId + ":" + episode.Key.EpisodeId,
+                results.Add(new AEDV02ResolvedOpportunity { Id = id,
                     UserId = episode.Key.User, Axis = minion ? "Minion" : "Stalker", StartTick = start,
                     EndTick = Math.Max(start + 1, down != null ? down.ValueJson["context"]["authorityTick"].ToInt64() :
                         minionImpact != null ? minionImpact.Tick : success ? resolved[^1].Tick : samples[^1].Tick),
@@ -252,5 +292,20 @@ public sealed partial class AEDV02SourceVerifier
         return player.LifeState == "ALIVE" && !player.IsCaught && player.SlowUntilTick <= sample.Tick &&
             !sample.Stalkers.Any(x => x.TargetUserId == user && x.State is "DETECTION" or "CHASE" or "ATTACK" or "SPECIAL") &&
             !sample.Minions.Any(x => x.TargetUserId == user && x.State is "TRACK" or "HARASS");
+    }
+
+    private static long? VerifiedDefenseRecovery(AEDV02WorldSample[] samples, IReadOnlyList<TelemetryEventDocument> accepted,
+        Guid user, long start, long defenseTick, int rate, Func<AEDV02WorldSample, bool> counterStillEffective)
+    {
+        long safeUntil = defenseTick + rate * (long)AEDV02PilotOpportunities.SafeResolutionSeconds;
+        foreach (var sample in samples.Where(x => x.Tick >= defenseTick))
+        {
+            if (!IsThreatFree(sample, user) || !counterStillEffective(sample)) return null;
+            if (sample.Tick >= safeUntil)
+                return accepted.Any(e => e.UserId == user && e.EventType == "PLAYER_DOWNED" &&
+                    e.ValueJson["context"]["authorityTick"].ToInt64() >= start &&
+                    e.ValueJson["context"]["authorityTick"].ToInt64() <= sample.Tick) ? null : sample.Tick;
+        }
+        return null;
     }
 }

@@ -215,7 +215,7 @@ namespace EchoProtocol.Networking.Authority
             if (V02CaptureExclusion != "NONE" || !AEDv2Authority.TryGetV02(MatchId, out previous, out revision) || source?.players == null ||
                 source.planRevision != revision || source.planFingerprint != previous.Fingerprint() || source.rosterIdentity != AEDv2RosterIdentity ||
                 !DateTime.TryParse(source.sourceEndedAtUtc, out var ended) || DateTime.UtcNow - ended.ToUniversalTime() > TimeSpan.FromSeconds(V02EvidenceMaxAge) ||
-                !ValidReliefPressureSource(source)) return false;
+                !source.safeWindow || !ValidReliefPressureSource(source)) return false;
             bool resourceAccessUnknown = source.missingChannels?.Contains("ResourceAccess", StringComparer.Ordinal) == true;
             if (TryProposeEvidenceRelief(state, source, previous, revision, resourceAccessUnknown, placementZone, out next)) return true;
             var grade = previous.Get(AEDV02Key.ResourceGrade);
@@ -418,7 +418,7 @@ namespace EchoProtocol.Networking.Authority
             }
             if (state.IsEnded) { if (_v02Receipt != null) TickV02Receipt(state); return; }
             if (_v02PendingApproval != null) { TickV02Receipt(state); return; }
-            if (!V02GameplayActive || _v02DecisionBusy || BackendAdaptiveInputSnapshotProvider.Current == null) return;
+            if (!V02GameplayActive || _v02DecisionBusy || _v02SourcePolling || BackendAdaptiveInputSnapshotProvider.Current == null) return;
             if (TryBuildV02SupportRequest(state, out var supportRequest))
             { _v02EvaluatedSource = supportRequest.sourceFingerprint; ApplyV02DecisionAsync(state, supportRequest, null); return; }
             if (

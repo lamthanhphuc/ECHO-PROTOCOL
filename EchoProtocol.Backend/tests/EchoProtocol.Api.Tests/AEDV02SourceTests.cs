@@ -328,7 +328,8 @@ public sealed partial class ScenarioServiceTests
         Assert.Empty(f.Db.AEDV02VerifiedSources);
     }
 
-    private static async Task<(TelemetryEventDocument[] Events, AEDV02SourceRequest Request)> V02WorldEvidence(Fixture f, bool geometry = false, int planRevision = 0, bool pilot = false, bool spawnTeamTools = true)
+    private static async Task<(TelemetryEventDocument[] Events, AEDV02SourceRequest Request)> V02WorldEvidence(Fixture f, bool geometry = false,
+        int planRevision = 0, bool pilot = false, bool spawnTeamTools = true, bool registerDoor = false)
     {
         f.Db.MatchAuthorityBindings.Single(x => x.MatchId == f.MatchId).Status = MatchAuthorityStatus.InMatch;
         var users = f.Db.MatchPlayerBindings.Where(x => x.MatchId == f.MatchId).Select(x => x.UserId).ToArray();
@@ -363,6 +364,7 @@ public sealed partial class ScenarioServiceTests
             })
             .ToArray(),
             Edges = ids.Select(x => new AEDV02RouteEdge { Id = "edge:" + x, From = "Z1_ENTRY", To = "marker:" + x, PathMeters = 10, DoorId = "door" }).ToArray() };
+        if (registerDoor) manifest.DoorIds = ["door"];
         if (geometry) manifest.NavCells = new[] { new AEDV02NavCell { Id = 0, A = new[] { 0d, 0, 0 }, B = new[] { 10d, 0, 0 }, C = new[] { 0d, 0, 10 } } };
         var json = JsonSerializer.Serialize(manifest); var fingerprint = AEDV02Plan.Hash(json);
         if (!f.Db.AEDV02SceneContents.Any(x => x.Fingerprint == fingerprint))

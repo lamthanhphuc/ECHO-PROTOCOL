@@ -219,11 +219,14 @@ namespace EchoProtocol.AI.Common.AED
         public string Axis { get; set; } = string.Empty;
         public int ToolId { get; set; }
         public string Resolution { get; set; } = string.Empty;
+        public string DoorBlockerId { get; set; } = string.Empty;
         public long StartTick { get; set; }
         public long EndTick { get; set; }
         public bool IsValid() => !string.IsNullOrWhiteSpace(Id) && Id.Length <= 256 && UserId != Guid.Empty &&
             Axis is "Stalker" or "Minion" or "Objective" or "Tool" or "Teamwork" or "ResourceManagement" &&
             (Axis == "Tool" ? ToolId is 1 or 2 or 3 or 4 or 6 : ToolId == 0) &&
+            DoorBlockerId != null && (DoorBlockerId.Length == 0 || !string.IsNullOrWhiteSpace(DoorBlockerId) &&
+                DoorBlockerId.Length <= 128 && Axis == "Stalker" && Resolution == "Success") &&
             Resolution is "Success" or "Failure" or "Censored" && StartTick >= 0 && EndTick > StartTick;
     }
 

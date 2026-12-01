@@ -13,7 +13,7 @@ namespace EchoProtocol.Api.Services;
 
 public sealed partial class AEDV02SourceVerifier(AppDbContext db, ITelemetryEventRepository telemetry, TimeProvider clock)
 {
-    public const string VerificationVersion = "AED_V02_SOURCE_VERIFICATION_REV02_V7";
+    public const string VerificationVersion = "AED_V02_SOURCE_VERIFICATION_REV02_V8";
     public async Task<ServiceResult<AEDV02SourceResult>> VerifyAsync(Guid matchId, AEDV02SourceRequest request, CancellationToken ct = default)
     {
         if (request == null || matchId == Guid.Empty || request.PhaseOrdinal < 1 || request.StartTick < 0 ||

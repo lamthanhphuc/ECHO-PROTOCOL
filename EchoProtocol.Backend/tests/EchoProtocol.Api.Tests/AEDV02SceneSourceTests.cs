@@ -9,6 +9,33 @@ namespace EchoProtocol.Api.Tests;
 public sealed partial class ScenarioServiceTests
 {
     [Fact, Trait("Category", "AEDV02")]
+    public void V02_ReachabilityReusePreservesDirectionDoorStateAndUnknownCoverage()
+    {
+        var manifest = new AEDV02SceneManifest
+        {
+            DoorIds = ["door"],
+            NavCells =
+            [
+                new() { Id = 0, A = [0, 0, 0], B = [1, 0, 0], C = [0, 0, 1] },
+                new() { Id = 1, A = [1, 0, 0], B = [1, 0, 1], C = [0, 0, 1] }
+            ],
+            NavLinks = [new() { From = 0, To = 1, DoorIds = ["door"] }]
+        };
+        var query = AEDV02ResourcePlacement.CreateReachabilityCache(manifest);
+        double[] a = [0.2, 0, 0.2], b = [0.8, 0, 0.8], c = [0.3, 0, 0.3];
+        var door = new AEDV02DoorSource { DoorId = "door", State = "OPEN" };
+        Assert.True(query(a, b, [door]));
+        Assert.True(query(c, b, [door]));
+        Assert.False(query(b, a, [door]));
+        Assert.Null(query(a, [5, 0, 5], [door]));
+        door.State = "LOCKED";
+        Assert.False(query(a, b, [door]));
+        Assert.Null(query(a, b, []));
+        door.State = "CLOSED_UNLOCKED";
+        Assert.True(query(a, b, [door]));
+    }
+
+    [Fact, Trait("Category", "AEDV02")]
     public async Task V02_UnityBakedEdgeRounding_ResolvesWithoutSnappingInvalidOrCrossFloorPositions()
     {
         var json = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Content/AEDV02/Rev02SceneManifest.json"));

@@ -65,6 +65,18 @@ namespace EchoProtocol.AI.Stalker.Networking
             return AEDV02PilotPolicy.Finite(value);
         }
         public bool HasActiveSpecialEncounter => specialEncounterRuntime != null && specialEncounterRuntime.IsActive;
+        public bool TryReadV02DoorBlock(out string id)
+        {
+            id = string.Empty;
+            if (controller == null || Object == null || !Object.IsValid || !Object.HasStateAuthority ||
+                controller.CurrentWorldInteractionKind != StalkerWorldInteractionKind.BreakingDoor ||
+                !(controller.CurrentWorldInteractionBlocker is NetworkSlidingDoor door) || !door.DoorBlocksTraversal ||
+                door.CurrentState != NetworkDoorState.Closed || door.HasActiveJammer ||
+                door.Object == null || !door.Object.IsValid || !door.Object.HasStateAuthority || door.Runner != Runner) return false;
+            id = AEDV02SceneSource.MarkerId(door.transform);
+            return true;
+        }
+
         public bool TryReadV02JammerBlock(out string id, out double progress)
         {
             id = string.Empty; progress = 0;

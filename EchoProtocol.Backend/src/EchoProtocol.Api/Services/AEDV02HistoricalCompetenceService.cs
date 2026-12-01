@@ -12,7 +12,9 @@ namespace EchoProtocol.Api.Services;
 public sealed class AEDV02HistoricalCompetenceService(AppDbContext db, ITelemetryEventRepository telemetry, TimeProvider clock)
 {
     private const string LegacyVerificationVersion = "AED_V02_SOURCE_VERIFICATION_REV02_V6";
-    private static readonly string[] SupportedVerificationVersions = [LegacyVerificationVersion, AEDV02SourceVerifier.VerificationVersion];
+    private const string PreCounterplayVerificationVersion = "AED_V02_SOURCE_VERIFICATION_REV02_V7";
+    private static readonly string[] SupportedVerificationVersions =
+        [LegacyVerificationVersion, PreCounterplayVerificationVersion, AEDV02SourceVerifier.VerificationVersion];
 
     public async Task<Dictionary<Guid, AEDV02HistoricalCompetence>> ReadAsync(Guid currentMatch, Guid[] users,
         string sceneFingerprint, string axis, CancellationToken ct = default) =>
@@ -89,13 +91,14 @@ public sealed class AEDV02HistoricalCompetenceService(AppDbContext db, ITelemetr
                     .OrderBy(x => x.EventSequence).ToArray();
                 if (sourceRange.Length != frames[^1].Event.EventSequence - frames[0].Event.EventSequence + 1 ||
                     sourceRange.Select(x => x.EventSequence).Distinct().Count() != sourceRange.Length) continue;
-                bool fingerprintVerified = SupportedVerificationVersions.Any(verificationVersion =>
+                var verifiedVersion = SupportedVerificationVersions.FirstOrDefault(verificationVersion =>
                     AEDV02Plan.Hash(verificationVersion + "|" + AEDV02PilotPolicy.Version + "|" + AEDV02WorldSample.SourceVersion + "|" +
                         proof.RosterIdentity + "|" + sceneFingerprint + "|" + string.Join('|', sourceRange.Select(x =>
                             x.Id + ":" + x.EventSequence + ":" + x.SemanticFingerprint + ":" + x.ValueJson.ToJson()))) == proof.Fingerprint);
-                if (!fingerprintVerified) continue;
+                if (verifiedVersion == null) continue;
                 // Rebuild from accepted events again: admin/legacy normalized observation rows confer no competence.
-                foreach (var opportunity in AEDV02SourceVerifier.ResolveOpportunities(events, frames, manifest)
+                foreach (var opportunity in AEDV02SourceVerifier.ResolveOpportunities(events, frames, manifest,
+                    verifyDefensiveCounterplay: verifiedVersion == AEDV02SourceVerifier.VerificationVersion)
                     .Where(x => axes.Contains(x.Axis) && x.IsValid() && users.Contains(x.UserId)))
                     observations.Add(new AEDV02HistoricalOpportunity { MatchId = proof.MatchId, Context = context,
                         ContractVersion = AEDV02PilotOpportunities.Version, SourceFingerprint = proof.Fingerprint,

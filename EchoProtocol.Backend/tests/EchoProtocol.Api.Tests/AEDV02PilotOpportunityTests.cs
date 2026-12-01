@@ -2,6 +2,7 @@ using System.Text.Json;
 using EchoProtocol.AI.Common.AED;
 using EchoProtocol.Api.Services;
 using EchoProtocol.Api.Configurations;
+using EchoProtocol.Api.DTOs.Scenarios;
 using EchoProtocol.Api.Enums;
 using Microsoft.Extensions.Options;
 using MongoDB.Bson;
@@ -106,10 +107,16 @@ public sealed partial class ScenarioServiceTests
     [InlineData("detection-during-recovery")]
     [InlineData("chase-restarts")]
     [InlineData("caught-during-recovery")]
+    [InlineData("door-block")]
+    [InlineData("door-already-closed")]
+    [InlineData("door-closed-no-block")]
+    [InlineData("door-threat-returns")]
+    [InlineData("door-unregistered")]
     public async Task V02_PilotOpportunityCoverageRequiresRealProtocolAndConsequences(string mode)
     {
         await using var f = await ValidV02Fixture();
-        var (original, request) = await V02WorldEvidence(f, geometry: true);
+        bool doorDefense = mode.StartsWith("door-", StringComparison.Ordinal);
+        var (original, request) = await V02WorldEvidence(f, geometry: true, registerDoor: doorDefense && mode != "door-unregistered");
         var user = f.Db.MatchPlayerBindings.First(x => x.MatchId == f.MatchId).UserId;
         var trace = original.Select(x => V02Event(x.MatchId, x.EventType, x.EventSequence, x.Ts, x.SchemaVersion,
             (BsonDocument)x.ValueJson.DeepClone(), x.UserId)).ToArray();
@@ -121,12 +128,14 @@ public sealed partial class ScenarioServiceTests
             if (second is >= 1 and <= 10 || mode == "unobserved-onset" && second == 0)
                 world.Stalkers = [new AEDV02ThreatSource { NetworkId = "stalker", Zone = 1, State = "CHASE", EpisodeId = "real-episode", TargetUserId = user }];
             else world.Stalkers = [new AEDV02ThreatSource { NetworkId = "stalker", Zone = 1, State = "SEARCH" }];
-            if (mode == "detection-during-recovery" && second is >= 11 and <= 20)
+            if (mode is "detection-during-recovery" or "door-threat-returns" && second is >= 11 and <= 20)
                 world.Stalkers[0] = new AEDV02ThreatSource { NetworkId = "stalker", Zone = 1, State = "DETECTION", EpisodeId = "next-detection", TargetUserId = user };
             if (mode == "chase-restarts" && second >= 11)
                 world.Stalkers[0] = new AEDV02ThreatSource { NetworkId = "stalker", Zone = 1, State = "CHASE", EpisodeId = "next-chase", TargetUserId = user };
             if (mode == "caught-during-recovery" && second == 15) world.Players.Single(x => x.UserId == user).IsCaught = true;
             if (mode == "missing-impact" && second >= 8) world.Players.Single(x => x.UserId == user).SlowUntilTick = 5000;
+            if (doorDefense && mode != "door-already-closed" && second < 8) world.Doors[0].State = "OPEN";
+            if (doorDefense && mode != "door-closed-no-block" && second is 9 or 10) world.Stalkers[0].DoorBlockerId = "door";
             item.ValueJson["data"]["world"] = BsonDocument.Parse(JsonSerializer.Serialize(world));
         }
         var accepted = await TelemetryServiceTests.IngestV02Trace(f.MatchId, trace, Now, V02TelemetryAuthority(f), f.HostId);
@@ -147,8 +156,15 @@ public sealed partial class ScenarioServiceTests
         }
         var opportunity = Assert.Single(result.Data.ResolvedOpportunities!);
         Assert.Equal(user, opportunity.UserId);
-        Assert.Equal(mode is "unobserved-onset" or "detection-during-recovery" or "caught-during-recovery" ? "Censored" : "Success", opportunity.Resolution);
+        Assert.Equal(mode is "unobserved-onset" or "detection-during-recovery" or "caught-during-recovery" or "door-threat-returns"
+            ? "Censored" : "Success", opportunity.Resolution);
         Assert.Equal("Stalker", opportunity.Axis);
+        Assert.Equal(mode == "door-block" ? "door" : string.Empty, opportunity.DoorBlockerId);
+        if (mode == "door-block")
+        {
+            var persisted = JsonSerializer.Deserialize<AEDV02SourceResult>(f.Db.AEDV02VerifiedSources.Single().ReconstructedJson)!;
+            Assert.Equal("door", Assert.Single(persisted.ResolvedOpportunities!).DoorBlockerId);
+        }
     }
 }
 

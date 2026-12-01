@@ -37,6 +37,7 @@ public sealed partial class ScenarioServiceTests
     [InlineData("stored-null-plan", false)]
     [InlineData("stored-malformed-json", false)]
     [InlineData("legacy-v6-fingerprint", true)]
+    [InlineData("legacy-v7-fingerprint", true)]
     [InlineData("invalid-historical-fingerprint", false)]
     public async Task V02_HistoryReconstructsIngestedEndedMatchesAndDoesNotTrustStoredOutcomeClaims(string mode, bool ready)
     {
@@ -115,9 +116,11 @@ public sealed partial class ScenarioServiceTests
             if (mode == "stored-outcomes-forged") reconstructed = reconstructed with { ResolvedOpportunities = Enumerable.Range(0, 100)
                 .Select(i => new AEDV02ResolvedOpportunity { Id = "forged:" + i, UserId = current.HostId, Axis = "Stalker",
                     StartTick = 1, EndTick = 100, Resolution = "Success" }).ToArray() };
-            if (mode == "legacy-v6-fingerprint")
+            if (mode is "legacy-v6-fingerprint" or "legacy-v7-fingerprint")
             {
-                string legacy = HistoricalFingerprint("AED_V02_SOURCE_VERIFICATION_REV02_V6", proof, all, scene);
+                string legacyVersion = mode == "legacy-v6-fingerprint"
+                    ? "AED_V02_SOURCE_VERIFICATION_REV02_V6" : "AED_V02_SOURCE_VERIFICATION_REV02_V7";
+                string legacy = HistoricalFingerprint(legacyVersion, proof, all, scene);
                 reconstructed = reconstructed with { Fingerprint = legacy };
                 replacementProofs.Add(new AEDV02VerifiedSource { Fingerprint = legacy, MatchId = proof.MatchId,
                     PhaseOrdinal = proof.PhaseOrdinal, StartTick = proof.StartTick, EndTick = proof.EndTick,
@@ -148,8 +151,6 @@ public sealed partial class ScenarioServiceTests
             current.Db.AEDV02VerifiedSources.AddRange(replacementProofs);
             await current.Db.SaveChangesAsync();
         }
-        if (mode == "unrelated-incomplete-pressure")
-            Assert.Equal("AED_V02_SOURCE_VERIFICATION_REV02_V7", AEDV02SourceVerifier.VerificationVersion);
         var history = await new AEDV02HistoricalCompetenceService(current.Db, new AcceptedEvidenceRepository(all),
             new FixedClock(mode == "expired" ? Now.AddDays(31) : Now.AddSeconds(2))).ReadAsync(current.MatchId,
                 [current.HostId, current.PlayerId], scene, mode == "irrelevant-axis-only" ? "Minion" : "Stalker");

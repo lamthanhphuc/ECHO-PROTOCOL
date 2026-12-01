@@ -250,7 +250,7 @@ namespace EchoProtocol.Networking.Authority
             while (_v02WorldTicks.Count != 0 && tick - _v02WorldTicks.Peek() >
                 runner.TickRate * (_v02Configuration?.windowSeconds ?? AEDV02PilotPolicy.WindowSeconds)) _v02WorldTicks.Dequeue();
             _telemetry.TryFlushNow();
-            if (captureOnly || _v02SourcePolling || tick < _v02NextSourcePollTick) return;
+            if (captureOnly || _v02DecisionBusy || _v02SourcePolling || tick < _v02NextSourcePollTick) return;
             var end = _v02WorldTicks.Where(x => tick - x >= 2 * runner.TickRate).DefaultIfEmpty(-1).Max();
             bool emergency = sample.Players.Any(x => x.LifeState == "DOWNED");
             if (end < 0 || end - _v02WorldTicks.Peek() < runner.TickRate * (emergency ? AEDV02PilotOpportunities.ScarcityMinimumSeconds
@@ -363,6 +363,9 @@ namespace EchoProtocol.Networking.Authority
                 observed.ConsumerValues = new double[6];
                 if (stalker.TryReadV02JammerBlock(out var blocker, out var progress))
                 { observed.JammerBlockerId = blocker; observed.JammerProgress = progress; }
+                else if (observed.State == "CHASE" && observed.TargetUserId.HasValue && observed.EpisodeId.Length != 0 &&
+                    stalker.TryReadV02DoorBlock(out var doorId) && manifest.DoorIds.Contains(doorId))
+                    observed.DoorBlockerId = doorId;
                 if (stalker.TryReadV02NoiseDiversion(out var noiseId, out var destination))
                 {
                     observed.InvestigationNoiseId = noiseId;

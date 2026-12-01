@@ -209,6 +209,7 @@ namespace EchoProtocol.Networking.Tests
         }
 
         [TestCase("independent-relief", true)]
+        [TestCase("unsafe-source", false)]
         [TestCase("relevant-cause-with-other-gap", true)]
         [TestCase("other-evidence-missing", false)]
         [TestCase("resource-action", false)]
@@ -314,7 +315,7 @@ namespace EchoProtocol.Networking.Tests
             var player = Activator.CreateInstance(playerType);
             double[] components = scenario switch
             {
-                "independent-relief" or "relevant-cause-with-other-gap" => new[] { 1d, 0d, 0d, 0d, 0d },
+                "independent-relief" or "unsafe-source" or "relevant-cause-with-other-gap" => new[] { 1d, 0d, 0d, 0d, 0d },
                 "partial-score-relief" => new[] { .8d, 0d, 0d, 0d, 0d },
                 "competing-actions" => new[] { .3d, .8d, 0d, 0d, 0d },
                 "resource-action" => new[] { 0d, 0d, 0d, 1d, 0d },
@@ -330,6 +331,7 @@ namespace EchoProtocol.Networking.Tests
             Set(source, "rosterIdentity", string.Empty); Set(source, "planRevision", 1);
             Set(source, "planFingerprint", AEDV02Plan.Normal().Fingerprint());
             Set(source, "sourceEndedAtUtc", DateTime.UtcNow.ToString("O"));
+            Set(source, "safeWindow", scenario != "unsafe-source");
             Set(source, "pressureComplete", false); Set(source, "opportunityContractVersion", AEDV02PilotOpportunities.Version);
             Set(source, "missingChannels", scenario is "other-evidence-missing" or "relevant-cause-with-other-gap"
                 ? new[] { "ResourceAccess", "MinionDeaths" } : new[] { "ResourceAccess" });
@@ -345,7 +347,7 @@ namespace EchoProtocol.Networking.Tests
                 Set(source, "increaseAxes", new[] { "Minion" });
                 Set(source, "teamPressureStatus", "Verified"); Set(source, "teamPressureTier", 3);
             }
-            if (scenario is "independent-relief" or "relevant-cause-with-other-gap" or "competing-actions" or "resource-action")
+            if (scenario is "independent-relief" or "unsafe-source" or "relevant-cause-with-other-gap" or "competing-actions" or "resource-action")
             {
                 var opportunityType = Type.GetType("EchoProtocol.AI.AED.AEDV02ResolvedOpportunityDto, Assembly-CSharp", true);
                 var opportunities = Array.CreateInstance(opportunityType, scenario == "competing-actions" ? 2 : 1);
