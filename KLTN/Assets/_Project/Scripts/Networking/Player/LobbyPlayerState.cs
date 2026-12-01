@@ -199,6 +199,9 @@ namespace EchoProtocol.Networking
         [Networked]
         public NetworkBool Disconnected { get; private set; }
 
+        [Networked]
+        internal NetworkBool RematchRequested { get; set; }
+
         [Networked] public NetworkBool HasObjectiveContribution { get; set; }
         [Networked] public int ObjectiveActions { get; set; }
         [Networked] public long DisconnectExpiresAtUtc { get; private set; }

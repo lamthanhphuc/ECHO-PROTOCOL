@@ -321,6 +321,7 @@ namespace EchoProtocol.Networking
 
             if (NetworkBootstrap.Instance != null
                 && NetworkBootstrap.Instance.State == NetworkSessionState.InMatch
+                && !NetworkBootstrap.Instance.HasCompletedGameplay
                 && !_expiring.Remove(player)
                 && playerObject != null)
             {
@@ -945,6 +946,20 @@ namespace EchoProtocol.Networking
                     "player-reconnect");
 
             return true;
+        }
+
+        internal bool HasLivingReconnectReservation()
+        {
+            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            foreach (var player in _playerObjects.Values)
+            {
+                if (player != null && player.IsValid
+                    && player.TryGetComponent<LobbyPlayerState>(out var state)
+                    && state.IsGameplayPlayer && state.Disconnected && state.DisconnectExpiresAtUtc > now
+                    && player.TryGetComponent<NetworkPlayerLifeState>(out var life) && life.CanInitiateAction)
+                    return true;
+            }
+            return false;
         }
 
         public bool CanReconnect(
