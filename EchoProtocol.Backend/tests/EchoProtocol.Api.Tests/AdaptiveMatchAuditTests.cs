@@ -1,8 +1,11 @@
 using System.Text.Json;
 using System.Reflection;
 using EchoProtocol.Api.DTOs.Scenarios;
+using EchoProtocol.AI.Common.AED;
 using EchoProtocol.Api.Entities;
 using EchoProtocol.Api.Services;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace EchoProtocol.Api.Tests;
@@ -102,4 +105,42 @@ public sealed class AdaptiveMatchAuditTests
         .GetMethod("IsVerifiedReceipt", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, new object[] { row })!;
 
     private static T Property<T>(object target, string name) => (T)target.GetType().GetProperty(name)!.GetValue(target)!;
+}
+
+public sealed partial class ScenarioServiceTests
+{
+    [Theory]
+    [InlineData("ABORTED")]
+    [InlineData("PENDING")]
+    public async Task AdaptiveMatchAudit_UsesCommittedPlanWhenNewerApprovalWasNotApplied(string state)
+    {
+        await using var f = await ValidV02Fixture();
+        var baseline = AEDV02Plan.Normal();
+        var proposed = baseline.With(AEDV02Key.DetectionAcquireSeconds, 1.5);
+        f.Db.AEDV02Decisions.AddRange(
+            new AEDV02Decision
+            {
+                DecisionId = Guid.NewGuid(), MatchId = f.MatchId, PhaseOrdinal = 0, DecisionPoint = "PRE_MATCH",
+                PlanRevision = 1, PlanFingerprint = baseline.Fingerprint(), PlanValuesJson = JsonSerializer.Serialize(baseline.ToArray()),
+                ApprovalStatus = "APPROVED", ApplyStatus = "APPLIED", ReceiptId = Guid.NewGuid(), EffectEventId = Guid.NewGuid(),
+                AppliedTick = 1, AppliedAtUtc = Now
+            },
+            new AEDV02Decision
+            {
+                DecisionId = Guid.NewGuid(), MatchId = f.MatchId, PhaseOrdinal = 1, DecisionPoint = "SAFE_WINDOW", WindowSequence = 1,
+                ExpectedPlanRevision = 1, PlanRevision = 2, PlanFingerprint = proposed.Fingerprint(),
+                PlanValuesJson = JsonSerializer.Serialize(proposed.ToArray()), ApprovalStatus = "APPROVED", ApplyStatus = state
+            });
+        await f.Db.SaveChangesAsync();
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var audit = await new AdaptiveMatchAuditService(f.Db, new AcceptedEvidenceRepository([]),
+            NullLogger<AdaptiveMatchAuditService>.Instance, cache).GetAsync(f.MatchId, default);
+
+        Assert.True(audit.IsSuccess, audit.Message);
+        var runtime = JsonSerializer.SerializeToElement(audit.Data, new JsonSerializerOptions(JsonSerializerDefaults.Web))
+            .GetProperty("evidence").GetProperty("runtimePlan");
+        Assert.Equal(1, runtime.GetProperty("revision").GetInt32());
+        Assert.True(runtime.GetProperty("hostApplied").GetBoolean());
+        Assert.Equal(1.25, runtime.GetProperty("values").GetProperty("DetectionAcquireSeconds").GetDouble());
+    }
 }

@@ -33,8 +33,10 @@ internal static class TelemetryV13AEDValidator
             {
                 if (!data.TryGetProperty("world", out var world)) return false;
                 if (!Complete<AEDV02WorldSample>(world) ||
-                    !CompleteArray<AEDV02PlayerSource>(world, "Players") || !CompleteArray<AEDV02ThreatSource>(world, "Stalkers") ||
-                    !CompleteArray<AEDV02ThreatSource>(world, "Minions") || !CompleteArray<AEDV02ToolSource>(world, "Tools") ||
+                    !CompleteArray<AEDV02PlayerSource>(world, "Players") ||
+                    !CompleteArray<AEDV02ThreatSource>(world, "Stalkers", nameof(AEDV02ThreatSource.DoorBlockerId)) ||
+                    !CompleteArray<AEDV02ThreatSource>(world, "Minions", nameof(AEDV02ThreatSource.DoorBlockerId)) ||
+                    !CompleteArray<AEDV02ToolSource>(world, "Tools") ||
                     !CompleteArray<AEDV02DoorSource>(world, "Doors")) return false;
                 if (world.GetProperty("Supply").ValueKind != JsonValueKind.Null &&
                     (!Complete<AEDV02SupplySource>(world.GetProperty("Supply")) ||
@@ -93,11 +95,19 @@ internal static class TelemetryV13AEDValidator
     }
     private static bool Fields(JsonElement value, string[] allowed) => value.EnumerateObject().All(x => allowed.Contains(x.Name)) &&
         value.EnumerateObject().Select(x => x.Name).Distinct(StringComparer.Ordinal).Count() == value.EnumerateObject().Count();
-    private static bool Complete<T>(JsonElement value) => value.ValueKind == JsonValueKind.Object &&
-        value.EnumerateObject().Count() == typeof(T).GetProperties().Length &&
-        typeof(T).GetProperties().Select(x => x.Name).ToHashSet(StringComparer.Ordinal).SetEquals(value.EnumerateObject().Select(x => x.Name));
-    private static bool CompleteArray<T>(JsonElement value, string key) => value.TryGetProperty(key, out var array) &&
-        array.ValueKind == JsonValueKind.Array && array.EnumerateArray().All(Complete<T>);
+    private static bool Complete<T>(JsonElement value, string? optionalField = null)
+    {
+        if (value.ValueKind != JsonValueKind.Object) return false;
+        var expected = typeof(T).GetProperties().Select(x => x.Name).ToHashSet(StringComparer.Ordinal);
+        // Older clients omit the door observation. Only that field may be absent.
+        if (optionalField != null && !value.TryGetProperty(optionalField, out _)) expected.Remove(optionalField);
+        return value.EnumerateObject().Count() == expected.Count &&
+            expected.SetEquals(value.EnumerateObject().Select(x => x.Name));
+    }
+
+    private static bool CompleteArray<T>(JsonElement value, string key, string? optionalField = null) =>
+        value.TryGetProperty(key, out var array) && array.ValueKind == JsonValueKind.Array &&
+        array.EnumerateArray().All(item => Complete<T>(item, optionalField));
     private static bool Text(JsonElement parent, string key, out string value)
     {
         value = string.Empty;

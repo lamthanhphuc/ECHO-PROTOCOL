@@ -32,6 +32,37 @@ namespace EchoProtocol.Networking.Tests
         [Serializable] private sealed class Reservation { public int Zone; public int ToolId; public string MarkerId; }
         [Serializable] private sealed class Player { public string UserId; public string HideSpotId; }
         [Serializable] private sealed class Carrier { public string ToolInstanceId; public string MinionNetworkId; public string Action; public long Tick; }
+        [Serializable] private sealed class ThreatWorld { public Threat[] Stalkers, Minions; }
+        [Serializable] private sealed class Threat { public string NetworkId, DoorBlockerId; }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void AEDV02_WorldSerializerSendsDoorBlockerOnlyWhenObserved(bool blocked)
+        {
+            var user = Guid.Parse("ea3dfd34-a9fc-4bda-928a-bc2b5af992f3");
+            const string door = "door:test";
+            var sample = new AEDV02WorldSample
+            {
+                ResolutionMode = "Adaptive", Difficulty = "Normal", Tick = 120, TickRate = 60, PhaseOrdinal = 1,
+                PhaseName = "CORE_COLLECTION", LogicalPhase = 1, Zone = 1, PlanRevision = 1,
+                PlanFingerprint = AEDV02Plan.Normal().Fingerprint(), RosterIdentity = AEDV02Plan.Hash("roster"),
+                SceneManifestFingerprint = AEDV02Plan.Hash("scene"),
+                Players = new[] { new AEDV02PlayerSource { UserId = user, LifeState = "ALIVE" } },
+                Doors = new[] { new AEDV02DoorSource { DoorId = door, State = blocked ? "CLOSED_UNLOCKED" : "OPEN" } },
+                Stalkers = new[] { new AEDV02ThreatSource { NetworkId = "stalker:1", State = "CHASE", EpisodeId = "chase:1",
+                    TargetUserId = user, Zone = 1, DoorBlockerId = blocked ? door : string.Empty } },
+                Minions = new[] { new AEDV02ThreatSource { NetworkId = "minion:1", State = "IDLE", Zone = 1 } }
+            };
+            var writer = Type.GetType("EchoProtocol.AI.AED.AEDV02SourceJson, Assembly-CSharp", true);
+            var json = (string)writer.GetMethod("World").Invoke(null, new object[] { sample });
+            var parsed = JsonUtility.FromJson<ThreatWorld>(json);
+            Assert.That(parsed.Stalkers[0].NetworkId, Is.EqualTo("stalker:1"));
+            Assert.That(parsed.Minions[0].NetworkId, Is.EqualTo("minion:1"));
+            Assert.That(parsed.Minions[0].DoorBlockerId, Is.Null.Or.Empty);
+            if (blocked) Assert.That(parsed.Stalkers[0].DoorBlockerId, Is.EqualTo(door));
+            else Assert.That(json, Does.Not.Contain("\"DoorBlockerId\""));
+            TestContext.Out.WriteLine("AEDV02_WORLD_PAYLOAD=" + json);
+        }
 
         [Test]
         public void AEDV02_CustodySerializerPreservesActualToolMinionAndTick()

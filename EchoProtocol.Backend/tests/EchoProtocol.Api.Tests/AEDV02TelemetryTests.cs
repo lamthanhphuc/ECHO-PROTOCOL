@@ -47,6 +47,55 @@ public sealed partial class TelemetryServiceTests
     private sealed class V02TraceClock(DateTime now) : TimeProvider { public override DateTimeOffset GetUtcNow() => new(now); }
 
     [Theory, Trait("Category", "AEDV02")]
+    [InlineData("legacy", true)]
+    [InlineData("blocked", true)]
+    [InlineData("missing-required", false)]
+    [InlineData("unknown-field", false)]
+    [InlineData("open-door", false)]
+    [InlineData("null-door", false)]
+    public async Task V02_Ingestion_OnlyDoorObservationMayBeOmittedFromThreat(string mode, bool accepted)
+    {
+        var repo = new FakeTelemetryEventRepository();
+        var batch = CreateMatchStarted(researchCaptureEnabled: true);
+        var match = batch.Events[0].MatchId;
+        batch.Events.Add(CreatePhaseStarted(match, 2));
+        var item = V02Telemetry(match, "WORLD");
+        var json = JsonNode.Parse(item.ValueJson.GetRawText())!;
+        var world = json["data"]!["world"]!;
+        var userId = world["Players"]![0]!["UserId"]!.GetValue<string>();
+        var stalker = JsonSerializer.SerializeToNode(new AEDV02ThreatSource
+        {
+            NetworkId = "stalker:1", State = "CHASE", EpisodeId = "chase:1", TargetUserId = Guid.Parse(userId), Zone = 1,
+            DoorBlockerId = "door"
+        })!.AsObject();
+        var minion = JsonSerializer.SerializeToNode(new AEDV02ThreatSource { NetworkId = "minion:1", State = "IDLE", Zone = 1 })!.AsObject();
+        if (mode != "blocked" && mode != "open-door" && mode != "null-door")
+        {
+            stalker.Remove("DoorBlockerId");
+            minion.Remove("DoorBlockerId");
+        }
+        if (mode == "missing-required") stalker.Remove("State");
+        if (mode == "unknown-field") stalker["Untrusted"] = true;
+        if (mode == "null-door") stalker["DoorBlockerId"] = null;
+        world["Stalkers"] = new JsonArray(stalker);
+        world["Minions"] = new JsonArray(minion);
+        world["Doors"] = new JsonArray(new JsonObject { ["DoorId"] = "door", ["State"] = mode == "open-door" ? "OPEN" : "CLOSED_UNLOCKED" });
+        item.ValueJson = JsonSerializer.SerializeToElement(json);
+        batch.Events.Add(item);
+
+        var result = await CreateService(repo).IngestBatchAsync(batch, Guid.NewGuid(), CancellationToken.None);
+
+        Assert.True(result.IsSuccess, result.Message);
+        Assert.Equal(accepted ? TelemetryAckStatuses.Accepted : TelemetryAckStatuses.PermanentlyRejected, result.Data!.Items[2].Status);
+        if (accepted)
+        {
+            var stored = Assert.Single(repo.InsertedEvents, x => x.Id == item.Id);
+            var sample = JsonSerializer.Deserialize<AEDV02WorldSample>(stored.ValueJson["data"]["world"].ToJson())!;
+            Assert.Equal(mode == "blocked" ? "door" : string.Empty, Assert.Single(sample.Stalkers).DoorBlockerId);
+        }
+    }
+
+    [Theory, Trait("Category", "AEDV02")]
     [InlineData("EXCLUSION", "NONE", false)]
     [InlineData("EXCLUSION", "TRUST_ME", false)]
     [InlineData("SEAL", "VERIFIED", false)]

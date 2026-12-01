@@ -126,13 +126,18 @@ namespace EchoProtocol.AI.AED
                 .AddNumber("TargetX", clue.TargetX).AddNumber("TargetY", clue.TargetY).AddNumber("TargetZ", clue.TargetZ).AddNumber("ObservedDistance", clue.ObservedDistance)
                 .AddNumber("PlayerX", clue.PlayerX).AddNumber("PlayerY", clue.PlayerY).AddNumber("PlayerZ", clue.PlayerZ).ToJson();
         }
-        private static TelemetryJsonObject Threat(AEDV02ThreatSource x) => Position(new TelemetryJsonObject().AddString("NetworkId", x.NetworkId)
-            .AddString("State", x.State).AddString("EpisodeId", x.EpisodeId).AddString("TargetUserId", x.TargetUserId?.ToString("D"))
-            .AddNumberArray("ConsumerValues", x.ConsumerValues)
-            .AddString("JammerBlockerId", x.JammerBlockerId).AddNumber("JammerProgress", x.JammerProgress)
-            .AddString("InvestigationNoiseId", x.InvestigationNoiseId).AddNumber("DestinationX", x.DestinationX)
-            .AddNumber("DestinationY", x.DestinationY).AddNumber("DestinationZ", x.DestinationZ)
-            .AddInteger("Zone", x.Zone), x.X, x.Y, x.Z);
+        private static TelemetryJsonObject Threat(AEDV02ThreatSource x)
+        {
+            var threat = new TelemetryJsonObject().AddString("NetworkId", x.NetworkId)
+                .AddString("State", x.State).AddString("EpisodeId", x.EpisodeId).AddString("TargetUserId", x.TargetUserId?.ToString("D"))
+                .AddNumberArray("ConsumerValues", x.ConsumerValues)
+                .AddString("JammerBlockerId", x.JammerBlockerId).AddNumber("JammerProgress", x.JammerProgress)
+                .AddString("InvestigationNoiseId", x.InvestigationNoiseId).AddNumber("DestinationX", x.DestinationX)
+                .AddNumber("DestinationY", x.DestinationY).AddNumber("DestinationZ", x.DestinationZ).AddInteger("Zone", x.Zone);
+            // An empty observation keeps the legacy payload shape.
+            if (x.DoorBlockerId.Length != 0) threat.AddString("DoorBlockerId", x.DoorBlockerId);
+            return Position(threat, x.X, x.Y, x.Z);
+        }
         private static TelemetryJsonObject ScanTarget(AEDV02ScanCandidate c) => Position(new TelemetryJsonObject().AddInteger("LocalId", c.LocalId)
             .AddString("Identity", c.Identity).AddString("Kind", c.Kind).AddBoolean("Available", c.Available).AddBoolean("Moving", c.Moving)
             .AddBoolean("Occluded", c.Occluded).AddNumber("Speed", c.Speed), c.X, c.Y, c.Z);

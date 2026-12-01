@@ -93,9 +93,13 @@ public sealed class ProfileTuningService(AppDbContext db, IOptions<PlayerAIProfi
         if (!await db.MatchResults.AnyAsync(x => x.MatchId == matchId && x.Match.Status == MatchAuthorityStatus.Ended &&
             x.Match.MatchDataPolicy != RemoteFixedBalanceContract.TestOnly, ct))
             return ServiceResult<object>.Failure("Không tìm thấy trận đủ điều kiện xử lý hồ sơ.", ErrorCodes.NotFound);
+        var published = (await LatestAsync(db, ct))?.Version;
         var changed = await db.MatchProfileProcessingJobs.Where(x => x.MatchId == matchId &&
             (x.Status == "FAILED" || x.Status == "COMPLETED") && x.LeaseExpiresAtUtc == null)
-            .ExecuteUpdateAsync(update => update.SetProperty(x => x.Status, "PENDING").SetProperty(x => x.Attempts, 0)
+            .ExecuteUpdateAsync(update => update.SetProperty(x => x.ProfileTuningVersion, x =>
+                    x.Status == "FAILED" && x.LastError == ErrorCodes.AIProfilePolicyNotConfigured && x.ProfileTuningVersion == null
+                        ? published : x.ProfileTuningVersion)
+                .SetProperty(x => x.Status, "PENDING").SetProperty(x => x.Attempts, 0)
                 .SetProperty(x => x.LastError, "").SetProperty(x => x.NextAttemptAtUtc, clock.GetUtcNow().UtcDateTime), ct);
         return changed == 1 ? ServiceResult<object>.Success(new { matchId, Status = "PENDING" })
             : ServiceResult<object>.Failure("Tác vụ chưa thể đưa lại vào hàng đợi.", ErrorCodes.Conflict);

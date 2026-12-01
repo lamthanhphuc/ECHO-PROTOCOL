@@ -124,7 +124,9 @@ public sealed class AdaptiveMatchAuditService(AppDbContext db, ITelemetryEventRe
                 ApplyReceipt = x.ReceiptId == null ? null : new { x.ReceiptId, x.EffectEventId, x.AppliedTick, x.AppliedAtUtc }
             };
         }).ToArray();
-        var latestPlanRow = ledger.LastOrDefault(x => x.ApprovalStatus == "APPROVED");
+        var latestAppliedRevision = decisions.LastOrDefault(x => x.HostAppliedRevision.HasValue)?.HostAppliedRevision;
+        var latestPlanRow = latestAppliedRevision.HasValue
+            ? ledger.Single(x => x.PlanRevision == latestAppliedRevision.Value) : null;
         var latestPlanValues = latestPlanRow == null ? null : ReadPlanValues(latestPlanRow);
         var ordinarySupport = 0; var emergencySupport = 0;
         foreach (var row in ledger.Where(x => x.ApprovalStatus == "APPROVED" && x.ApplyStatus != "ABORTED" && x.ChangedKey == "SupportTool"))
@@ -137,10 +139,8 @@ public sealed class AdaptiveMatchAuditService(AppDbContext db, ITelemetryEventRe
             }
             catch (JsonException) { }
         }
-        var latestHostApplied = latestPlanRow != null && (latestPlanRow.ApplyStatus is "APPLIED" or "FAILED_EFFECT" ||
-            latestPlanRow.ApplyStatus == "PENDING" && accepted is not null && AEDV02DecisionService.HasAcceptedCommit(accepted, latestPlanRow, null));
         var evidence = BuildEvidenceDiagnostics(latestSource, latestPlanRow, latestPlanValues,
-            new AdaptiveSupportEvidence(ordinarySupport, emergencySupport), latestHostApplied);
+            new AdaptiveSupportEvidence(ordinarySupport, emergencySupport), latestPlanRow != null);
         var profile = await db.MatchProfileProcessingJobs.AsNoTracking().Where(x => x.MatchId == matchId)
             .Select(x => new { x.Status, x.Attempts, x.LastError, x.NextAttemptAtUtc, x.ProfileTuningVersion }).SingleOrDefaultAsync(ct);
         var mayReprocess = match.Status == MatchAuthorityStatus.Ended && match.MatchDataPolicy != RemoteFixedBalanceContract.TestOnly &&

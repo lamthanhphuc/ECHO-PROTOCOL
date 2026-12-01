@@ -20,6 +20,7 @@ public sealed partial class AEDV02SourceVerifier
             x.ValueJson["context"]["phase"] == last.Sample.PhaseName).ToArray();
         var references = frames.SelectMany(frame => frame.Sample.Stalkers.Where(x => x.InvestigationNoiseId.Length != 0)
             .Select(stalker => (Frame: frame, Stalker: stalker))).ToArray();
+        var reachability = AEDV02ResourcePlacement.CreateReachabilityCache(manifest);
         var noiseActions = new Dictionary<string, TelemetryEventDocument>();
         foreach (var noiseId in references.Select(x => x.Stalker.InvestigationNoiseId).Distinct())
         {
@@ -48,7 +49,7 @@ public sealed partial class AEDV02SourceVerifier
                     observation.Frame.Event.Ts - noise.Ts > TimeSpan.FromSeconds(12) ||
                     noise.ValueJson["context"]["authorityTick"].ToInt64() > world.Tick ||
                     Distance(goal[0], goal[1], goal[2], nx, ny, nz) > AEDV02PilotOpportunities.NoiseProjectionRadius + .000001 ||
-                    !manifest.HasReachableGeometry(new[] { stalker.X, stalker.Y, stalker.Z }, goal, world.Doors)) return false;
+                    reachability(new[] { stalker.X, stalker.Y, stalker.Z }, goal, world.Doors) != true) return false;
             }
         }
         var outcomes = new Dictionary<string, AEDV02ResolvedOpportunity>();

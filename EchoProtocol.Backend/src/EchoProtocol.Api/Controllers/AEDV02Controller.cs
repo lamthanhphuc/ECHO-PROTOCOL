@@ -83,8 +83,7 @@ public sealed class AEDV02Controller(AppDbContext db, AEDV02SourceVerifier sourc
         var policy = config?.Pilot ?? AdaptiveConfigurationService.DefaultPilot;
         var result = await sources.VerifyAsync(matchId, request, ct);
         var sourceStatus = !result.IsSuccess ? result.Message :
-            !result.Data!.PressureComplete ? "HOLD_INSUFFICIENT_EVIDENCE" :
-            !result.Data.SafeWindow ? "HOLD_SAFE_WINDOW_CLOSED" : null;
+            !result.Data!.SafeWindow ? "HOLD_SAFE_WINDOW_CLOSED" : null;
         var key = AdaptiveSourceStatus.CacheKey(matchId);
         if (sourceStatus is null)
             cache.Remove(key);
