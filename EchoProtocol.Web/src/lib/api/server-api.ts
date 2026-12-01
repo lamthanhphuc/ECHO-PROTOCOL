@@ -51,6 +51,9 @@ async function authorized<T>(path: string, init?: { method?: string; body?: unkn
 }
 
 export const playerApi = {
+  avatar: () => authorized<{ pixels: string }>("/api/player/me/avatar"),
+  updateAvatar: (pixels: string) => authorized<{ pixels: string }>("/api/player/me/avatar", { method: "PUT", body: { pixels } }),
+  deleteAvatar: () => authorized<{ pixels: string }>("/api/player/me/avatar", { method: "DELETE" }),
   reconcileCosmetics: () => authorized<ProgressionCosmetic[]>("/api/player/cosmetics/reconcile", { method: "POST", body: {} }),
   equipCosmetic: (request: { category: string; rewardKey: string | null }) =>
     authorized<ProgressionCosmetic[]>("/api/player/cosmetics/equip", { method: "POST", body: request }),

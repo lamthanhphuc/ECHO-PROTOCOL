@@ -32,8 +32,8 @@ const aboutFeatures = [
     description: "Tiến vào vùng phong tỏa một mình hoặc lập đội tối đa 4 người. Khi có đồng đội, hãy chia nhau tìm vật phẩm, phối hợp hoàn thành nhiệm vụ và ứng cứu nhau khi nguy hiểm ập đến.",
   },
   {
-    title: "Hai giao thức, hai cơn ác mộng",
-    description: "Trong Khám phá, khôi phục các hệ thống thiết yếu để mở đường sơ tán. Trong Thanh trừng, truy tìm và tiêu hủy những sinh vật bất thường trước khi cả đội bị dồn vào đường cùng.",
+    title: "Ba chế độ chơi, hai môi trường",
+    description: "Khám phá: khôi phục hệ thống để sơ tán. Thanh trừng: săn và tiêu diệt sinh vật bất thường. Thu hồi: tìm, vận chuyển và đưa phế liệu về điểm tập kết.",
   },
   {
     title: "Luôn có thứ đang săn đuổi",
@@ -55,7 +55,7 @@ export default function Home() {
           <nav className={styles.nav} aria-label="Trang chủ">
             <a href="#about">Giới thiệu</a>
             <a href="#story">Cốt truyện</a>
-            <a href="#maps">Bản đồ</a>
+            <a href="#maps">Môi trường</a>
             <a href="#operators">Nhân vật</a>
             <a href="#gallery">Trưng bày</a>
           </nav>

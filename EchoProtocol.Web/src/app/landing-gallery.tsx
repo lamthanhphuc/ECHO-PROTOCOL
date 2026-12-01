@@ -8,7 +8,16 @@ const photos = [
   ["main-menu", "Menu chính"], ["lobby", "Phòng chờ"],
   ...[1, 2, 3, 4].map((n) => [`research-${n}`, `Cơ sở nghiên cứu · ${n}`]),
   ...[1, 2, 3, 4].map((n) => [`flooded-${n}`, `Vùng ngập · ${n}`]),
-  ["stalker-v2", "Quái vật rình rập"], ["lizard", "Quái vật bò sát"],
+  ["gallery-stalker-dec01", "Quái vật rình rập"], ["lizard", "Quái vật bò sát"],
+  ["gallery-flooded-alien-dec01", "Vùng ngập · Chạm trán alien"],
+  ["expedition-solo-ranking", "Bảng xếp hạng · Khám phá solo"],
+  ["gallery-flooded-furnace-dec01", "Vùng ngập · Lò thiêu"],
+  ["gallery-flooded-ship-dec01", "Vùng ngập · Tàu"],
+  ["cursed-priest-customization", "Tùy chỉnh · Cursed Priest"],
+  ["soul-eater-pet", "Thú cưng · Soul Eater"],
+  ["noise-maker-tool", "Công cụ · Noise Maker"],
+  ["gallery-research-panel-a-dec01", "Cơ sở nghiên cứu · Bảng điều khiển A"],
+  ["gallery-research-station-dec01", "Cơ sở nghiên cứu · Trạm làm việc"],
 ];
 const title = "ECHO PROTOCOL: RESEARCH FACILITY";
 

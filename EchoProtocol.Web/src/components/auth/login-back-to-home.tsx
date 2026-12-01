@@ -4,11 +4,15 @@ import { useEffect } from "react";
 
 export function LoginBackToHome() {
   useEffect(() => {
-    const url = window.location.href;
+    const loginUrl = window.location.href;
     if (!window.history.state?.loginBackToHome) {
-      window.history.pushState({ ...window.history.state, loginBackToHome: true }, "", url);
+      const loginState = window.history.state;
+      window.history.replaceState({ loginLandingEntry: true }, "", "/");
+      window.history.pushState({ ...loginState, loginBackToHome: true }, "", loginUrl);
     }
-    const goHome = () => window.location.replace("/");
+    const goHome = (event: PopStateEvent) => {
+      if (event.state?.loginLandingEntry) window.location.replace("/");
+    };
     window.addEventListener("popstate", goHome);
     return () => window.removeEventListener("popstate", goHome);
   }, []);

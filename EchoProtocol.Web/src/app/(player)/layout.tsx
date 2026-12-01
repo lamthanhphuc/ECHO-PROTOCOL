@@ -3,11 +3,11 @@ import { requireSession } from "@/lib/auth/session";
 import { PortalShell } from "@/components/layout/portal-shell";
 
 const items = [
-  { href: "/dashboard", label: "Tổng quan" },
-  { href: "/wallet", label: "Ví của tôi" },
-  { href: "/wallet/history", label: "Lịch sử thanh toán" },
-  { href: "/wallet/history/purchases", label: "Lịch sử mua vật phẩm" },
-  { href: "/profile", label: "Hồ sơ" },
+  { href: "/dashboard", label: "Tổng quan", group: "Tài khoản" },
+  { href: "/profile", label: "Hồ sơ", group: "Tài khoản" },
+  { href: "/wallet", label: "Ví", group: "Giao dịch" },
+  { href: "/wallet/history", label: "Lịch sử nạp xu", group: "Giao dịch" },
+  { href: "/wallet/history/purchases", label: "Vật phẩm đã mua", group: "Giao dịch" },
 ];
 
 export default async function PlayerLayout({ children }: { children: ReactNode }) {

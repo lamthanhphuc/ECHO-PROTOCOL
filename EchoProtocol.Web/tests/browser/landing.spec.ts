@@ -3,15 +3,18 @@ import { expect, test } from "@playwright/test";
 test("landing navigation, maps and gallery work by keyboard and pointer", async ({ page }) => {
   await page.goto("/");
   const header = page.locator("header");
-  await header.getByRole("link", { name: "Bản đồ" }).click();
+  await header.getByRole("link", { name: "Môi trường" }).click();
   await expect(page).toHaveURL(/#maps$/);
   await expect.poll(async () => Math.round((await header.boundingBox())!.y)).toBe(0);
 
   const maps = page.locator("#maps");
-  await maps.getByRole("button", { name: "Bản đồ tiếp theo" }).click();
+  await maps.getByRole("button", { name: "Môi trường tiếp theo" }).click();
   await expect(maps.getByRole("heading", { name: "Vùng ngập" })).toBeVisible();
   await maps.getByRole("button", { name: "Ảnh 5 / 5", exact: true }).click();
   await expect(maps.getByRole("img", { name: "Quái vật bò sát" })).toBeVisible();
+
+  await maps.getByRole("button", { name: "Môi trường tiếp theo" }).click();
+  await expect(maps.getByRole("heading", { name: "Vùng ngập · Săn alien" })).toBeVisible();
 
   await header.getByRole("link", { name: "Trưng bày" }).click();
   const gallery = page.locator("#gallery");
@@ -40,9 +43,9 @@ test("landing navigation, maps and gallery work by keyboard and pointer", async 
 test("landing fits a narrow phone viewport", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto("/");
-  await page.locator("header").getByRole("link", { name: "Bản đồ" }).click();
+  await page.locator("header").getByRole("link", { name: "Môi trường" }).click();
   await expect(page).toHaveURL(/#maps$/);
-  await page.getByRole("button", { name: "Bản đồ tiếp theo" }).click();
+  await page.getByRole("button", { name: "Môi trường tiếp theo" }).click();
   await expect(page.getByRole("heading", { name: "Vùng ngập" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });
@@ -50,12 +53,14 @@ test("landing fits a narrow phone viewport", async ({ page }) => {
 test("browser Back from login always opens the landing page", async ({ page }) => {
   await page.goto("/admin");
   await expect(page).toHaveURL(/\/login\?next=%2Fadmin/);
+  await page.waitForFunction(() => history.state?.loginBackToHome === true);
   await page.goBack();
   await expect(page).toHaveURL("/");
 
   await page.goto("/");
   await page.locator("header").getByRole("link", { name: "Đăng nhập" }).click();
   await expect(page).toHaveURL(/\/login$/);
+  await page.waitForFunction(() => history.state?.loginBackToHome === true);
   await page.goBack();
   await expect(page).toHaveURL("/");
 });

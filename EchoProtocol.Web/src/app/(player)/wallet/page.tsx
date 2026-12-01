@@ -15,7 +15,7 @@ export default async function WalletPage({ searchParams }: { searchParams: Promi
   const selectedItem = catalog.items.find((item) => item.productReference === product);
   const visibleItems = selectedItem ? [selectedItem] : catalog.items;
   return <>
-    <PageHeader eyebrow="Khu người chơi" title="Ví của tôi" description="Số dư được cập nhật sau khi thanh toán được xác nhận." />
+    <PageHeader title="Ví" description="Xu được cộng khi thanh toán được xác nhận." />
     <Panel className="overflow-hidden">
       <p className="muted text-sm">Số dư hiện tại</p>
       <p className="page-title mt-3 text-4xl font-bold text-white">{formatNumber(profile.walletBalance)} <span className="text-lg text-amber-200">xu</span></p>
