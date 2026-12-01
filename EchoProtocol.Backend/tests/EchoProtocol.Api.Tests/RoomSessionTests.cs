@@ -1,4 +1,5 @@
 using EchoProtocol.Api.Data;
+using EchoProtocol.Api.Common;
 using EchoProtocol.Api.DTOs.MatchAuthority;
 using EchoProtocol.Api.Entities;
 using EchoProtocol.Api.Enums;
@@ -11,6 +12,56 @@ namespace EchoProtocol.Api.Tests;
 
 public sealed class RoomSessionTests
 {
+    [Fact]
+    public async Task CompletedRoomCanTransferToRosterMemberWithoutChangingTheEndedMatch()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var host = AddPlayer("old-host");
+        var successor = AddPlayer("new-host");
+        var stranger = AddPlayer("stranger");
+        await db.SaveChangesAsync();
+        var rooms = new RoomSessionService(db);
+        var roomId = (await rooms.CreateAsync(host, new CreateRoomRequest(Guid.NewGuid(), "handoff", "asia"), default)).Data!.RoomInstanceId;
+        var matchId = (await rooms.PrepareMatchAsync(host, roomId, new PrepareRoomMatchRequest(Guid.NewGuid(), 2), default)).Data!.MatchId;
+        Assert.True((await rooms.ActivateAsync(host, roomId, new ActivateRoomRequest("asia"), default)).IsSuccess);
+        Assert.True((await rooms.ConfirmPublicationAsync(host, roomId, matchId, default)).IsSuccess);
+        var match = await db.MatchAuthorityBindings.SingleAsync(item => item.MatchId == matchId);
+        match.Status = MatchAuthorityStatus.Ended;
+        db.Add(new MatchPlayerBinding { Id = Guid.NewGuid(), MatchId = matchId, UserId = successor,
+            FusionActorNumber = 2, Participated = true });
+        await db.SaveChangesAsync();
+
+        Assert.Equal(ErrorCodes.MatchAuthorityTakeoverNotReady,
+            (await rooms.SyncHostAfterTakeoverAsync(successor, roomId, default, matchId)).ErrorCode);
+        var room = await db.RoomSessions.SingleAsync(item => item.Id == roomId);
+        room.LeaseExpiresAtUtc = DateTime.UtcNow.AddSeconds(-1);
+        await db.SaveChangesAsync();
+        Assert.False((await rooms.SyncHostAfterTakeoverAsync(stranger, roomId, default, matchId)).IsSuccess);
+        Assert.False((await rooms.SyncHostAfterTakeoverAsync(successor, roomId, default, Guid.NewGuid())).IsSuccess);
+        Assert.True((await rooms.SyncHostAfterTakeoverAsync(successor, roomId, default, matchId)).IsSuccess);
+        Assert.True((await rooms.SyncHostAfterTakeoverAsync(successor, roomId, default, matchId)).IsSuccess);
+        Assert.True((await rooms.ActivateAsync(successor, roomId, new ActivateRoomRequest(""), default)).IsSuccess);
+        Assert.False((await rooms.ActivateAsync(successor, roomId, new ActivateRoomRequest("eu"), default)).IsSuccess);
+        Assert.Equal(host, match.HostUserId);
+        Assert.Equal(MatchAuthorityStatus.Ended, match.Status);
+
+        var next = await rooms.PrepareMatchAsync(successor, roomId, new PrepareRoomMatchRequest(Guid.NewGuid(), 2), default);
+        Assert.True(next.IsSuccess);
+        Assert.NotEqual(matchId, next.Data!.MatchId);
+        Assert.False((await rooms.SyncHostAfterTakeoverAsync(successor, roomId, default, matchId)).IsSuccess);
+
+        Guid AddPlayer(string name)
+        {
+            var id = Guid.NewGuid();
+            db.Users.Add(new User { Id = id, Username = name, Email = name + "@test.invalid", PasswordHash = "hash",
+                Role = UserRole.PLAYER, Status = UserStatus.ACTIVE });
+            return id;
+        }
+    }
+
     [Fact]
     public async Task RoomSurvivesMatchesAndCloseRevokesItsCurrentMatch()
     {

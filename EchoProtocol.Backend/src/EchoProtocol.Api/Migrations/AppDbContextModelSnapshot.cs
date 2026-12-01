@@ -979,6 +979,10 @@ namespace EchoProtocol.Api.Migrations
                     b.Property<Guid?>("RoomSessionId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("SalvageRulesVersion")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
                     b.Property<DateTime?>("StartedAtUtc")
                         .HasColumnType("timestamp with time zone");
 

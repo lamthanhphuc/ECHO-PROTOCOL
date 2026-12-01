@@ -29,8 +29,8 @@ public sealed class RoomSessionsController(RoomSessionService rooms) : Controlle
         Respond(await rooms.ReleaseAsync(UserId, id, ct));
 
     [HttpPost("{id:guid}/sync-host")]
-    public async Task<IActionResult> SyncHost(Guid id, CancellationToken ct) =>
-        Respond(await rooms.SyncHostAfterTakeoverAsync(UserId, id, ct));
+    public async Task<IActionResult> SyncHost(Guid id, CancellationToken ct, [FromQuery] Guid? completedMatchId = null) =>
+        Respond(await rooms.SyncHostAfterTakeoverAsync(UserId, id, ct, completedMatchId));
 
     [HttpPost("{id:guid}/matches")]
     public async Task<IActionResult> PrepareMatch(Guid id, PrepareRoomMatchRequest request, CancellationToken ct) =>

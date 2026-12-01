@@ -46,6 +46,7 @@ public sealed class MatchRosterPlayerResponse
 public sealed class StartMatchAuthorityRequest
 {
     public bool SupportsSalvageDaily { get; set; }
+    public bool SupportsSalvageRunRules { get; set; }
 
     [StringLength(64)]
     public string? MapId { get; set; }

@@ -150,7 +150,9 @@ public sealed class MatchResultService : IMatchResultService
                 try
                 {
                     using var document=JsonDocument.Parse(checkpoint.StateJson);
-                    if(!SalvageDailyCheckpoint.Valid(document.RootElement,request)||checkpoint.Failed!=request.SalvageRunFailed)
+                    var rules = document.RootElement.TryGetProperty("rulesJson", out var savedRules)
+                        ? SalvageRunRules.Read(savedRules.GetString()) : null;
+                    if(!SalvageDailyCheckpoint.Valid(document.RootElement,request,rules)||checkpoint.Failed!=request.SalvageRunFailed)
                         return Failure("Daily result does not match checkpoint",ErrorCodes.MatchResultInvalidPayload);
                 }
                 catch(JsonException){return Failure("Invalid daily checkpoint",ErrorCodes.MatchResultInvalidPayload);}
@@ -366,10 +368,12 @@ public sealed class MatchResultService : IMatchResultService
         try
         {
             using var document = JsonDocument.Parse(checkpointJson);
-            return document.RootElement.ValueKind == JsonValueKind.Object
-                && document.RootElement.TryGetProperty("cycle", out var cycle)
-                && cycle.ValueKind == JsonValueKind.Number && cycle.TryGetInt32(out int level)
-                && level > 0 ? (document.RootElement.TryGetProperty("version",out var version) && version.GetInt32()==2 ? Math.Max(0,level-1)+(document.RootElement.TryGetProperty("completed",out var done)&&done.GetBoolean()&&document.RootElement.TryGetProperty("sold",out var sold)&&document.RootElement.TryGetProperty("quota",out var quota)&&sold.GetInt32()>=quota.GetInt32()?1:0) : level) : null;
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("cycle", out var cycle)
+                || cycle.ValueKind != JsonValueKind.Number || !cycle.TryGetInt32(out int level) || level < 1) return null;
+            if (!root.TryGetProperty("version", out var version) || version.GetInt32() != 2) return level;
+
+            return SalvageDailyCheckpoint.LeaderboardDays(root);
         }
         catch (JsonException) { return null; }
     }

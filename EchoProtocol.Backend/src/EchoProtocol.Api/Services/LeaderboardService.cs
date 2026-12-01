@@ -33,11 +33,9 @@ public sealed class LeaderboardService : ILeaderboardService
         var eligible = _db.MatchResults.AsNoTracking().Where(result =>
             result.Match.MapId == mapId
             && result.Match.Difficulty == difficulty);
-        // Salvage opts out of shared analytics even in Release. Its own policy and
-        // debug flag distinguish eligible runs without changing that data policy.
+        // Salvage uses its own reward policy without changing its analytics policy.
         eligible = salvage
             ? eligible.Where(result => result.SalvageReachedLevel > 0
-                && result.SalvageUsedDebugCheats == false
                 && result.Match.RewardPolicyVersion == salvagePolicy
                 && (salvageDays || result.SalvageCompletedDays > 0))
             : eligible.Where(result => result.Match.MatchDataPolicy == RemoteFixedBalanceContract.Standard

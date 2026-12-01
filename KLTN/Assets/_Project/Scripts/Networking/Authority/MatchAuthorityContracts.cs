@@ -132,6 +132,7 @@ namespace EchoProtocol.Networking.Authority
         public string mapId;
         public string difficulty;
         public bool supportsSalvageDaily;
+        public bool supportsSalvageRunRules;
     }
 
     [Serializable]

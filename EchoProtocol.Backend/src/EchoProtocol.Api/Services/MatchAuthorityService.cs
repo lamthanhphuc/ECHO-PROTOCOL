@@ -552,6 +552,8 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
         var mapId = (v2Request?.MapId ?? legacyRequest?.MapId)?.Trim();
         var difficulty = (v2Request?.Difficulty ?? legacyRequest?.Difficulty)?.Trim().ToUpperInvariant();
         var mode = v2Request?.ResolutionMode?.Trim().ToUpperInvariant();
+        if (mode == "ADAPTIVE" && (mapId != "SciFi" || difficulty != "NORMAL"))
+            mode = "FIXED";
         var source = v2Request?.BalanceSource?.Trim().ToUpperInvariant();
         var autoSource = source == "AUTO";
         var protocol = v2Request?.BalanceProtocolVersion?.Trim();
@@ -768,6 +770,12 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
         if(MatchContentCatalog.IsSalvage(mapId))
         {
             bool daily = legacyRequest?.SupportsSalvageDaily == true;
+            if (daily && legacyRequest?.SupportsSalvageRunRules == true)
+            {
+                match.SalvageRulesVersion = await _db.RemoteFixedBalanceVersions.AsNoTracking()
+                    .Where(x => x.MapId == MatchContentCatalog.SalvageMap && x.ProtocolVersion == SalvageRunRules.Protocol && x.IsActive)
+                    .Select(x => x.Version).SingleOrDefaultAsync(cancellationToken) ?? SalvageRunRules.Day30Version;
+            }
             match.RewardPolicyVersion = daily ? SalvageDailyRewardPolicy.PolicyVersion : SalvageRewardPolicy.PolicyVersion;
             match.ProgressionPolicyVersion = daily ? SalvageDailyProgressionPolicy.PolicyVersion : SalvageProgressionPolicy.PolicyVersion;
             match.RewardConfigurationJson = daily

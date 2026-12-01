@@ -26,7 +26,8 @@ public sealed partial class RemoteFixedBalanceAdminService(
 
         var versions = db.RemoteFixedBalanceVersions.AsNoTracking();
         if (query.ActiveOnly) versions = versions.Where(x => x.IsActive);
-        if (map != null) versions = versions.Where(x => x.MapId == map);
+        versions = map != null ? versions.Where(x => x.MapId == map)
+            : versions.Where(x => x.MapId != MatchContentCatalog.SalvageMap);
         if (difficulty != null) versions = versions.Where(x => x.Difficulty == difficulty);
         return ServiceResult<AdminPagedResponse<RemoteFixedVersionResponse>>.Success(
             await PageAsync(versions.OrderByDescending(x => x.CreatedAtUtc).ThenBy(x => x.Version)
@@ -45,17 +46,21 @@ public sealed partial class RemoteFixedBalanceAdminService(
         Guid adminUserId, CreateRemoteFixedVersionRequest request, CancellationToken ct)
     {
         var version = request.Version.Trim();
-        if (string.Equals(version, "DEFAULT", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(version, "DEFAULT", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(version, SalvageRunRules.Day30Version, StringComparison.OrdinalIgnoreCase))
             return Invalid<RemoteFixedVersionDetailResponse>("Default là cấu hình có sẵn trong Unity.");
         var map = request.MapId.Trim();
         var difficulty = request.Difficulty.Trim().ToUpperInvariant();
+        var salvage = MatchContentCatalog.IsSalvage(map);
+        var salvageRules = salvage ? SalvageRunRules.Read(request.SnapshotJson) : null;
         if (version.Length is < 1 or > 80 || !VersionPattern().IsMatch(version))
             return Invalid<RemoteFixedVersionDetailResponse>("Version must start with a letter or digit and contain only letters, digits, '.', '_' or '-'.");
-        if (!Maps.Contains(map)) return Invalid<RemoteFixedVersionDetailResponse>("Unsupported map.");
+        if (!Maps.Contains(map) && !salvage) return Invalid<RemoteFixedVersionDetailResponse>("Unsupported map.");
         if (!Difficulties.Contains(difficulty)) return Invalid<RemoteFixedVersionDetailResponse>("Unsupported difficulty.");
-        if (!RemoteFixedBalanceContract.IsValidSnapshot(request.SnapshotJson, map, allowRetiredFields: false))
+        if (salvage ? salvageRules == null || difficulty != "NORMAL"
+            : !RemoteFixedBalanceContract.IsValidSnapshot(request.SnapshotJson, map, allowRetiredFields: false))
             return Invalid<RemoteFixedVersionDetailResponse>("Invalid gameplay balance snapshot for this map.");
-        if (RemoteFixedBalanceContract.GameVersion(request.SnapshotJson) is { } build && !settings.Value.RemoteFixedGameVersions.Contains(build))
+        if (!salvage && RemoteFixedBalanceContract.GameVersion(request.SnapshotJson) is { } build && !settings.Value.RemoteFixedGameVersions.Contains(build))
             return Invalid<RemoteFixedVersionDetailResponse>("Unity build is outside the registered compatibility list.");
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
@@ -63,12 +68,14 @@ public sealed partial class RemoteFixedBalanceAdminService(
             return Conflict<RemoteFixedVersionDetailResponse>("Version already exists.");
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
+        if (salvageRules != null) salvageRules.FixedProgression = true;
+        var snapshot = salvageRules?.Serialize() ?? request.SnapshotJson;
         var item = new RemoteFixedBalanceVersion
         {
             Version = version, MapId = map, Difficulty = difficulty,
-            ProtocolVersion = RemoteFixedBalanceContract.ProtocolVersion,
-            SnapshotJson = request.SnapshotJson,
-            ContentHash = RemoteFixedBalanceContract.ComputeHash(request.SnapshotJson),
+            ProtocolVersion = salvage ? SalvageRunRules.Protocol : RemoteFixedBalanceContract.ProtocolVersion,
+            SnapshotJson = snapshot,
+            ContentHash = RemoteFixedBalanceContract.ComputeHash(snapshot),
             IsActive = false, CreatedAtUtc = now
         };
         db.RemoteFixedBalanceVersions.Add(item);
@@ -101,7 +108,8 @@ public sealed partial class RemoteFixedBalanceAdminService(
         var pagination = ValidateQuery(query, out var map, out var difficulty);
         if (pagination != null) return ServiceResult<AdminPagedResponse<RemoteFixedAuditResponse>>.Failure(pagination, ErrorCodes.ValidationError);
         var history = db.RemoteFixedBalanceAuditEntries.AsNoTracking();
-        if (map != null) history = history.Where(x => x.MapId == map);
+        history = map != null ? history.Where(x => x.MapId == map)
+            : history.Where(x => x.MapId != MatchContentCatalog.SalvageMap);
         if (difficulty != null) history = history.Where(x => x.Difficulty == difficulty);
         return ServiceResult<AdminPagedResponse<RemoteFixedAuditResponse>>.Success(
             await PageAsync(history.OrderByDescending(x => x.CreatedAtUtc).ThenByDescending(x => x.Id)
@@ -130,13 +138,15 @@ public sealed partial class RemoteFixedBalanceAdminService(
         if (reason.Length is < 1 or > 500) return Invalid<RemoteFixedActivationResponse>("Reason is required and must not exceed 500 characters.");
         var target = await db.RemoteFixedBalanceVersions.SingleOrDefaultAsync(x => x.Version == version, ct);
         if (target == null) return ServiceResult<RemoteFixedActivationResponse>.Failure("Remote Fixed version not found.", ErrorCodes.NotFound);
-        if (!RemoteFixedBalanceContract.IsValidSnapshot(target.SnapshotJson, target.MapId) ||
+        var salvage = target.ProtocolVersion == SalvageRunRules.Protocol && MatchContentCatalog.IsSalvage(target.MapId);
+        if ((salvage ? SalvageRunRules.Read(target.SnapshotJson) == null
+                : !RemoteFixedBalanceContract.IsValidSnapshot(target.SnapshotJson, target.MapId)) ||
             !string.Equals(RemoteFixedBalanceContract.ComputeHash(target.SnapshotJson), target.ContentHash, StringComparison.Ordinal))
             return Invalid<RemoteFixedActivationResponse>("Stored snapshot or hash is invalid.");
-        if (activate && RemoteFixedBalanceContract.UsesGameplayTuning(target.SnapshotJson) &&
+        if (activate && !salvage && RemoteFixedBalanceContract.UsesGameplayTuning(target.SnapshotJson) &&
             !settings.Value.EnableRemoteFixedGameplayTest)
             return Invalid<RemoteFixedActivationResponse>("RFB-2 activation requires an enabled gameplay test environment.");
-        if (activate && RemoteFixedBalanceContract.GameVersion(target.SnapshotJson) is { } build &&
+        if (activate && !salvage && RemoteFixedBalanceContract.GameVersion(target.SnapshotJson) is { } build &&
             !settings.Value.RemoteFixedGameVersions.Contains(build))
             return Invalid<RemoteFixedActivationResponse>("Unity build is outside the registered compatibility list.");
 
@@ -186,7 +196,7 @@ public sealed partial class RemoteFixedBalanceAdminService(
         difficulty = string.IsNullOrWhiteSpace(query.Difficulty) ? null : query.Difficulty.Trim().ToUpperInvariant();
         if (query.Page < 1 || query.PageSize is < 1 or > 100 ||
             (long)(query.Page - 1) * query.PageSize > int.MaxValue) return "Invalid pagination.";
-        if (map != null && !Maps.Contains(map)) return "Unsupported map.";
+        if (map != null && !Maps.Contains(map) && !MatchContentCatalog.IsSalvage(map)) return "Unsupported map.";
         if (difficulty != null && !Difficulties.Contains(difficulty)) return "Unsupported difficulty.";
         return null;
     }

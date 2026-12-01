@@ -57,7 +57,7 @@ public sealed class RoomSessionService(AppDbContext db, IOptions<MatchAuthorityS
         if (room.LeaseExpiresAtUtc <= DateTime.UtcNow)
             return Deny<RoomSessionResponse>("Room lease expired", ErrorCodes.MatchLeaseExpired);
         var actual = request?.ActualRegion?.Trim().ToLowerInvariant();
-        if (actual?.Length > 32 || room.ActualRegion is not null && actual is not null && room.ActualRegion != actual)
+        if (actual?.Length > 32 || room.ActualRegion is not null && !string.IsNullOrEmpty(actual) && room.ActualRegion != actual)
             return Deny<RoomSessionResponse>("Actual region conflicts with activation");
         if (!string.IsNullOrEmpty(actual)) room.ActualRegion = actual;
         room.ActivatedAtUtc ??= DateTime.UtcNow;
@@ -93,18 +93,35 @@ public sealed class RoomSessionService(AppDbContext db, IOptions<MatchAuthorityS
         return ServiceResult<RoomSessionResponse>.Success(Map(room));
     }
 
-    public async Task<ServiceResult<RoomSessionResponse>> SyncHostAfterTakeoverAsync(Guid host, Guid id, CancellationToken ct)
+    public async Task<ServiceResult<RoomSessionResponse>> SyncHostAfterTakeoverAsync(
+        Guid host, Guid id, CancellationToken ct, Guid? completedMatchId = null)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var room = await LockRoom(id, ct);
         if (room is null || room.ClosedAtUtc is not null || room.CurrentMatchId is not Guid matchId)
             return Deny<RoomSessionResponse>("Room authority unavailable", ErrorCodes.MatchAuthorityForbidden);
-        var match = await db.MatchAuthorityBindings.SingleAsync(x => x.MatchId == matchId, ct);
-        if (match.HostUserId != host || match.Status == MatchAuthorityStatus.Ended || match.LeaseExpiresAtUtc <= DateTime.UtcNow)
+        var match = await db.MatchAuthorityBindings.Include(x => x.Players).SingleAsync(x => x.MatchId == matchId, ct);
+        var now = DateTime.UtcNow;
+        if (completedMatchId.HasValue)
+        {
+            if (completedMatchId != matchId || !room.MatchPublished || room.ActivatedAtUtc is null
+                || match.Status != MatchAuthorityStatus.Ended
+                || !match.Players.Any(player => player.UserId == host && player.Participated && player.KickedAtUtc == null
+                    && player.DisconnectedAtUtc == null))
+                return Deny<RoomSessionResponse>("Current completed match roster membership required", ErrorCodes.MatchAuthorityForbidden);
+            if (room.HostUserId != host && room.LeaseExpiresAtUtc > now)
+                return Deny<RoomSessionResponse>("Current room Host lease is still active", ErrorCodes.MatchAuthorityTakeoverNotReady);
+        }
+        else if (match.HostUserId != host || match.Status == MatchAuthorityStatus.Ended || match.LeaseExpiresAtUtc <= now)
             return Deny<RoomSessionResponse>("Current match Host authority required", ErrorCodes.MatchAuthorityForbidden);
         room.HostUserId = host;
-        room.LeaseExpiresAtUtc = DateTime.UtcNow.AddSeconds(settings?.Value.LeaseLifetimeSeconds ?? 45);
-        await db.SaveChangesAsync(ct);
+        room.LeaseExpiresAtUtc = now.AddSeconds(settings?.Value.LeaseLifetimeSeconds ?? 45);
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException ex) when (completedMatchId.HasValue && (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation }
+            || db.Database.ProviderName?.Contains("Sqlite", StringComparison.Ordinal) == true))
+        {
+            return Deny<RoomSessionResponse>("New Host already owns another room");
+        }
         await tx.CommitAsync(ct);
         return ServiceResult<RoomSessionResponse>.Success(Map(room));
     }

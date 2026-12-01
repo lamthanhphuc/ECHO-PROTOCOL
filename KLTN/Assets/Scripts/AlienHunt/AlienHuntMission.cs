@@ -1,3 +1,4 @@
+using EchoProtocol.Settings;
 using Fusion;
 using UnityEngine;
 using UnityEngine.AI;
@@ -86,7 +87,10 @@ namespace EchoProtocol.Networking
                 nearest = distance;
                 landmark = i + 1;
             }
-            string hint = landmark == 0 ? "Có dấu vết Alien trong vùng ngập" : $"Có dấu vết Alien ở khu vực lò {landmark}";
+            string hint = landmark == 0
+                ? GameLanguage.Choose("Có dấu vết Alien ở Vùng Ngập", "Alien traces detected in the Flooded Grounds")
+                : GameLanguage.Choose($"Có dấu vết Alien ở khu vực lò {landmark}",
+                    $"Alien traces detected near furnace {landmark}");
             if (level < 3 || !camera) return hint;
 
             // Point to a 40 m search cell, not to the creature.
@@ -96,10 +100,10 @@ namespace EchoProtocol.Networking
             Vector3 offset = center - camera.transform.position;
             offset.y = 0f;
             if (Mathf.Abs(offset.x) <= cellSize / 2f && Mathf.Abs(offset.z) <= cellSize / 2f)
-                return hint + " · Trong vùng tìm kiếm";
+                return hint + GameLanguage.Choose(" · Trong vùng tìm kiếm", " · Inside the search area");
             float angle = Vector3.SignedAngle(Vector3.ProjectOnPlane(camera.transform.forward, Vector3.up), offset, Vector3.up);
             string direction = Mathf.Abs(angle) <= 45f ? "↑" : Mathf.Abs(angle) >= 135f ? "↓" : angle > 0 ? "→" : "←";
-            return hint + " · Vùng tìm kiếm " + direction;
+            return hint + GameLanguage.Choose(" · Vùng tìm kiếm ", " · Search area ") + direction;
         }
         private NetworkMatchState Match => NetworkMatchState.Instance;
         private bool NetworkReady => Match && Match.Object && Match.Object.IsValid;
@@ -255,6 +259,22 @@ namespace EchoProtocol.Networking
             return true; // Consume input even if placement fails; never drop a second item.
         }
         public HuntEntityState Read(int i) => NetworkReady ? Match.HuntEntities[i] : _offline[i];
+
+        internal void ReconcileCarriersAfterHostMigration(
+            System.Collections.Generic.IReadOnlyDictionary<PlayerRef, PlayerRef> migratedActors)
+        {
+            if (!NetworkReady || !Match.HuntReady) return;
+            for (int i = 0; i < actors.Length; i++)
+            {
+                var state = Read(i);
+                if (!state.Carrier.IsRealPlayer) continue;
+                if (migratedActors.TryGetValue(state.Carrier, out var carrier))
+                    state.Carrier = carrier;
+                else
+                    RecoverUnattendedItem(i, ref state, state.Position);
+                Write(i, state);
+            }
+        }
         private void Write(int i, HuntEntityState value)
         { if (NetworkReady) Match.HuntEntities.Set(i, value); else _offline[i] = value; }
         public HuntFurnaceState ReadFurnace(int i) => NetworkReady ? Match.HuntFurnaces[i] : _offlineFurnaces[i];
@@ -575,13 +595,7 @@ namespace EchoProtocol.Networking
                     bool invalid = !owner || (owner.TryGetComponent<NetworkPlayerLifeState>(out var life) && !life.CanInitiateAction);
                     if (invalid)
                     {
-                        var dropPoint = owner ? owner.position : s.Position;
-                        s.Position = SafeRecoveryFloor(dropPoint, s.LastGroundPosition);
-                        if (actor.Kind == HuntKind.Alien && !CanReturnToNests(s.Position)) s.Position = s.LastGroundPosition;
-                        s.LastGroundPosition = s.Position; s.Carrier = PlayerRef.None;
-                        s.Stage = actor.Kind == HuntKind.Alien ? (int)AlienStage.Stunned : actor.Kind == HuntKind.Meat ? 2 : 0;
-                        s.Remaining = actor.Kind == HuntKind.Meat ? 120f :
-                            actor.Kind == HuntKind.Jerrycan ? droppedJerrycanRecoverySeconds : StunDuration;
+                        RecoverUnattendedItem(i, ref s, owner ? owner.position : s.Position);
                     }
                     else
                     {
@@ -830,6 +844,18 @@ namespace EchoProtocol.Networking
             return NavMesh.CalculatePath(nav.position,actors[0].Home,NavMesh.AllAreas,path)
                 && path.status == NavMeshPathStatus.PathComplete;
         }
+        private void RecoverUnattendedItem(int index, ref HuntEntityState state, Vector3 position)
+        {
+            var kind = actors[index].Kind;
+            state.Position = SafeRecoveryFloor(position, state.LastGroundPosition);
+            if (kind == HuntKind.Alien && !CanReturnToNests(state.Position)) state.Position = state.LastGroundPosition;
+            state.LastGroundPosition = state.Position;
+            state.Carrier = PlayerRef.None;
+            state.Stage = kind == HuntKind.Alien ? (int)AlienStage.Stunned : kind == HuntKind.Meat ? 2 : 0;
+            state.Remaining = kind == HuntKind.Meat ? 120f :
+                kind == HuntKind.Jerrycan ? droppedJerrycanRecoverySeconds : StunDuration;
+        }
+
         private static Vector3 SafeRecoveryFloor(Vector3 position, Vector3 lastSafe)
         {
             // Prefer the nearby floor, keeping the last authoritative floor if the carrier disappears off-map.
@@ -878,24 +904,35 @@ namespace EchoProtocol.Networking
         {
             title = detail = ""; progress = 0;
             var m = Instance; if (!m) return false;
-            title = "Săn alien non · " + m.Burned + "/9";
-            detail = m.Completed ? (m.Burned >= AlienCount ? "Đã tiêu diệt đủ 9 alien non" : "Nhiệm vụ kết thúc")
-                : "Đặt thịt [G] → Bắt alien khi đang ăn [E] → Mang tới chảo\nĐổ nhiên liệu [E] · Đặt alien [E] · Châm lửa [E]";
+            title = GameLanguage.Choose("Thanh trừng Alien non", "Purge juvenile aliens") + $" · {m.Burned}/{AlienCount}";
+            detail = m.Completed
+                ? m.Burned >= AlienCount
+                    ? GameLanguage.Choose("Đã tiêu diệt đủ 9 Alien non", "All 9 juvenile aliens purged")
+                    : GameLanguage.Choose("Nhiệm vụ kết thúc", "Mission ended")
+                : GameLanguage.Choose(
+                    "Đặt thịt [G] → Bắt Alien khi đang ăn [E] → Mang tới lò đốt\nĐổ nhiên liệu [E] · Đặt Alien [E] · Châm lửa [E]",
+                    "Place meat [G] → Catch an alien while it eats [E] → Carry it to the furnace\nAdd fuel [E] · Load the alien [E] · Light the furnace [E]");
             if(m.NetworkReady && !m.Completed)
             {
                 var match=m.Match;
-                string mood=match.PurgeMood==PurgeBossMood.Hunting ? "BOSS ĐANG SĂN" : match.PurgeMood==PurgeBossMood.Warning
-                    ? "CẢNH BÁO: BOSS SẮP SĂN" : match.PurgeMood==PurgeBossMood.Staggered ? "BOSS BỊ UV KHỐNG CHẾ" : "BOSS TẠM BÌNH TĨNH";
+                string mood = match.PurgeMood switch
+                {
+                    PurgeBossMood.Hunting => GameLanguage.Choose("LIZARD ĐANG SĂN", "LIZARD IS HUNTING"),
+                    PurgeBossMood.Warning => GameLanguage.Choose("CẢNH BÁO: LIZARD SẮP SĂN", "WARNING: LIZARD WILL HUNT SOON"),
+                    PurgeBossMood.Staggered => GameLanguage.Choose("LIZARD BỊ UV KHỐNG CHẾ", "LIZARD STAGGERED BY UV"),
+                    _ => GameLanguage.Choose("LIZARD TẠM BÌNH TĨNH", "LIZARD IS CALM")
+                };
                 detail += "\n" + mood;
                 if (m.showPurgeDiagnostics)
                     detail += " | UV: " + match.PurgeStaggers + "/" + match.PurgeStaggersRequired;
                 if (match.PurgeCoopAidEnabled)
-                    detail += " | Sơ cứu: "+match.PurgeAidAvailable+"/9";
+                    detail += " | " + GameLanguage.Choose("Sơ cứu", "First aid") + $": {match.PurgeAidAvailable}/9";
             }
             string alienHint = m.DescribeAlienHint();
             if (alienHint.Length > 0) detail = alienHint + "\n" + detail;
             if (Time.unscaledTime < m._dropHintUntil)
-                detail = "Không thể đặt alien ở đây. Hãy tìm mặt đất có lối về khu vực ổ trứng.";
+                detail = GameLanguage.Choose("Không thể đặt Alien ở đây. Hãy tìm mặt đất có lối về khu vực ổ trứng.",
+                    "Cannot place the alien here. Find ground connected to the nesting area.");
             detail = detail.Replace("[E]", "[" + InteractKey + "]");
             progress = m.Burned / 9f; return true;
         }

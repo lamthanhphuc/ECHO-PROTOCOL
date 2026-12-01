@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using EchoProtocol.Audio;
@@ -32,8 +33,6 @@ namespace EchoProtocol.UI.Result
         private static readonly Color SecondaryButtonText = IndustrialUiStyle.Accent;
 
         [SerializeField] private bool previewDefeatWithoutMatch;
-        [SerializeField] private bool autoPlayCredits = true;
-        [SerializeField, Min(0f)] private float creditsResultReadSeconds = 8f;
 
         private ResultSnapshot _snapshot;
         private CanvasGroup _titleGroup;
@@ -45,6 +44,9 @@ namespace EchoProtocol.UI.Result
         private CanvasGroup _introBlack;
         private CanvasGroup[] _statRows;
         private Button _returnButton;
+        private Button _creditsButton;
+        private bool _viewingCredits;
+        private float _returnButtonWidth;
         private Button _retryButton;
         private Image _recordingDot;
         private Image _glitchBand;
@@ -61,11 +63,13 @@ namespace EchoProtocol.UI.Result
         private Coroutine _intro;
         private ResultEndingPresentation _ending;
         private bool _introComplete;
+        private bool _lastWaitingForHost;
+        private bool _lastMigrationPending;
         private bool _navigating;
         private bool _victory;
         private bool _rewardConfirmed;
-        private float _rewardConfirmedAt, _introCompletedAt;
-        public bool CanShowCredits => CreditsRollPlayback.CanPresentAfterResult(_snapshot != null, _rewardConfirmed);
+        public bool CanShowCredits => CreditsRollPlayback.CanPresentAfterResult(
+            _snapshot?.Outcome == NetworkMatchResult.Win && !_snapshot.SalvageStoppedByCrew, _rewardConfirmed);
         private float _introStartedAt;
         private Vector2 _titleBasePosition;
 
@@ -84,6 +88,22 @@ namespace EchoProtocol.UI.Result
                 _statRows[i] = Find<CanvasGroup>($"StatRow{i}");
 
             _returnButton = Find<Button>("ReturnButton");
+            if (_returnButton != null)
+            {
+                var rect = (RectTransform)_returnButton.transform;
+                _returnButtonWidth = rect.sizeDelta.x;
+                _creditsButton = Instantiate(_returnButton, rect.parent);
+                _creditsButton.name = "CreditsButton";
+                var label = _creditsButton.GetComponentInChildren<Text>(true);
+                if (label != null)
+                {
+                    label.name = "CreditsLabel";
+                    label.text = Choose("XEM ĐỘI NGŨ SẢN XUẤT", "VIEW CREDITS");
+                    label.fontSize = 17;
+                }
+                _creditsButton.onClick.AddListener(ViewCredits);
+                _creditsButton.gameObject.SetActive(false);
+            }
             _retryButton = Find<Button>("RetryButton");
             _recordingDot = Find<Image>("RecordingDot");
             _glitchBand = Find<Image>("GlitchBand");
@@ -95,9 +115,11 @@ namespace EchoProtocol.UI.Result
             _subtitleRect = Find<RectTransform>("TitleSub");
             _titleRuleRect = Find<RectTransform>("AccentTitleRule");
             if (_titleRect != null) _titleBasePosition = _titleRect.anchoredPosition;
+            var photoCaption = Find<RectTransform>("PhotoCaption");
+            if (photoCaption != null) photoCaption.anchoredPosition += Vector2.up * 12f;
 
             if (_returnButton != null) _returnButton.onClick.AddListener(ReturnToLobby);
-            if (_retryButton != null) _retryButton.onClick.AddListener(RetryMission);
+            if (_retryButton != null) _retryButton.onClick.AddListener(RetryOrLeave);
             IndustrialUiStyle.Controls(transform);
         }
 
@@ -122,7 +144,7 @@ namespace EchoProtocol.UI.Result
             if (_ending == null) StartReportAmbience();
 
             _rewardCancellation = new CancellationTokenSource();
-            if (_snapshot != null && !_snapshot.SalvageRewardsDisabled && Guid.TryParse(_snapshot.MatchId, out var matchId))
+            if (_snapshot != null && Guid.TryParse(_snapshot.MatchId, out var matchId))
                 _ = PollRewardAsync(matchId, _rewardCancellation.Token);
 
             if (_snapshot?.IsSalvage == true || _snapshot?.SceneName == LobbyMapCatalog.SalvageScene)
@@ -138,20 +160,6 @@ namespace EchoProtocol.UI.Result
         private void Update()
         {
             UpdateResponsiveLayout();
-            if (!_navigating && _snapshot != null && MatchAuthorityRuntime.Instance != null)
-            {
-                var saveStatus = MatchAuthorityRuntime.Instance.GetResultSaveStatus(_snapshot.MatchId);
-                if (!string.IsNullOrEmpty(saveStatus)) SetText("ActionStatus", saveStatus);
-                if (MatchAuthorityRuntime.Instance.IsResultPermanentlyRejected(_snapshot.MatchId))
-                {
-                    SetText("ActionStatus", saveStatus + EchoProtocol.Settings.GameLanguage.Choose(
-                        "\nF7: thử gửi lại • F8: lưu hồ sơ đối soát", "\nF7: retry submission • F8: export recovery record"));
-                    if (Keyboard.current != null && Keyboard.current.f7Key.wasPressedThisFrame)
-                        MatchAuthorityRuntime.Instance.RetryRejectedResult(_snapshot.MatchId);
-                    if (Keyboard.current != null && Keyboard.current.f8Key.wasPressedThisFrame)
-                        MatchAuthorityRuntime.Instance.ExportRejectedResult(_snapshot.MatchId);
-                }
-            }
             if (_recordingDot != null)
                 _recordingDot.color = new Color(0.78f, 0.15f, 0.18f,
                     0.55f + 0.45f * Mathf.Sin(Time.unscaledTime * 2.8f));
@@ -161,9 +169,9 @@ namespace EchoProtocol.UI.Result
 
             if (_introComplete)
             {
-                if (autoPlayCredits && !_navigating && !WaitingForSalvageHost && CanShowCredits
-                    && Time.unscaledTime - Mathf.Max(_rewardConfirmedAt, _introCompletedAt) >= creditsResultReadSeconds)
-                    NavigateToLobby(false);
+                if (!_navigating && !_viewingCredits && (_lastWaitingForHost != WaitingForHost
+                        || _lastMigrationPending != NetworkBootstrap.IsHostMigrationReconciliationPending))
+                    SetActionsEnabled(true);
                 return;
             }
             if (_ending == null && (Keyboard.current != null && Keyboard.current.anyKey.wasPressedThisFrame
@@ -182,7 +190,7 @@ namespace EchoProtocol.UI.Result
         private void OnDestroy()
         {
             if (_returnButton != null) _returnButton.onClick.RemoveListener(ReturnToLobby);
-            if (_retryButton != null) _retryButton.onClick.RemoveListener(RetryMission);
+            if (_retryButton != null) _retryButton.onClick.RemoveListener(RetryOrLeave);
             _rewardCancellation?.Cancel();
             _rewardCancellation?.Dispose();
             if (_ambience != null) _ambience.Stop();
@@ -210,17 +218,19 @@ namespace EchoProtocol.UI.Result
         private void BindReport(bool victory)
         {
             var now = DateTime.Now;
+            bool salvage = _snapshot?.IsSalvage == true;
             SetText("TimeStamp", now.ToString("HH:mm:ss"));
             SetText("DateStamp", now.ToString("dd MMM yyyy").ToUpperInvariant());
             SetText("StatsHeading", Choose("THỐNG KÊ NHIỆM VỤ", "MISSION STATISTICS"));
-            SetText("StatLabel0", Choose("THỜI GIAN SINH TỒN", "SURVIVAL TIME"));
+            SetText("StatLabel0", salvage ? Choose("SỐ NGÀY ĐÃ VƯỢT QUA", "DAYS COMPLETED")
+                : Choose("THỜI GIAN SINH TỒN", "SURVIVAL TIME"));
             SetText("StatLabel1", Choose("TIẾN ĐỘ MỤC TIÊU", "OBJECTIVES COMPLETED"));
             SetText("StatLabel2", Choose("THÀNH VIÊN SỐNG SÓT", "TEAM SURVIVORS"));
             SetText("TeamHeading", Choose("BÁO CÁO ĐỘI", "TEAM REPORT"));
             SetText("TeamSubheading", Choose("TÌNH TRẠNG THÀNH VIÊN", "TEAM STATUS"));
             SetText("TeamEmpty", Choose("CHƯA CÓ DỮ LIỆU THÀNH VIÊN", "NO PERSONNEL RECORDS AVAILABLE"));
             SetText("RewardHeading", Choose("PHẦN THƯỞNG", "REWARDS"));
-            SetText("ActionHeading", Choose("TIẾP THEO", "NEXT TRANSMISSION"));
+            SetText("ActionHeading", Choose("TIẾP THEO", "WHAT'S NEXT"));
             SetText("TitleMain", victory
                 ? Choose("HOÀN TẤT NHIỆM VỤ", "MISSION COMPLETE")
                 : Choose("NHIỆM VỤ THẤT BẠI", "MISSION FAILED"));
@@ -228,7 +238,7 @@ namespace EchoProtocol.UI.Result
                 ? ResultEndingPresentation.EndingCaption(_snapshot)
                 : Choose("Báo cáo nhiệm vụ", "Mission debrief"));
             SetText("PhotoCaption", Choose("BÁO CÁO HIỆN TRƯỜNG", "FIELD REPORT"));
-            if (_snapshot?.IsSalvage == true)
+            if (salvage)
             {
                 SetText("TitleMain", _snapshot.SalvageStoppedByCrew
                     ? Choose("ĐÃ DỪNG CHUYẾN", "RUN ENDED")
@@ -240,7 +250,8 @@ namespace EchoProtocol.UI.Result
             }
 
             bool hasResult = _snapshot != null;
-            SetText("StatValue0", hasResult && _snapshot.DurationSeconds >= 0f
+            SetText("StatValue0", salvage ? _snapshot.SalvageCompletedDays.ToString("N0")
+                : hasResult && _snapshot.DurationSeconds >= 0f
                 ? FormatDuration(_snapshot.DurationSeconds) : "--:--");
             SetText("StatValue1", hasResult && _snapshot.ObjectiveCompletion >= 0f
                 ? $"{Mathf.RoundToInt(_snapshot.ObjectiveCompletion * 100f)}%" : "—");
@@ -285,15 +296,13 @@ namespace EchoProtocol.UI.Result
 
             SetText("RewardXp", "-- XP");
             SetText("RewardCredits", Choose("-- TÍN DỤNG", "-- CREDITS"));
-            SetText("RewardStatus", hasResult && _snapshot.SalvageRewardsDisabled
-                ? EchoProtocol.Settings.GameLanguage.Choose("Chuyến này không có thưởng tài khoản.", "This run has no account rewards.")
-                : hasResult ? Choose("Đang xác nhận phần thưởng…", "Confirming rewards…")
-                : Choose("Chưa có dữ liệu trận", "No match record"));
+            SetText("RewardStatus", hasResult ? Choose("Đang cập nhật thưởng…", "Updating rewards…")
+                : Choose("Chưa có kết quả trận", "No match result"));
             var runner = NetworkBootstrap.Instance?.Runner;
             bool inRoom = runner != null && runner.IsRunning;
             bool host = inRoom && runner.IsSceneAuthority && runner.IsServer;
             SetText("RetryLabel", host ? Choose("CHƠI LẠI NHIỆM VỤ", "RETRY MISSION")
-                : inRoom ? Choose("CHỈ CHỦ PHÒNG", "HOST ONLY") : Choose("CHƠI LẠI", "PLAY AGAIN"));
+                : Choose("VỀ MENU CHÍNH", "MAIN MENU"));
             SetText("ReturnLabel", Choose("VỀ PHÒNG CHỜ", "RETURN TO LOBBY"));
         }
 
@@ -359,10 +368,9 @@ namespace EchoProtocol.UI.Result
             foreach (var image in GetComponentsInChildren<Image>(true))
                 if (image.name.StartsWith("Accent", StringComparison.Ordinal)) image.color = accent;
             var runner = NetworkBootstrap.Instance?.Runner;
-            bool canRetry = runner == null || !runner.IsRunning
-                || runner.IsServer && runner.IsSceneAuthority;
+            bool canRetry = runner != null && runner.IsRunning && runner.IsServer && runner.IsSceneAuthority;
             bool retryIsPrimary = !victory && canRetry;
-            StyleActionButton("RetryButton", "RetryLabel", retryIsPrimary, canRetry);
+            StyleActionButton("RetryButton", "RetryLabel", retryIsPrimary, true);
             StyleActionButton("ReturnButton", "ReturnLabel", !retryIsPrimary, true);
             var photo = Find<Image>("SurveillancePhoto");
             if (photo != null) photo.color = victory
@@ -460,7 +468,6 @@ namespace EchoProtocol.UI.Result
         {
             if (_introComplete) return;
             _introComplete = true;
-            _introCompletedAt = Time.unscaledTime;
             if (_intro != null) StopCoroutine(_intro);
             if (_ending != null)
             {
@@ -482,26 +489,72 @@ namespace EchoProtocol.UI.Result
             SetActionsEnabled(true);
         }
 
-        private bool WaitingForSalvageHost
+        private bool WaitingForHost
         {
             get
             {
                 var runner = NetworkBootstrap.Instance?.Runner;
-                return _snapshot?.IsSalvage == true && runner != null && runner.IsRunning && !runner.IsSceneAuthority;
+                return runner != null && runner.IsRunning && (!runner.IsServer || !runner.IsSceneAuthority);
             }
         }
 
         private void SetActionsEnabled(bool enabled)
         {
-            bool waiting = WaitingForSalvageHost;
+            bool waiting = WaitingForHost;
+            _lastWaitingForHost = waiting;
+            _lastMigrationPending = NetworkBootstrap.IsHostMigrationReconciliationPending;
+            if (enabled && _lastMigrationPending)
+                SetText("ActionStatus", Choose("Đang chuyển quyền chủ phòng…", "Transferring host authority…"));
+            else if (enabled)
+                SetText("ActionStatus", waiting
+                    ? Choose("Đợi chủ phòng đưa cả đội về sảnh.", "Waiting for the host to return the team to the lobby.")
+                    : string.Empty);
+            enabled &= !_lastMigrationPending;
             if (_returnButton != null) _returnButton.interactable = enabled && !waiting;
-            if (enabled && waiting) SetText("ActionStatus",
-                EchoProtocol.Settings.GameLanguage.Choose("Đợi chủ phòng đưa cả đội về sảnh.", "Waiting for the host to return the team to the lobby."));
+            RefreshCreditsButton(enabled);
             if (_retryButton != null)
             {
                 var runner = NetworkBootstrap.Instance?.Runner;
-                _retryButton.interactable = enabled && (runner == null || !runner.IsRunning
-                    || runner.IsServer && runner.IsSceneAuthority);
+                bool canRetry = runner != null && runner.IsRunning && runner.IsServer && runner.IsSceneAuthority;
+                SetText("RetryLabel", canRetry ? Choose("CHƠI LẠI NHIỆM VỤ", "RETRY MISSION")
+                    : Choose("VỀ MENU CHÍNH", "MAIN MENU"));
+                _retryButton.interactable = enabled;
+            }
+        }
+
+        private void RefreshCreditsButton(bool enabled)
+        {
+            if (_creditsButton == null) return;
+            bool visible = CanShowCredits;
+            _creditsButton.gameObject.SetActive(visible);
+            _creditsButton.interactable = enabled && visible && !_viewingCredits;
+            var returnRect = (RectTransform)_returnButton.transform;
+            var creditsRect = (RectTransform)_creditsButton.transform;
+            float width = (_returnButtonWidth - 12f) * .5f;
+            returnRect.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, visible ? width : _returnButtonWidth);
+            creditsRect.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width);
+            creditsRect.anchoredPosition = returnRect.anchoredPosition + Vector2.right * (width + 12f);
+            var returnLabel = _returnButton.GetComponentInChildren<Text>(true);
+            var creditsLabel = _creditsButton.GetComponentInChildren<Text>(true);
+            if (returnLabel != null)
+                returnLabel.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, returnRect.rect.width - 16f);
+            if (creditsLabel != null)
+                creditsLabel.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width - 16f);
+        }
+
+        private async void ViewCredits()
+        {
+            if (!CanShowCredits || !_introComplete || _navigating || _viewingCredits) return;
+            _viewingCredits = true;
+            SetActionsEnabled(false);
+            try { await CreditsFlow.PlayFromResultAsync(); }
+            finally
+            {
+                if (this != null)
+                {
+                    _viewingCredits = false;
+                    SetActionsEnabled(!_navigating);
+                }
             }
         }
 
@@ -512,7 +565,7 @@ namespace EchoProtocol.UI.Result
                 var authority = MatchAuthorityRuntime.Instance;
                 if (authority != null && authority.IsResultPermanentlyRejected(matchId.ToString("D")))
                 {
-                    SetText("RewardStatus", authority.GetResultSaveStatus(matchId.ToString("D")));
+                    SetText("RewardStatus", Choose("Chưa thể nhận thưởng trận này", "Rewards unavailable for this match"));
                     return;
                 }
                 var reward = await ResultRewardBridge.LoadAsync(matchId, token);
@@ -520,8 +573,7 @@ namespace EchoProtocol.UI.Result
                 if (reward.HasConfirmedReward && reward.MatchId == matchId)
                 {
                     _rewardConfirmed = true;
-                    _rewardConfirmedAt = Time.unscaledTime;
-                    SetText("ReturnLabel", EchoProtocol.Settings.GameLanguage.Choose("Đội Ngũ Sản Xuất", "VIEW CREDITS"));
+                    RefreshCreditsButton(_introComplete && !_navigating);
                     SetText("RewardXp", $"+{reward.ExperienceAwarded.Value:N0} XP");
                     SetText("RewardCredits", Choose($"+{reward.CreditsAwarded.Value:N0} TÍN DỤNG",
                         $"+{reward.CreditsAwarded.Value:N0} CREDITS"));
@@ -544,7 +596,7 @@ namespace EchoProtocol.UI.Result
                 SetText("RewardStatus", reward.Status switch
                 {
                     ResultRewardStatus.Pending or ResultRewardStatus.NotFound =>
-                        Choose("Đang xác nhận phần thưởng…", "Confirming rewards…"),
+                        Choose("Đang cập nhật thưởng…", "Updating rewards…"),
                     ResultRewardStatus.Unauthenticated => Choose("Đăng nhập để xem thưởng", "Sign in to view rewards"),
                     _ => Choose("Chưa tải được phần thưởng", "Rewards unavailable")
                 });
@@ -557,40 +609,67 @@ namespace EchoProtocol.UI.Result
 
         private void ReturnToLobby() => NavigateToLobby(false);
 
-        private void RetryMission() => NavigateToLobby(true);
+        private async void RetryOrLeave()
+        {
+            if (_navigating || !_introComplete || _viewingCredits) return;
+            var bootstrap = NetworkBootstrap.Instance;
+            var runner = bootstrap?.Runner;
+            if (runner != null && runner.IsRunning && runner.IsServer && runner.IsSceneAuthority)
+            {
+                NavigateToLobby(true);
+                return;
+            }
+
+            _navigating = true;
+            SetActionsEnabled(false);
+            SetText("ActionStatus", Choose("Đang về menu chính…", "Returning to the main menu…"));
+            try
+            {
+                if (bootstrap != null) await bootstrap.LeaveToMainMenuAsync();
+                else
+                {
+                    ResultSession.Clear();
+                    GameUIFeedback.LoadScene(GameConstants.SceneMainMenu, LoadSceneMode.Single);
+                }
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+                if (this == null) return;
+                _navigating = false;
+                SetActionsEnabled(true);
+                SetText("ActionStatus", Choose("Chưa thể rời phòng. Hãy thử lại.", "Could not leave the room. Try again."));
+            }
+        }
 
         private async void NavigateToLobby(bool retry)
         {
-            if (_navigating || !_introComplete || WaitingForSalvageHost) return;
+            if (_navigating || !_introComplete || _viewingCredits || WaitingForHost) return;
             var bootstrap = NetworkBootstrap.Instance;
             NetworkRunner runner = bootstrap?.Runner;
             bool inRoom = runner != null && runner.IsRunning;
             bool host = inRoom && runner.IsServer && runner.IsSceneAuthority;
-            if (retry && inRoom && !host) return;
+            if (retry && !host) return;
             _navigating = true;
             SetActionsEnabled(false);
-            if (retry) SetText("ActionStatus", host
-                ? Choose("Đang đưa đội về phòng chờ…", "Returning the team to the lobby…")
-                : Choose("Đang mở phòng chờ…", "Opening lobby…"));
+            if (retry) SetText("ActionStatus", Choose("Đang chuẩn bị chơi lại nhiệm vụ…", "Preparing the rematch…"));
             else SetText("ActionStatus", host ? Choose("Đang đưa đội về phòng chờ…", "Returning the team to the lobby…")
-                : inRoom ? Choose("Đang rời phòng…", "Leaving room…") : Choose("Đang mở phòng chờ…", "Opening lobby…"));
+                : Choose("Đang mở phòng chờ…", "Opening lobby…"));
 
             try
             {
-                if (!retry && CanShowCredits)
-                    await CreditsFlow.PlayAndReturnToLobbyAsync();
-                else
-                    await NavigateSessionToLobbyAsync(retry);
+                await NavigateSessionToLobbyAsync(retry);
             }
             catch (OperationCanceledException) when (this == null || !Application.isPlaying) { }
             catch (Exception exception)
             {
-                if (retry) ResultRetryCoordinator.Cancel();
+                if (retry && !NetworkBootstrap.IsHostMigrationReconciliationPending)
+                    ResultRetryCoordinator.Cancel(runner);
                 Debug.LogError($"[Result] Lobby navigation failed: {exception.Message}");
                 if (this == null) return;
                 _navigating = false;
-                SetText("ActionStatus", Choose("Chưa thể về phòng chờ", "Could not return to the lobby"));
                 SetActionsEnabled(true);
+                SetText("ActionStatus", Choose("Chưa thể về phòng chờ", "Could not return to the lobby"));
             }
         }
 
@@ -607,14 +686,12 @@ namespace EchoProtocol.UI.Result
                 ResultSession.Clear();
                 return;
             }
-            if (retry && inRoom && !host) return;
+            if (!host && (retry || inRoom)) return;
             if (host)
             {
-                if (retry) ResultRetryCoordinator.Begin();
+                if (retry) ResultRetryCoordinator.Request(runner);
                 await GameUIFeedback.LoadNetworkSceneAsync(runner, NetworkBootstrap.LobbySceneName);
             }
-            else if (bootstrap != null && inRoom)
-                await bootstrap.ShutdownRunnerAsync();
             else
             {
                 ResultSession.Clear();
@@ -629,44 +706,114 @@ namespace EchoProtocol.UI.Result
         }
     }
 
-    /// <summary>Host retry uses the ordinary lobby ready checks and backend match start.</summary>
+    /// <summary>Starts another match for the retained team once its new lobby is ready.</summary>
     internal sealed class ResultRetryCoordinator : MonoBehaviour
     {
         private static ResultRetryCoordinator _instance;
+        private NetworkRunner _runner;
+        private HashSet<PlayerRef> _previousCrew;
+        private int _mode, _map;
         private float _nextAttemptAt;
+        private float _deadline;
         private bool _enteredLobby;
 
-        internal static void Begin()
+        internal static void Request(NetworkRunner runner)
         {
-            if (_instance != null) return;
+            SetRematchRequest(runner, true);
+            Begin(runner);
+        }
+
+        private static void Begin(NetworkRunner runner)
+        {
+            if (_instance != null && _instance._runner == runner) return;
             var root = new GameObject("Result Retry Coordinator");
             DontDestroyOnLoad(root);
             _instance = root.AddComponent<ResultRetryCoordinator>();
+            _instance._runner = runner;
+            _instance._previousCrew = new HashSet<PlayerRef>(runner.ActivePlayers);
+            _instance._mode = LobbyMapCatalog.RoomGameMode(runner);
+            _instance._map = LobbyMapCatalog.Selected(runner);
+            _instance._deadline = Time.unscaledTime + 90f;
         }
 
-        internal static void Cancel()
+        internal static bool HasRequest(NetworkRunner runner)
         {
-            if (_instance != null) Destroy(_instance.gameObject);
+            if (runner == null || !runner.IsRunning) return false;
+            foreach (var actor in runner.ActivePlayers)
+                if (runner.TryGetPlayerObject(actor, out var player) && player != null && player.IsValid
+                    && player.TryGetComponent<LobbyPlayerState>(out var state) && state.RematchRequested)
+                    return true;
+            return false;
+        }
+
+        private static void SetRematchRequest(NetworkRunner runner, bool requested)
+        {
+            if (runner == null || !runner.IsRunning || !runner.IsServer) return;
+            foreach (var actor in runner.ActivePlayers)
+                if (runner.TryGetPlayerObject(actor, out var player) && player != null && player.IsValid
+                    && player.TryGetComponent<LobbyPlayerState>(out var state))
+                    state.RematchRequested = requested;
+        }
+
+        internal static void ClearRequest(NetworkRunner runner) => SetRematchRequest(runner, false);
+
+        internal static void Cancel(NetworkRunner runner)
+        {
+            ClearRequest(runner);
+            if (_instance != null && _instance._runner == runner) Destroy(_instance.gameObject);
+        }
+
+        internal static async Task ResumeAfterHostMigrationAsync(NetworkRunner runner, bool observedRequest)
+        {
+            if (runner == null || !runner.IsRunning || !runner.IsServer || (!observedRequest && !HasRequest(runner))) return;
+            string scene = SceneManager.GetActiveScene().name;
+            if (scene != GameConstants.SceneResult && scene != NetworkBootstrap.LobbySceneName) return;
+            Request(runner);
+            try
+            {
+                if (scene == GameConstants.SceneResult)
+                    await CinematicResultSceneController.NavigateSessionToLobbyAsync(retry: false);
+            }
+            catch (Exception exception)
+            {
+                if (!NetworkBootstrap.IsHostMigrationReconciliationPending) Cancel(runner);
+                Debug.LogWarning($"[Result] Could not resume the rematch: {exception.Message}");
+            }
         }
 
         private void Update()
         {
-            var runner = NetworkBootstrap.Instance?.Runner;
-            if (runner == null || !runner.IsRunning || !runner.IsServer)
+            var bootstrap = NetworkBootstrap.Instance;
+            var runner = bootstrap?.Runner;
+            if (runner == null || runner != _runner || !runner.IsRunning || !runner.IsServer)
             {
                 Destroy(gameObject);
                 return;
             }
             if (SceneManager.GetActiveScene().name != NetworkBootstrap.LobbySceneName)
             {
-                if (_enteredLobby) Destroy(gameObject);
+                if (_enteredLobby || Time.unscaledTime >= _deadline) Destroy(gameObject);
                 return;
             }
-            _enteredLobby = true;
+            if (!_enteredLobby)
+            {
+                _enteredLobby = true;
+                GameUIFeedback.Instance?.Toast(Choose("Đang chuẩn bị trận chơi lại…", "Preparing the rematch…"));
+            }
+            if (Time.unscaledTime >= _deadline
+                || LobbyMapCatalog.RoomGameMode(runner) != _mode || LobbyMapCatalog.Selected(runner) != _map
+                || !_previousCrew.IsSupersetOf(runner.ActivePlayers))
+            {
+                GameUIFeedback.Instance?.Toast(Choose("Hãy bắt đầu trận mới từ phòng chờ.",
+                    "Start the next match from the lobby."));
+                Cancel(runner);
+                return;
+            }
+            if (bootstrap.State != NetworkSessionState.InLobby || runner.IsSceneManagerBusy) return;
             if (Time.unscaledTime < _nextAttemptAt) return;
             _nextAttemptAt = Time.unscaledTime + 1f;
             var lobby = FindAnyObjectByType<LobbyManager>();
-            if (lobby != null && lobby.CurrentState.CanStartMatch && lobby.TryStartMatch())
+            if (lobby != null && (lobby.IsStartingMatch || lobby.TryStartRetainedRematch()))
                 Destroy(gameObject);
         }
 

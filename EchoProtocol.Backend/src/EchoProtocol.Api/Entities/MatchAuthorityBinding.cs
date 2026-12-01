@@ -19,6 +19,8 @@ public sealed class MatchAuthorityBinding
     public string? AdaptivePolicyConfigVersion { get; set; }
     public string? BalanceProtocolVersion { get; set; }
     public string? BalanceVersion { get; set; }
+    [System.ComponentModel.DataAnnotations.MaxLength(80)]
+    public string? SalvageRulesVersion { get; set; }
     public string? BalanceHash { get; set; }
     public string MatchDataPolicy { get; set; } = "STANDARD";
     public string? RewardPolicyVersion { get; set; }

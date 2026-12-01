@@ -33,7 +33,9 @@ namespace EchoProtocol.Salvage
             _agent=GetComponent<NavMeshAgent>();_object=GetComponent<NetworkObject>();
             _controller=GetComponent<StalkerController>();_lastOutside=transform.position;
             if(_agent!=null)_agent.radius=.4f;
-            if (_controller!=null) _controller.SetNavigationPathSafetyValidator(corners=>corners.All(p=>!SalvageRunState.EnemySafe(p)));
+            if (_controller != null)
+                _controller.SetNavigationPathSafetyValidator(corners =>
+                    SalvageRunState.Instance is { Site: { } site } && site.IsEnemyPathOutsideBase(corners));
         }
         private void Update()
         {
@@ -55,7 +57,7 @@ namespace EchoProtocol.Salvage
             if(_controller!=null && Time.time>=_patrolAt && (_controller.CurrentState==StalkerState.PATROL||_controller.CurrentState==StalkerState.SEARCH))
             {
                 _patrolAt=Time.time+12;
-                var points=run.Site.RandomMap.NavigationSamples.Where(t=>!SalvageRunState.EnemySafe(t.position)).ToArray();
+                var points=run.Site.RandomMap.NavigationSamples.Where(t=>t != null && !run.Site.IsNearBaseForEnemyPatrol(t.position)).ToArray();
                 if(points.Length>0)_controller.InvestigateSalvageNoise(points[UnityEngine.Random.Range(0,points.Length)].position);
             }
         }
@@ -81,19 +83,42 @@ namespace EchoProtocol.Salvage
                     ? enemy.Id : default;
         }
         public static bool EnemySafe(Vector3 point)
-        { var r=Instance;return SalvageSite.IsActive&&r!=null&&r.Site!=null&&r.Site.Contains(point); }
+        { var r=Instance;return SalvageSite.IsActive&&r!=null&&r.Site!=null&&r.Site.ContainsEnemySafePosition(point); }
         public static bool ProtectedFromEnemies(GameObject player)=>SalvageSite.IsActive&&Instance!=null
             && (Instance.Phase!=SalvagePhase.InDay||EnemySafe(player.transform.position));
         public static int MainEnemyLimit(int level,int crew,int rooms)=>Math.Min(rooms>=8?3:2,
             Math.Min(crew<=2?2:3,level<5?1:level<8?2:3));
         public static int MinionLimit(int level,int crew)=>Math.Min(crew<=2?4:6,level<3?2:level<5?3:level<8?4:6);
         public static float MainEnemyDamage(int day)=>day<5?25:day<8?30:35+2f*Mathf.Max(0,day-8);
-        public bool TryEnemyHit(NetworkPlayerLifeState victim,Vector3 origin)
+        private int EnemyProgressionDay => Rules.fixedProgression ? Mathf.Min(30, Cycle) : Cycle;
+        private int ConfiguredMainEnemyCount()
+        {
+            int day = EnemyProgressionDay >= Rules.mainThirdDay ? 8 : EnemyProgressionDay >= Rules.mainSecondDay ? 5 : 1;
+            return Math.Min(Rules.mainLimit, MainEnemyLimit(day, CrewAtCycleStart, MapPlacementCount - 1));
+        }
+
+        private int ConfiguredMinionCount()
+        {
+            int[] days = Rules.minionIncreaseDays;
+            int day = EnemyProgressionDay >= days[2] ? 8 : EnemyProgressionDay >= days[1] ? 5 : EnemyProgressionDay >= days[0] ? 3 : 1;
+            return Math.Min(Rules.minionLimit, MinionLimit(day, CrewAtCycleStart));
+        }
+
+        private float ConfiguredMainEnemyDamage()
+        {
+            int[] damage = Rules.mainDamage;
+            int day = EnemyProgressionDay;
+            if (day < Rules.mainSecondDay) return damage[0];
+            if (day < Rules.mainThirdDay) return damage[1];
+            return damage[2] + (float)damage[3] * (day - Rules.mainThirdDay);
+        }
+        internal bool CanMainEnemyHit(NetworkPlayerLifeState victim, Vector3 origin)
         {
             if(!Object.HasStateAuthority||Phase!=SalvagePhase.InDay||victim==null||victim.Runner!=Runner
-                ||ProtectedFromEnemies(victim.gameObject))return false;
+                ||!victim.CanInitiateAction||victim.HasReviveProtection||ProtectedFromEnemies(victim.gameObject))return false;
             int seat=Seat(victim.Object.InputAuthority);
-            if(seat<0||!EnemyHitTimers[seat].ExpiredOrNotRunning(Runner)||Vector3.Distance(origin,victim.transform.position)>3.2f)return false;
+            if (seat < 0 || !EnemyHitTimers[seat].ExpiredOrNotRunning(Runner)
+                || Vector3.Distance(origin, victim.transform.position) > 3.2f) return false;
             var eye = origin + Vector3.up;
             var delta = victim.transform.position + Vector3.up - eye;
             int obstructions = Physics.RaycastNonAlloc(eye, delta.normalized, _enemyHitObstructions, delta.magnitude,
@@ -104,7 +129,13 @@ namespace EchoProtocol.Salvage
                 if (collider.GetComponentInParent<SalvageEnemy>() == null
                     && collider.GetComponentInParent<NetworkPlayerLifeState>() != victim) return false;
             }
-            if(!victim.TryApplyAuthoritativeDamage(MainEnemyDamage(Cycle),"SALVAGE_MONSTER",origin))return false;
+            return true;
+        }
+        public bool TryEnemyHit(NetworkPlayerLifeState victim,Vector3 origin)
+        {
+            if (!CanMainEnemyHit(victim, origin)) return false;
+            int seat = Seat(victim.Object.InputAuthority);
+            if(!victim.TryApplyAuthoritativeDamage(ConfiguredMainEnemyDamage(),"SALVAGE_MONSTER",origin))return false;
             EnemyHitTimers.Set(seat,TickTimer.CreateFromSeconds(Runner,1.15f));return true;
         }
         public bool ReserveMinionHit(NetworkPlayerLifeState victim)
@@ -137,7 +168,7 @@ namespace EchoProtocol.Salvage
             }
             if(Phase!=SalvagePhase.InDay||!LocalMapReady||!EnemySpawnTimer.Expired(Runner))return;
             EnemySpawnTimer=TickTimer.CreateFromSeconds(Runner,4);
-            int mains=MainEnemyLimit(Cycle,CrewAtCycleStart,MapPlacementCount-1),minions=MinionLimit(Cycle,CrewAtCycleStart);
+            int mains=ConfiguredMainEnemyCount(), minions=ConfiguredMinionCount();
             for(int slot=0;slot<mains+minions;slot++)
             {
                 if (EnemyIds[slot].IsValid && Runner.TryFindObject(EnemyIds[slot], out _)) continue;

@@ -13,8 +13,8 @@ namespace EchoProtocol.Salvage
     public sealed class SalvageHUD : MonoBehaviour
     {
         public static SalvageHUD Instance { get; private set; }
-        private Text _mission, _journalText, _resultText;
-        private RectTransform _result, _aim, _recovery;
+        private Text _mission, _journalText;
+        private RectTransform _aim, _recovery;
         private Text _recoveryText;
         private Button _retryRecovery, _freshRecovery;
         private bool _leavingRecovery;
@@ -29,6 +29,9 @@ namespace EchoProtocol.Salvage
         private Button _departure, _sellAll, _endRun, _previous, _next;
         private Font _font;
         private PlayerInteractionControlLock _inputLock;
+        private RectTransform _demoPanel;
+        private InputField _demoInput;
+        private Text _demoFeedback;
         private SalvageRunState _run;
         private int _tab, _page, _lastRevision = -1, _lastPhase = -1, _lastVotes = -1;
         private float _refreshAt, _feedbackUntil;
@@ -77,12 +80,6 @@ namespace EchoProtocol.Salvage
             BindLocalizedLabel(Label(_journal,"Title",new Vector2(24,-18),new Vector2(600,40),22), "NHIỆM VỤ THU HỒI", "SALVAGE OBJECTIVES");
             _journalText=Label(_journal,"Details",new Vector2(24,-70),new Vector2(600,272),17);
             LocalizedButton(_journal, "ĐÓNG [J]", "CLOSE [J]",466,360,160,CloseTerminal);_journal.gameObject.SetActive(false);
-            _result=Panel("SalvageResult",transform,new Vector2(.5f,.5f),Vector2.zero,new Vector2(650,330));
-            _result.pivot=new Vector2(.5f,.5f);
-            BindLocalizedLabel(Label(_result,"Title",new Vector2(24,-20),new Vector2(600,40),22), "KẾT QUẢ CHUYẾN THU HỒI", "SALVAGE RUN RESULTS");
-            _resultText=Label(_result,"Details",new Vector2(24,-80),new Vector2(600,170),18);
-            LocalizedButton(_result, "XEM CĂN CỨ", "VIEW BASE",24,270,220,CloseTerminal);
-            LocalizedButton(_result, "XEM KẾT QUẢ", "VIEW RESULTS",406,270,220,DepartOrReturn);_result.gameObject.SetActive(false);
             _terminal = Panel("SalvageTerminal", transform, new Vector2(.5f,.5f), Vector2.zero, new Vector2(860,630));
             _terminal.pivot = new Vector2(.5f,.5f);
             _title = Label(_terminal, "Title", new Vector2(24,-14), new Vector2(700,42), 20);
@@ -123,6 +120,19 @@ namespace EchoProtocol.Salvage
                 if (_run != null) _run.LocalFeedback += Feedback;
             }
             if (_run == null || _run.Object == null || !_run.Object.IsValid) return;
+            if (_run.IsFinished)
+            {
+                if (_lastPhase != _run.PhaseCode)
+                {
+                    _lastPhase = _run.PhaseCode;
+                    CloseTerminal();
+                    _aim.gameObject.SetActive(false);
+                    _missionRoot.gameObject.SetActive(false);
+                    _countdownRoot.gameObject.SetActive(false);
+                    _dayNotice.gameObject.SetActive(false);
+                }
+                return;
+            }
             bool recovering = _run.CloudRecoveryRequired;
             if (!recovering && _recovery.gameObject.activeSelf) _inputLock.Release();
             _recovery.gameObject.SetActive(recovering);
@@ -141,12 +151,28 @@ namespace EchoProtocol.Salvage
                 return;
             }
             int seat = _run.Seat(_run.Runner.LocalPlayer); if (seat < 0) return;
-            if ((_terminal.gameObject.activeSelf || _journal.gameObject.activeSelf || _result.gameObject.activeSelf) && _inputLock.ShouldAutoRelease()) { CloseTerminal(); return; }
             var keyboard = Keyboard.current;
+            if (_demoPanel != null && _demoPanel.gameObject.activeSelf)
+            {
+                if (!_run.CanOpenDemoCommands || _inputLock.ShouldAutoRelease() || _inputLock.ConsumeEscape()
+                    || keyboard != null && keyboard.f6Key.wasPressedThisFrame)
+                    CloseTerminal();
+                return;
+            }
+            if (_run.CanOpenDemoCommands && keyboard != null && keyboard.f6Key.wasPressedThisFrame
+                && !_terminal.gameObject.activeSelf && !_journal.gameObject.activeSelf)
+            {
+                var player = _run.Player(seat);
+                if (player != null && !PlayerInteractionControlLock.IsGameplayInputBlocked(player.gameObject))
+                {
+                    OpenDemoCommands(player.gameObject);
+                    return;
+                }
+            }
+            if ((_terminal.gameObject.activeSelf || _journal.gameObject.activeSelf) && _inputLock.ShouldAutoRelease()) { CloseTerminal(); return; }
             if (_journal.gameObject.activeSelf && (_inputLock.ConsumeEscape() || keyboard != null && keyboard.jKey.wasPressedThisFrame)) { CloseTerminal(); return; }
-            if (_result.gameObject.activeSelf && _inputLock.ConsumeEscape()) { CloseTerminal(); return; }
             if (_terminal.gameObject.activeSelf && _inputLock.ConsumeEscape()) { CloseTerminal(); return; }
-            if (!_terminal.gameObject.activeSelf && !_journal.gameObject.activeSelf && !_result.gameObject.activeSelf && keyboard != null)
+            if (!_terminal.gameObject.activeSelf && !_journal.gameObject.activeSelf && keyboard != null)
             {
                 var player = _run.Player(seat);
                 if (player != null && !PlayerInteractionControlLock.IsGameplayInputBlocked(player.gameObject))
@@ -163,11 +189,11 @@ namespace EchoProtocol.Salvage
             if (Time.unscaledTime < _refreshAt) return;
             _refreshAt = Time.unscaledTime + .1f;
             var localPlayer=_run.Player(seat);
-            bool aimVisible=!_terminal.gameObject.activeSelf&&!_journal.gameObject.activeSelf&&!_result.gameObject.activeSelf
+            bool aimVisible=!_terminal.gameObject.activeSelf&&!_journal.gameObject.activeSelf
                 &&localPlayer!=null&&localPlayer.GetComponent<NetworkPlayerLifeState>()?.CanInitiateAction==true;
             _aim.gameObject.SetActive(aimVisible);
             _aimDot.color=_run.PhysicsHeldIndex(seat)>=0?new Color(.3f,1,.6f):HUDPresentationStyle.Ink;
-            _missionRoot.gameObject.SetActive(!_terminal.gameObject.activeSelf && !_journal.gameObject.activeSelf && !_result.gameObject.activeSelf);
+            _missionRoot.gameObject.SetActive(!_terminal.gameObject.activeSelf && !_journal.gameObject.activeSelf);
             _mission.text = Choose($"THU HỒI • Ngày {_run.Cycle}\nTiền phải kiếm: {_run.SoldThisCycle:N0}/{_run.Quota:N0}\n$ {_run.Funds:N0}  •  [J] Chi tiết",
                 $"SALVAGE • Day {_run.Cycle}\nSales target: {_run.SoldThisCycle:N0}/{_run.Quota:N0}\n$ {_run.Funds:N0}  •  [J] Details");
             int local = _run.Seat(_run.Runner.LocalPlayer);
@@ -175,29 +201,21 @@ namespace EchoProtocol.Salvage
                 $"Ngày {_run.Cycle}\nTiền phải kiếm: {_run.SoldThisCycle:N0}/{_run.Quota:N0}\n$ {_run.Funds:N0}\n\nĐưa hàng về căn cứ và bán đủ mục tiêu mỗi ngày.\nĐạt mục tiêu để sang ngày tiếp theo.\n\nNgày vừa qua: mang về $ {_run.LastDayRecovered:N0} • mất $ {_run.LastDayLost:N0}\nĐang mang: {_run.Weight(local):0.#} kg.",
                 $"Day {_run.Cycle}\nSales target: {_run.SoldThisCycle:N0}/{_run.Quota:N0}\n$ {_run.Funds:N0}\n\nBring cargo back to base and meet today’s sales target.\nMeet the sales target to advance to the next day.\n\nLast day: recovered $ {_run.LastDayRecovered:N0} • lost $ {_run.LastDayLost:N0}\nCarrying: {_run.Weight(local):0.#} kg.")
                 + "\n" + _run.CheckpointStatus;
-            bool finished=_run.Phase==SalvagePhase.Ended||_run.Phase==SalvagePhase.Failed;
-            if(finished)
-            {
-                string title = _run.Phase == SalvagePhase.Ended ? Choose("ĐÃ DỪNG CHUYẾN", "RUN ENDED")
-                    : !_run.DayCompleted ? Choose("ĐỘI KHÔNG THỂ TIẾP TỤC", "TEAM UNABLE TO CONTINUE")
-                    : Choose("CHƯA ĐẠT MỤC TIÊU", "SALES TARGET MISSED");
-                _resultText.text = title + Choose(
-                    $"\nNgày {_run.Cycle} • Đã bán $ {_run.TotalSold:N0}",
-                    $"\nDay {_run.Cycle} • Total sales $ {_run.TotalSold:N0}");
-            }
             UpdateDayNotice();
             int seconds = Mathf.CeilToInt(_run.Phase==SalvagePhase.DaySummary?_run.SettlementSecondsRemaining:_run.SecondsRemaining);
             _countdownRoot.gameObject.SetActive(_run.Phase == SalvagePhase.InDay || _run.Phase==SalvagePhase.DaySummary && _run.SoldThisCycle<_run.Quota);
             bool settling=_run.Phase==SalvagePhase.DaySummary;
-            _countdownRoot.sizeDelta=new Vector2(settling?420:128,40);
-            _countdown.rectTransform.sizeDelta=new Vector2(settling?420:128,40);
-            _countdown.fontSize=settling?22:26;
-            _countdown.text = (settling?Choose("THỜI GIAN BÁN HÀNG • ","SELLING TIME • "):"")+$"{seconds/60:00}:{seconds%60:00}";
+            bool waitingForCrew = _run.IsAwaitingCrewReconnect;
+            var timerSize = new Vector2(settling || waitingForCrew ? 420 : 128, 40);
+            _countdownRoot.sizeDelta = timerSize;
+            _countdown.rectTransform.sizeDelta = timerSize;
+            _countdown.fontSize = settling || waitingForCrew ? 22 : 26;
+            _countdown.text = waitingForCrew ? Choose("CHỜ ĐỒNG ĐỘI KẾT NỐI LẠI", "WAITING FOR CREW TO RECONNECT")
+                : (settling ? Choose("THỜI GIAN BÁN HÀNG • ", "SELLING TIME • ") : "") + $"{seconds / 60:00}:{seconds % 60:00}";
             if (_lastPhase != _run.PhaseCode)
             {
                 _lastPhase = _run.PhaseCode;
                 CloseTerminal();
-                if(finished) { _result.gameObject.SetActive(true); var player=_run.Player(local); if(player!=null)_inputLock.Acquire(player.gameObject,CloseTerminal); }
             }
             int votes = 0; for (int i = 0; i < 4; i++) if (_run.Crew[i].EndVote != 0) votes |= 1 << i;
             if (_terminal.gameObject.activeSelf && (_lastRevision != _run.Revision || _lastVotes != votes)) RefreshTerminal();
@@ -227,28 +245,67 @@ namespace EchoProtocol.Salvage
                     _dayNoticeUntil = Time.unscaledTime + 2f;
                 }
             }
-            _dayNotice.gameObject.SetActive(!_run.IsFinished && Time.unscaledTime < _dayNoticeUntil);
+            _dayNotice.gameObject.SetActive(Time.unscaledTime < _dayNoticeUntil);
         }
         public void OpenJournal()
         {
             _run = SalvageRunState.Instance;
-            if (_run == null || _run.Object == null || !_run.Object.IsValid) return;
+            if (_run == null || _run.Object == null || !_run.Object.IsValid || _run.IsFinished) return;
             var player = _run.Player(_run.Seat(_run.Runner.LocalPlayer));
             if (player == null || PlayerInteractionControlLock.IsGameplayInputBlocked(player.gameObject)) return;
-            if(_run.Phase==SalvagePhase.Failed||_run.Phase==SalvagePhase.Ended)_result.gameObject.SetActive(true);
-            else _journal.gameObject.SetActive(true);
+            _journal.gameObject.SetActive(true);
             _inputLock.Acquire(player.gameObject, CloseTerminal);
         }
         public void OpenTerminal(bool departure)
         {
             _run = SalvageRunState.Instance;
-            if (_run == null || _run.Object == null || !_run.Object.IsValid) return;
+            if (_run == null || _run.Object == null || !_run.Object.IsValid || _run.IsFinished) return;
             var player = _run.Player(_run.Seat(_run.Runner.LocalPlayer)); if (player == null) return;
             if (!_run.Site.Contains(player.transform.position)) return;
             _journal.gameObject.SetActive(false); _terminal.gameObject.SetActive(true); _inputLock.Acquire(player.gameObject, CloseTerminal);
             _tab = 0; _page = 0; RefreshTerminal();
         }
-        public void CloseTerminal() { if (_terminal != null) _terminal.gameObject.SetActive(false); if (_journal != null) _journal.gameObject.SetActive(false); if(_result!=null)_result.gameObject.SetActive(false); _inputLock?.Release(); }
+        public void CloseTerminal() { if (_terminal != null) _terminal.gameObject.SetActive(false); if (_journal != null) _journal.gameObject.SetActive(false); if (_demoPanel != null) _demoPanel.gameObject.SetActive(false); _inputLock?.Release(); }
+
+        private void OpenDemoCommands(GameObject player)
+        {
+            if (_demoPanel == null)
+            {
+                _demoPanel = Panel("SalvageDemoCommands", transform, new Vector2(.5f, .5f), Vector2.zero, new Vector2(630, 285));
+                BindLocalizedLabel(Label(_demoPanel, "Title", new Vector2(24, -20), new Vector2(582, 40), 22),
+                    "LỆNH DEMO THU HỒI", "SALVAGE DEMO COMMANDS");
+                var commands = Label(_demoPanel, "Commands", new Vector2(24, -67), new Vector2(582, 83), 16);
+                commands.text = "day 8\ncargo small|medium|large|id 2\nquota near\nenemy spawn flyer|walker";
+                var input = Panel("Input", _demoPanel, new Vector2(0, 1), new Vector2(24, -158), new Vector2(446, 38));
+                _demoInput = input.gameObject.AddComponent<InputField>();
+                _demoInput.targetGraphic = input.GetComponent<Image>();
+                _demoInput.textComponent = Label(input, "Text", new Vector2(9, -5), new Vector2(428, 29), 16);
+                _demoInput.characterLimit = 80;
+                _demoInput.onEndEdit.AddListener(_ =>
+                {
+                    var keyboard = Keyboard.current;
+                    if (_demoPanel.gameObject.activeInHierarchy && keyboard != null
+                        && (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame))
+                        RunDemoCommand();
+                });
+                LocalizedButton(_demoPanel, "CHẠY LỆNH", "RUN", 482, 158, 124, RunDemoCommand);
+                _demoFeedback = Label(_demoPanel, "Feedback", new Vector2(24, -205), new Vector2(434, 58), 14);
+                LocalizedButton(_demoPanel, "ĐÓNG [F6]", "CLOSE [F6]", 482, 224, 124, CloseTerminal);
+            }
+            _demoPanel.SetAsLastSibling();
+            _demoPanel.gameObject.SetActive(true);
+            _inputLock.Acquire(player, CloseTerminal);
+            _demoFeedback.text = string.Empty;
+            _demoInput.Select();
+            _demoInput.ActivateInputField();
+        }
+
+        private void RunDemoCommand()
+        {
+            if (_run == null || string.IsNullOrWhiteSpace(_demoInput.text)) return;
+            _demoFeedback.text = _run.ExecuteDemoCommand(_demoInput.text);
+            _demoInput.text = string.Empty;
+        }
 
         private async void LeaveCheckpointRecovery()
         {
@@ -276,12 +333,7 @@ namespace EchoProtocol.Salvage
         }
         private void DepartOrReturn()
         {
-            if (_run == null) return;
-            if (_run.IsFinished)
-            {
-                _run.Request(SalvageCommand.ViewResult);
-                return;
-            }
+            if (_run == null || _run.IsFinished) return;
             _run.Request(_run.Phase == SalvagePhase.InDay ? SalvageCommand.Return : SalvageCommand.Depart);
         }
         private void ConfirmEndRun()
@@ -380,15 +432,17 @@ namespace EchoProtocol.Salvage
                 {
                     int tool = i + 1;
                     int stock = _run.EquipmentRemaining(tool);
-                    int price = SalvageLedger.EquipmentPrice(tool);
+                    int price = _run.EquipmentPrice(tool);
+                    int runRemaining = _run.EquipmentRunRemaining(tool);
                     bool occupied = localSeat >= 0 && _run.Crew[localSeat].Tool != 0;
                     string reason = ended ? Choose("ĐÃ KẾT THÚC", "RUN ENDED")
                         : _run.Phase == SalvagePhase.InDay ? Choose("VỀ CĂN CỨ", "RETURN TO BASE")
-                        : stock <= 0 ? tool == 6 ? Choose("ĐÃ MUA XE", "CART PURCHASED") : Choose("HẾT HÀNG", "SOLD OUT")
+                        : runRemaining == 0 ? Choose("HẾT LƯỢT MUA", "RUN LIMIT REACHED")
+                        : stock <= 0 ? Choose("HẾT HÀNG", "SOLD OUT")
                         : localSeat < 0 ? Choose("CHỜ NGƯỜI CHƠI", "WAITING FOR PLAYER")
                         : tool != 6 && occupied ? Choose("Ô ĐÃ ĐẦY", "SLOT FULL") : PurchaseLabel(price);
-                    string remaining = tool == 6 ? Choose($"Còn {stock} xe hôm nay", $"Carts left today: {stock}")
-                        : Choose($"Còn {stock} món hôm nay", $"Stock left today: {stock}");
+                    string remaining = Choose($"Hôm nay {stock} • Cả chuyến {runRemaining}",
+                        $"Today {stock} • Run {runRemaining}");
                     AddRow(i-1, $"{EquipmentName(tool)}\n{details[i]}   •   {remaining}", reason, () => _run.Request(SalvageCommand.Buy,tool),
                         _run.Phase != SalvagePhase.InDay && !ended && _run.Funds >= price && localSeat >= 0 && stock > 0 && (tool == 6 || !occupied));
                 }
@@ -435,7 +489,7 @@ namespace EchoProtocol.Salvage
         {
             var canvas=GetComponentInParent<Canvas>(); if(canvas==null)return;
             var size=((RectTransform)canvas.transform).rect.size;
-            foreach(var panel in new[]{_terminal,_journal,_result,_recovery})if(panel!=null)
+            foreach(var panel in new[]{_terminal,_journal,_recovery})if(panel!=null)
                 panel.localScale=Vector3.one*Mathf.Min(1,(size.x-32)/panel.sizeDelta.x,(size.y-32)/panel.sizeDelta.y);
         }
         private void AddRow(int row, string description, string action, UnityEngine.Events.UnityAction click, bool enabled)

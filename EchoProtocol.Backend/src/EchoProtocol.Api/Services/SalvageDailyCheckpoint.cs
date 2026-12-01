@@ -7,19 +7,26 @@ public static class SalvageDailyCheckpoint
 {
     public static int CompletedDays(JsonElement root)=>root.GetProperty("cycle").GetInt32()-1+
         (root.GetProperty("completed").GetBoolean()&&root.GetProperty("sold").GetInt32()>=root.GetProperty("quota").GetInt32()?1:0);
+    public static int DemoStartDay(JsonElement root) =>
+        root.TryGetProperty("demoStartDay", out var demo) ? demo.GetInt32() : 0;
+    public static int LeaderboardDays(JsonElement root) =>
+        Math.Max(0, CompletedDays(root) - Math.Max(0, DemoStartDay(root) - 1));
     public static int Quota(int day,int crew)=>(int)Math.Min(100000000,Math.Ceiling((250L+100L*(Math.Min(5,day)-1)+150L*Math.Max(0,day-5))*(.5+.25*crew)/10)*10);
     private static bool FiniteVector(JsonElement value,bool rotation=false)=>
         float.IsFinite(value.GetProperty("x").GetSingle())&&float.IsFinite(value.GetProperty("y").GetSingle())&&float.IsFinite(value.GetProperty("z").GetSingle())&&(!rotation||float.IsFinite(value.GetProperty("w").GetSingle()));
-    public static bool Valid(JsonElement root,SubmitMatchResultRequest result)
+    public static bool Valid(JsonElement root,SubmitMatchResultRequest result, SalvageRunRules? rules = null)
     {
         try
         {
             int day=root.GetProperty("cycle").GetInt32(), crew=root.GetProperty("crew").GetInt32();
             if(day<1||crew is <1 or >4||root.GetProperty("day").GetInt32()!=1||root.GetProperty("version").GetInt32()!=2
-                ||root.GetProperty("quota").GetInt32()!=Quota(day,crew)||root.GetProperty("sold").GetInt32()<0
+                ||root.GetProperty("quota").GetInt32()!=(rules?.Quota(day,crew) ?? Quota(day,crew))||root.GetProperty("sold").GetInt32()<0
                 ||root.GetProperty("total").GetInt32()<root.GetProperty("sold").GetInt32()||root.GetProperty("funds").GetInt32()<0)return false;
             int completed=CompletedDays(root),start=root.TryGetProperty("rewardStartDays",out var s)?s.GetInt32():0;
-            if(start<0||start>completed||result.SalvageCompletedDays!=completed-start||result.SalvageCompletedLevels!=completed-start)return false;
+            int demoStart = DemoStartDay(root);
+            if (demoStart != 0 && (demoStart < 2 || demoStart > Math.Min(day, 10000))) return false;
+            int played = completed - Math.Max(start, demoStart - 1);
+            if(start<0||start>completed||result.SalvageCompletedDays!=played||result.SalvageCompletedLevels!=played)return false;
             int next=root.GetProperty("next").GetInt32();if(next<1)return false;
             var ids=new HashSet<int>();
             var cargo=root.GetProperty("cargo");if(cargo.GetArrayLength()!=128)return false;
@@ -57,6 +64,15 @@ public static class SalvageDailyCheckpoint
             }
             var stock=root.GetProperty("shop");if(stock.GetArrayLength()!=6)return false;
             foreach(var value in stock.EnumerateArray())if(value.GetInt32() is <0 or >4)return false;
+            if (root.TryGetProperty("runPurchases", out var purchases))
+            {
+                if (purchases.GetArrayLength() != 5) return false;
+                var limits = (rules ?? new SalvageRunRules()).RunLimits;
+                for (var i = 0; i < limits.Length; i++)
+                    if (purchases[i].GetInt32() < stock[i + 1].GetInt32() || purchases[i].GetInt32() > limits[i]
+                        || (rules != null && stock[i + 1].GetInt32() > rules.DailyStock[i])) return false;
+            }
+            else if (rules != null) return false;
             if(root.TryGetProperty("storedTools",out var tools)&&tools.ValueKind==JsonValueKind.Array)
             {
                 if(tools.GetArrayLength()>1024)return false;

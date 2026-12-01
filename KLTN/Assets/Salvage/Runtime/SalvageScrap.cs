@@ -48,7 +48,7 @@ namespace EchoProtocol.Salvage
         public bool IsAvailableInWorld => TryCargo(out var c) && (c.State is SalvageCargoState.World or SalvageCargoState.Stored);
         public bool CanPocket => TryCargo(out var c) && SalvageLedger.Types[c.Definition].Pocketable
             && c.State is SalvageCargoState.World or SalvageCargoState.Stored;
-        public bool CanGrip => TryCargo(out var c) && !SalvageLedger.Types[c.Definition].Pocketable
+        public bool CanGrip => TryCargo(out var c)
             && c.State is SalvageCargoState.World or SalvageCargoState.Stored or SalvageCargoState.PhysicsHeld;
         public override string InteractionPrompt => TryCargo(out var c)
             ? $"{SalvageLedger.Types[c.Definition].DisplayName} • {SalvageLedger.Types[c.Definition].Weight:0.#} kg"
@@ -175,7 +175,7 @@ namespace EchoProtocol.Salvage
         private void ApplyHeldPose(SalvageCargo cargo)
         {
             var run = SalvageRunState.Instance; var owner = run.Player(cargo.Owner);
-            if (owner == null || run.PhysicsHeldIndex(cargo.Owner)>=0 || run.Crew[cargo.Owner].ScannerOpen || run.HeldIndex(cargo.Owner, run.Crew[cargo.Owner].Selected) != Index
+            if (owner == null || run.PhysicsHeldIndex(cargo.Owner)>=0 || run.IsScannerOpen(cargo.Owner, owner.transform.position) || run.HeldIndex(cargo.Owner, run.Crew[cargo.Owner].Selected) != Index
                 || owner.TryGetComponent<NetworkPlayerMovement>(out var movement) && movement.IsHidden)
             { ClearHeldDisplay(); return; }
             var anchor = PlayerHeldItemAnchor.ResolveRightHandAnchor(owner.gameObject);
@@ -374,6 +374,7 @@ namespace EchoProtocol.Salvage
             var run = SalvageRunState.Instance;
             if (NetworkBootstrap.IsHostMigrationReconciliationPending || !run.LocalMapReady) return;
             float capacity = 0;
+            int grippers = 0, strongestRank = 0;
             Vector3 pull = Vector3.zero, angularPull = Vector3.zero;
             for (int seat = 0; seat < SalvageLedger.CrewCapacity; seat++)
             {
@@ -387,6 +388,8 @@ namespace EchoProtocol.Salvage
                 var crew = run.Crew[seat];
                 var look = SalvageRunState.GripLook(player);
                 float strength = SalvageRunState.LiftCapacity(crew.StrengthRank);
+                grippers++;
+                strongestRank = Mathf.Max(strongestRank, crew.StrengthRank);
                 capacity += strength;
                 pull += (eye + look * Vector3.forward * crew.GripDistance - contact) * strength;
                 var delta = look * crew.GripRotation * Quaternion.Inverse(_body.rotation);
@@ -394,13 +397,31 @@ namespace EchoProtocol.Salvage
                 if (angle > 180) angle -= 360;
                 if (float.IsFinite(axis.x)) angularPull += axis * (angle * Mathf.Deg2Rad * strength);
             }
-            if (capacity < SalvageLedger.Types[c.Definition].Weight) return;
-            Vector3 acceleration = pull * (45 / capacity) - _body.linearVelocity * 12 - Physics.gravity;
+            if (grippers == 0) return;
+            bool weighted = run.UsesWeightedCargo;
+            bool large = weighted && SalvageRunState.IsLargeCargo(c.Definition);
+            bool lifts = weighted ? SalvageRunState.CanLiftCargo(c.Definition, grippers, strongestRank, capacity)
+                : capacity >= SalvageLedger.Types[c.Definition].Weight;
+            bool dragOnly = large && grippers == 1 && SalvageRunState.CanDragLargeAlone(strongestRank) && !lifts;
+            if (!lifts && !dragOnly) return;
+
+            var type = SalvageLedger.Types[c.Definition];
+            bool medium = weighted && grippers == 1 && !large && c.Definition != SalvageLedger.CartDefinition
+                && (!type.Pocketable || type.Weight >= 10);
+            float response = medium ? Mathf.Lerp(.40f, 1f, strongestRank / (float)SalvageRunState.PowerRankLimit) : 1f;
+            Vector3 acceleration = pull * (45 * response / capacity) - _body.linearVelocity * 12 - Physics.gravity;
+            if (dragOnly)
+            {
+                var drag = Vector3.ProjectOnPlane(pull * (14 / capacity) - _body.linearVelocity * 8, Vector3.up);
+                _body.AddForce(Vector3.ClampMagnitude(drag, 14), ForceMode.Acceleration);
+                return;
+            }
             if (c.Definition == SalvageLedger.CartDefinition)
                 acceleration = Vector3.ProjectOnPlane(acceleration, Vector3.up) * .5f;
             _body.AddForce(Vector3.ClampMagnitude(acceleration, 55), ForceMode.Acceleration);
-            _body.AddTorque(Vector3.ClampMagnitude(angularPull * (18 / capacity) - _body.angularVelocity * 7, 35), ForceMode.Acceleration);
-            _body.linearVelocity=Vector3.ClampMagnitude(_body.linearVelocity,7);_body.angularVelocity=Vector3.ClampMagnitude(_body.angularVelocity,7);
+            _body.AddTorque(Vector3.ClampMagnitude(angularPull * (18 * response / capacity) - _body.angularVelocity * 7, 35), ForceMode.Acceleration);
+            _body.linearVelocity = Vector3.ClampMagnitude(_body.linearVelocity, medium ? Mathf.Lerp(2f, 7f, strongestRank / 3f) : 7f);
+            _body.angularVelocity=Vector3.ClampMagnitude(_body.angularVelocity,7);
         }
     }
 }

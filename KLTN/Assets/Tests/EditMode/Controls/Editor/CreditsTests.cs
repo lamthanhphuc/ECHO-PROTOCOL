@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using EchoProtocol.Core;
+using EchoProtocol.Networking;
 using EchoProtocol.Settings;
 using EchoProtocol.UI.Credits;
 using EchoProtocol.UI.Result;
@@ -54,23 +55,32 @@ namespace EchoProtocol.Tests.EditMode.Controls
         [TestCase(false, true, false)]
         [TestCase(true, false, false)]
         [TestCase(true, true, true)]
-        public void CreditsRequireResultAndConfirmedReward(bool result, bool reward, bool expected) =>
-            Assert.That(CreditsRollPlayback.CanPresentAfterResult(result, reward), Is.EqualTo(expected));
+        public void CreditsRequireWinAndConfirmedReward(bool won, bool reward, bool expected) =>
+            Assert.That(CreditsRollPlayback.CanPresentAfterResult(won, reward), Is.EqualTo(expected));
 
-        [TestCase(false, false, false)]
-        [TestCase(false, true, false)]
-        [TestCase(true, false, false)]
-        [TestCase(true, true, true)]
-        public void ResultControllerOnlyOffersCreditsForVerifiedReward(bool hasResult, bool confirmed, bool expected)
+        [TestCase(NetworkMatchResult.None, "", false, false, false)]
+        [TestCase(NetworkMatchResult.None, "", false, true, false)]
+        [TestCase(NetworkMatchResult.Win, "SciFi", false, false, false)]
+        [TestCase(NetworkMatchResult.Win, "SciFi", false, true, true)]
+        [TestCase(NetworkMatchResult.Win, "Scene_A", false, true, true)]
+        [TestCase(NetworkMatchResult.Win, "Scene_B", false, true, true)]
+        [TestCase(NetworkMatchResult.Lose, "SciFi", false, true, false)]
+        [TestCase(NetworkMatchResult.Lose, "Scene_A", false, true, false)]
+        [TestCase(NetworkMatchResult.Lose, "Scene_B", false, true, false)]
+        [TestCase(NetworkMatchResult.Lose, "Salvage_SciFi", false, true, false)]
+        [TestCase(NetworkMatchResult.Win, "Salvage_SciFi", true, true, false)]
+        public void ResultControllerOnlyOffersCreditsForConfirmedMissionWin(NetworkMatchResult outcome,
+            string sceneName, bool stoppedByCrew, bool confirmed, bool expected)
         {
             var root = new GameObject("Credits result gate"); root.SetActive(false);
             try
             {
                 var controller = root.AddComponent<CinematicResultSceneController>();
                 const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-                var snapshot = hasResult ? new ResultSnapshot(EchoProtocol.Networking.NetworkMatchResult.Win,
-                    EchoProtocol.Networking.NetworkMatchEndReason.PlayerEscaped, 120, 1, 1, 1,
-                    Guid.NewGuid().ToString("D"), true, Array.Empty<ResultPlayerSnapshot>()) : null;
+                var snapshot = outcome == NetworkMatchResult.None ? null : new ResultSnapshot(outcome,
+                    NetworkMatchEndReason.None, 120, 1, 1, 1,
+                    Guid.NewGuid().ToString("D"), true, Array.Empty<ResultPlayerSnapshot>(),
+                    sceneName: sceneName, salvageStoppedByCrew: stoppedByCrew);
                 typeof(CinematicResultSceneController).GetField("_snapshot", flags).SetValue(controller, snapshot);
                 typeof(CinematicResultSceneController).GetField("_rewardConfirmed", flags).SetValue(controller, confirmed);
                 Assert.That(controller.CanShowCredits, Is.EqualTo(expected));

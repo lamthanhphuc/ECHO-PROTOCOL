@@ -15,7 +15,7 @@ public sealed class SalvageRewardPolicy : IRewardPolicy
             ||match.SalvageCompletedDays is not int days||!ValidEvidence(levels,days))
             throw new ArgumentException("Invalid Salvage evidence");
         int participation=player.ParticipationSeconds??0;
-        if(match.SalvageUsedDebugCheats||player.Disconnected||player.EvidenceComplete!=true||participation<120||participation<match.DurationSeconds/2d)return 0;
+        if(player.Disconnected||player.EvidenceComplete!=true||participation<120||participation<match.DurationSeconds/2d)return 0;
         return Math.Min(5,Math.Min(levels,Math.Min(match.DurationSeconds,participation)/180));
     }
     public IReadOnlyList<RewardAllocation> Calculate(RewardMatchSnapshot match)=>match.Players
@@ -44,7 +44,7 @@ public sealed class SalvageDailyRewardPolicy : IRewardPolicy
     {
         if(match.SalvageCompletedLevels is not int levels||match.SalvageCompletedDays is not int days||!ValidEvidence(levels,days))throw new ArgumentException("Invalid daily Salvage evidence");
         int seconds=player.ParticipationSeconds??0;
-        if(match.SalvageUsedDebugCheats||player.Disconnected||player.EvidenceComplete!=true||seconds<120||seconds<match.DurationSeconds/2d)return 0;
+        if(player.Disconnected||player.EvidenceComplete!=true||seconds<120||seconds<match.DurationSeconds/2d)return 0;
         return Math.Min(days,Math.Min(seconds,match.DurationSeconds)/120);
     }
     public IReadOnlyList<RewardAllocation> Calculate(RewardMatchSnapshot match)=>match.Players.Select(p=>new RewardAllocation(p.UserId,Math.Max(0,(int)(Math.Min(200L,((long)match.SalvageRewardStartDays+PaidDays(match,p))*15)-Math.Min(200L,(long)match.SalvageRewardStartDays*15))))).ToArray();

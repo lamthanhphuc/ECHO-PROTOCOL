@@ -31,6 +31,8 @@ namespace EchoProtocol.Networking.Authority
         private bool _outboxSending;
         public string ResultSaveStatus { get; private set; } = "";
         private bool HasQueuedResult(Guid id) => id != Guid.Empty && _resultQueue.items.Exists(x => x.matchId == id.ToString("D"));
+        private bool HasPendingResult(Guid id) => id != Guid.Empty && _resultQueue.items.Exists(item =>
+            item.matchId == id.ToString("D") && !item.saved && !item.rejected);
         private void LoadResultOutbox()
         {
             try { _resultQueue = JsonUtility.FromJson<PendingMatchResultQueue>(PlayerPrefs.GetString(ResultOutboxKey, "")) ?? new PendingMatchResultQueue(); }

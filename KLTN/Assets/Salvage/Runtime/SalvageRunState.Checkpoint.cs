@@ -29,6 +29,7 @@ namespace EchoProtocol.Salvage
             public int rewardStartDays,shopSeed;
             public StoredTool[] storedTools;
             public int version=2,cycle,day,funds,quota,sold,total,next,crew,recovered,lost,seed,shopDay,cartLevel;
+            public int demoStartDay;
             public bool completed,retired;
             public string owner;
             public SalvageCargo[] cargo;
@@ -37,6 +38,8 @@ namespace EchoProtocol.Salvage
             public Vector3[] positions;
             public Quaternion[] rotations;
             public int[] shop;
+            public int[] runPurchases;
+            public string rulesVersion, rulesJson;
         }
         // Keep upgrade ownership by account even when the next session has a different crew.
         public struct MemberProgress : INetworkStruct
@@ -120,10 +123,19 @@ namespace EchoProtocol.Salvage
             _saveStatus = SaveStatus.None;
             try
             {
-                var authority=EchoProtocol.Networking.Authority.MatchAuthorityRuntime.Instance;
-                _approvedCloudState=Debug.isDebugBuild?null:await authority.LoadSalvageCloudAsync(FailedCheckpointMatch(CheckpointPath));
+                string path = CheckpointPath;
+                string failedMatch = Debug.isDebugBuild ? string.Empty : FailedCheckpointMatch(path);
+                var authority = EchoProtocol.Networking.Authority.MatchAuthorityRuntime.Instance;
+                var cloud = Debug.isDebugBuild ? default : await authority.LoadSalvageCloudAsync(failedMatch);
                 if (Object == null || !Object.IsValid || !Object.HasStateAuthority) return;
-                if(!TryRestoreCheckpoint())StartFreshRun();
+                _approvedCloudState = cloud.StateJson;
+                if (!TryRestoreCheckpoint())
+                {
+                    RulesVersion = cloud.RulesVersion ?? string.Empty;
+                    RulesJson = cloud.RulesJson ?? (Debug.isDebugBuild ? JsonUtility.ToJson(SalvageRunRules.Day30Defaults()) : string.Empty);
+                    StartFreshRun();
+                }
+                if (cloud.RetirementConfirmed) ClearFailedCheckpointMatch(path, failedMatch);
                 CloudRecoveryRequired = false;
             }
             catch (Exception error)
@@ -179,8 +191,12 @@ namespace EchoProtocol.Salvage
                 positions=new Vector3[Items.Length],rotations=new Quaternion[Items.Length],cargoOwners=new string[Items.Length],shop=new int[6]};
             for(int i=0;i<Items.Length;i++){data.cargo[i]=CheckpointCargo(i,out data.cargoOwners[i]);data.positions[i]=Items[i].Position;data.rotations[i]=Items[i].Rotation;}
             for(int i=0;i<6;i++)data.shop[i]=ShopBought[i];
+            data.rulesVersion = RulesVersion.ToString();
+            data.rulesJson = RulesJson.ToString();
+            data.runPurchases = new int[5];
+            for (int i = 0; i < data.runPurchases.Length; i++) data.runPurchases[i] = RunPurchases[i];
 
-            data.retired=IsFinished;data.rewardStartDays=RewardStartDays;data.shopSeed=ShopSeed;
+            data.retired=IsFinished;data.rewardStartDays=RewardStartDays;data.shopSeed=ShopSeed;data.demoStartDay=DemoStartDay;
             var tools=new System.Collections.Generic.List<StoredTool>(_pendingStoredTools);
             foreach(var pickup in FindObjectsByType<NetworkTeamToolPickup>(FindObjectsSortMode.None))
                 if(pickup.Object!=null&&pickup.Object.IsValid&&pickup.Runner==Runner&&pickup.ToolId is >=2 and <=4&&Site.Contains(pickup.transform.position))
@@ -260,6 +276,17 @@ namespace EchoProtocol.Salvage
         }
         private static string FailedCheckpointMatch(string path) =>
             path != null && File.Exists(path + ".failed") ? File.ReadAllText(path + ".failed").Trim() : "";
+
+        private static void ClearFailedCheckpointMatch(string path, string acknowledgedMatch)
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(acknowledgedMatch) && FailedCheckpointMatch(path) == acknowledgedMatch)
+                    File.Delete(path + ".failed");
+            }
+            catch (IOException error) { Debug.LogWarning("[Salvage] Could not clear failed checkpoint marker: " + error.Message); }
+            catch (UnauthorizedAccessException error) { Debug.LogWarning("[Salvage] Could not clear failed checkpoint marker: " + error.Message); }
+        }
 
         private SalvageCargo CheckpointCargo(int index, out string owner)
         {
@@ -368,7 +395,21 @@ namespace EchoProtocol.Salvage
                         d.sold=0;d.completed=false;d.shopDay=0;d.cartLevel=0;
                         foreach(var member in d.players){member.powerDay=0;if(member.currentHealth<=0)member.currentHealth=10;}
                     }
-                    var ledger=new SalvageLedger(d.crew);
+                    var rules = string.IsNullOrEmpty(d.rulesJson) ? new SalvageRunRules() : JsonUtility.FromJson<SalvageRunRules>(d.rulesJson);
+                    if (d.runPurchases == null || d.runPurchases.Length == 0)
+                    {
+                        d.runPurchases = new int[5];
+                        for (int i = 0; i < d.runPurchases.Length; i++) d.runPurchases[i] = d.shop[i + 1];
+                        if (d.cartLevel > 0 || Array.Exists(d.cargo, c => c.Definition == SalvageLedger.CartDefinition
+                            && c.State == SalvageCargoState.Stored))
+                            d.runPurchases[4] = Math.Max(1, d.runPurchases[4]);
+                    }
+                    if (d.runPurchases.Length != 5) throw new InvalidDataException("Invalid run purchase counts");
+                    for (int i = 0; i < d.runPurchases.Length; i++)
+                        if (d.runPurchases[i] < 0 || d.runPurchases[i] > rules.runLimits[i])
+                            throw new InvalidDataException("Invalid run purchase count");
+                    if (d.quota != rules.Quota(d.cycle, d.crew)) throw new InvalidDataException("Invalid run quota");
+                    var ledger=new SalvageLedger(d.crew, rules);
                     ledger.Restore(SalvagePhase.Base,d.cycle,d.day,d.funds,d.quota,d.sold,d.total,d.next,d.crew,d.completed,1,d.recovered,d.lost);
                     foreach(var c in d.cargo)if(c.Definition<0||c.Definition>=SalvageLedger.Types.Length||c.Integrity<0||c.Integrity>100)
                         throw new InvalidDataException("Invalid cargo");
@@ -395,6 +436,9 @@ namespace EchoProtocol.Salvage
                     RunSeed = d.seed;ShopSeed=d.shopSeed==0?d.seed:d.shopSeed;
                     _pendingStoredTools.Clear();
                     if(d.storedTools!=null)foreach(var t in d.storedTools){if(t==null||t.tool is <2 or >4||t.uses<1||t.uses>3||!float.IsFinite(t.position.x)||!float.IsFinite(t.position.y)||!float.IsFinite(t.position.z)||!Site.Contains(t.position))throw new InvalidDataException("Invalid stored tool");_pendingStoredTools.Add(t);}
+                    RulesVersion = d.rulesVersion ?? string.Empty;
+                    RulesJson = d.rulesJson ?? string.Empty;
+                    for (int i = 0; i < d.runPurchases.Length; i++) RunPurchases.Set(i, d.runPurchases[i]);
                     if (Site.RandomMap != null) PrepareMap(d.cycle, d.day);
                     _ledger=ledger;RunId=Guid.NewGuid().ToString("N");
                     for(int i=0;i<d.cargo.Length;i++)
@@ -439,6 +483,7 @@ namespace EchoProtocol.Salvage
                     }
                     RewardStartDays=SalvageLedger.CompletedLevelsFor(Cycle,Day,DayCompleted,SoldThisCycle,Quota);
                     RewardStartLevels=SalvageLedger.CompletedLevelsFor(Cycle,Day,DayCompleted,SoldThisCycle,Quota);
+                    DemoStartDay=d.demoStartDay;
                     _trustedResumeJson=_approvedCloudState;RefreshCrew();SpawnStations();
                     return true;
                 }

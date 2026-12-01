@@ -1,5 +1,6 @@
 using NUnit.Framework;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq.Expressions;
 using System.Reflection;
@@ -181,7 +182,7 @@ namespace EchoProtocol.Networking.Tests
             StringAssert.Contains("state.SetDisconnectedAuthoritative(true)", lifecycle);
             StringAssert.Contains("private void RpcConfirmBackendIdentity", player);
             StringAssert.Contains("?.MarkReconnectProofSubmitted()", player);
-            StringAssert.Contains("state.HasVerifiedBackendIdentity && !state.Disconnected", session);
+            StringAssert.DoesNotContain("state.HasVerifiedBackendIdentity && !state.Disconnected", session);
             StringAssert.DoesNotContain("MarkReconnectProofSubmitted()", authority);
         }
 
@@ -265,6 +266,35 @@ namespace EchoProtocol.Networking.Tests
             StringAssert.Contains(
                 "authority.IsPlayerBound(",
                 source);
+        }
+
+        [Test]
+        public void HOST_MIGRATION_DepartedPlayersDoNotCountAsCommittedForAnotherMatch()
+        {
+            var type = Type.GetType("EchoProtocol.Networking.Authority.MatchAuthorityRuntime, Assembly-CSharp", true);
+            var root = new GameObject("Match authority test");
+            root.SetActive(false);
+            try
+            {
+                var authority = root.AddComponent(type);
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                var players = (Dictionary<int, Guid>)type.GetField("_boundPlayers", flags).GetValue(authority);
+                var disconnected = (HashSet<int>)type.GetField("_disconnectedActors", flags).GetValue(authority);
+                players.Add(1, Guid.NewGuid());
+                players.Add(2, Guid.NewGuid());
+                disconnected.Add(2);
+
+                Assert.That(type.GetProperty("BoundPlayerCount").GetValue(authority), Is.EqualTo(1));
+                Assert.That(type.GetMethod("IsPlayerBound").Invoke(authority, new object[] { 2, players[2].ToString("D") }), Is.False);
+
+                disconnected.Remove(2);
+                Assert.That(type.GetProperty("BoundPlayerCount").GetValue(authority), Is.EqualTo(2));
+                Assert.That(type.GetMethod("IsPlayerBound").Invoke(authority, new object[] { 2, players[2].ToString("D") }), Is.True);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+            }
         }
 
         [Test]

@@ -83,6 +83,51 @@ namespace EchoProtocol.Salvage
         }
         public bool ContainsCargo(Bounds bounds)
         {return Contains(bounds.min+Vector3.up*.1f)&&Contains(bounds.max);}
+        internal bool ContainsEnemySafePosition(Vector3 position)
+        {
+            if (RandomMap == null || RandomMap.FixedBase == null) return Contains(position);
+            var room = RandomMap.FixedBase;
+            var local = room.transform.InverseTransformPoint(position);
+            var bounds = room.Footprint;
+            return local.x >= bounds.min.x && local.x <= bounds.max.x
+                && local.z >= bounds.min.z && local.z <= bounds.max.z
+                && local.y > -.5f && local.y < 4f;
+        }
+
+        internal bool IsNearBaseForEnemyPatrol(Vector3 position)
+        {
+            var room = RandomMap != null ? RandomMap.FixedBase : null;
+            if (room == null) return Contains(position);
+            var local = room.transform.InverseTransformPoint(position);
+            var bounds = room.Footprint;
+            const float clearance = 5f;
+            return local.x >= bounds.min.x - clearance && local.x <= bounds.max.x + clearance
+                && local.z >= bounds.min.z - clearance && local.z <= bounds.max.z + clearance;
+        }
+
+        internal bool IsEnemyPathOutsideBase(Vector3[] corners)
+        {
+            if (corners == null || corners.Length == 0) return false;
+            var room = RandomMap != null ? RandomMap.FixedBase : null;
+            if (room == null) return false;
+            var bounds = room.Footprint;
+            bounds.SetMinMax(new Vector3(bounds.min.x, -.5f, bounds.min.z),
+                new Vector3(bounds.max.x, 4f, bounds.max.z));
+
+            var previous = room.transform.InverseTransformPoint(corners[0]);
+            if (bounds.Contains(previous)) return false;
+            for (int i = 1; i < corners.Length; i++)
+            {
+                var point = room.transform.InverseTransformPoint(corners[i]);
+                if (bounds.Contains(point)) return false;
+                var delta = point - previous;
+                float distance = delta.magnitude;
+                if (distance > 0f && bounds.IntersectRay(new Ray(previous, delta / distance), out float entry)
+                    && entry <= distance) return false;
+                previous = point;
+            }
+            return true;
+        }
         public void EnterGameplay()
         { if (PreviewCamera != null) PreviewCamera.SetActive(false); if (GameplayCamera != null) GameplayCamera.SetActive(true); }
         public Vector3 CrewPosition(int seat) => CrewSpawns != null && seat >= 0 && seat < CrewSpawns.Length && CrewSpawns[seat] != null

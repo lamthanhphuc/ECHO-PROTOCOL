@@ -396,7 +396,7 @@ namespace EchoProtocol.Networking
 
             _matchStateInstance =
                 migratedMatch.Object;
-
+            bool purgeMission = AlienHuntMission.Instance != null;
 
             // Restore SectorBox references from the replicated objective
             // source first, then retain every other valid box.
@@ -539,7 +539,7 @@ namespace EchoProtocol.Networking
             // Scene-placed NetworkSectorBox objects can receive new NetworkIds
             // after a scene reload. The snapshot still contains old IDs in
             // ObjectiveSourceId and in previously placed Energy Cores.
-            if (!RestoreMigratedSectorReferences(runner, migratedMatch))
+            if (!purgeMission && !RestoreMigratedSectorReferences(runner, migratedMatch))
             {
                 Debug.LogError("P04N_CORE_SECTOR_RESTORE_FAILED|refusing_partial_migration_world");
                 return false;
@@ -547,7 +547,7 @@ namespace EchoProtocol.Networking
 
             // Never silently accept a missing, duplicate, or origin-reset
             // Core snapshot as a successfully restored authoritative world.
-            if (!ValidateMigratedCoreState(migratedMatch))
+            if (!purgeMission && !ValidateMigratedCoreState(migratedMatch))
             {
                 return false;
             }
@@ -610,7 +610,21 @@ namespace EchoProtocol.Networking
                     runner.Despawn(stalkerObject);
             }
 
-            if (migratedStalker != null && floodedMission)
+            if (purgeMission)
+            {
+                if (migratedMatch.PurgeBossId.IsValid)
+                {
+                    if (!runner.TryFindObject(migratedMatch.PurgeBossId, out _monsterInstance)) return false;
+                }
+                else
+                {
+                    EnsureInitialStalker(runner, RegionSemanticZone.Zone01, _map2HuntRegionGraph, _map2LizardPrefab);
+                    if (_monsterInstance == null) return false;
+                    migratedMatch.BindPurgeBoss(_monsterInstance);
+                }
+                migratedStalker = _monsterInstance;
+            }
+            else if (migratedStalker != null && floodedMission)
             {
                 // Flooded Grounds keeps its Beetle throughout every mission step.
                 _monsterInstance = migratedStalker;
@@ -640,7 +654,7 @@ namespace EchoProtocol.Networking
                 }
             }
 
-            _zone2MinionsActive = !floodedMission && (
+            _zone2MinionsActive = !floodedMission && !purgeMission && (
                 migratedMatch.CurrentPhase ==
                     NetworkMatchPhase.Zone2Objective
                 || migratedMatch.CurrentPhase ==
@@ -1634,6 +1648,8 @@ namespace EchoProtocol.Networking
         {
             var match = NetworkMatchState.Instance;
             if (match == null || match.IsEnded || !runner.IsServer) return;
+            int cap = match.PurgeMinionCap;
+            if (cap <= 0) return;
             var groups = GetPurgeActivityGroups(runner);
             if (groups.Count == 0) return;
             var fish = new List<CreepMinionRuntime>();
@@ -1656,12 +1672,12 @@ namespace EchoProtocol.Networking
                     if (fish[i].CanRecyclePurgeFishcat())
                     {
                         runner.Despawn(fish[i].Object);
-                        _purgeRefillSchedule.IsDue(Time.time, fish.Count - 1, match.PurgeMinionCap, match.PurgeMinionSpawnCooldown);
+                        _purgeRefillSchedule.IsDue(Time.time, fish.Count - 1, cap, match.PurgeMinionSpawnCooldown);
                         return; // Replacement uses the same refill cooldown as a UV kill.
                     }
                 }
             }
-            if (!_purgeRefillSchedule.IsDue(Time.time, fish.Count, match.PurgeMinionCap, match.PurgeMinionSpawnCooldown)) return;
+            if (!_purgeRefillSchedule.IsDue(Time.time, fish.Count, cap, match.PurgeMinionSpawnCooldown)) return;
 
             // Prefer the least populated active area per participating player.
             groups.Sort((a, b) => PurgeAreaPressure(fish, a).CompareTo(PurgeAreaPressure(fish, b)));
@@ -1682,7 +1698,7 @@ namespace EchoProtocol.Networking
             if (Debug.isDebugBuild && Time.time >= _nextPurgeSpawnWarningAt)
             {
                 _nextPurgeSpawnWarningAt = Time.time + 15f;
-                Debug.LogWarning($"[Purge] No valid Fishcat spawn. Burned={match.HuntBurned}, groups={groups.Count}, population={fish.Count}/{match.PurgeMinionCap}");
+                Debug.LogWarning($"[Purge] No valid Fishcat spawn. Burned={match.HuntBurned}, groups={groups.Count}, population={fish.Count}/{cap}");
             }
         }
 

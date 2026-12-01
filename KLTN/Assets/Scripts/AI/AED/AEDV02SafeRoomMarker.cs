@@ -1,4 +1,5 @@
 using System;
+using EchoProtocol.Networking;
 using UnityEngine;
 
 namespace EchoProtocol.AI.AED
@@ -13,6 +14,27 @@ namespace EchoProtocol.AI.AED
 
         public int Zone => zone;
         public string StableTransformIdentity => stableTransformIdentity;
+
+        private static AEDV02SafeRoomMarker _expeditionStartRoom;
+
+        private void OnEnable()
+        {
+            if (zone == 1 && gameObject.scene.name == LobbyManager.GameSceneName)
+                _expeditionStartRoom = this;
+        }
+
+        private void OnDisable()
+        {
+            if (_expeditionStartRoom == this) _expeditionStartRoom = null;
+        }
+
+        public static bool ContainsExpeditionStartRoom(Vector3 worldPosition)
+        {
+            if (_expeditionStartRoom == null) return false;
+            var room = _expeditionStartRoom;
+            var localBounds = new Bounds(room.localCenter, room.localSize);
+            return localBounds.Contains(room.transform.InverseTransformPoint(worldPosition));
+        }
 
         private void OnValidate()
         {

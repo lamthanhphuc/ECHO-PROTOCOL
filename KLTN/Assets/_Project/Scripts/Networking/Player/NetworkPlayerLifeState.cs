@@ -423,8 +423,13 @@ namespace EchoProtocol.Networking
                 return false;
             }
 
-            if(EchoProtocol.Salvage.SalvageSite.IsActive && (sourceType?.StartsWith("MINION")==true||sourceType=="PURGE_FISHCAT")
-                && (EchoProtocol.Salvage.SalvageRunState.Instance==null||!EchoProtocol.Salvage.SalvageRunState.Instance.ReserveMinionHit(this)))return false;
+            if (EchoProtocol.Salvage.SalvageSite.IsActive && (sourceType?.StartsWith("MINION") == true || sourceType == "PURGE_FISHCAT"))
+            {
+                var run = EchoProtocol.Salvage.SalvageRunState.Instance;
+                if (run == null) return false;
+                damage = run.ScaleMinionDamage(damage);
+                if (damage <= 0 || !run.ReserveMinionHit(this)) return false;
+            }
             Health = Mathf.Max(0f, Health - damage);
             if (Health <= 0f)
             {

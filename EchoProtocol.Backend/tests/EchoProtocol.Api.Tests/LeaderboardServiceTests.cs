@@ -132,7 +132,7 @@ public sealed class LeaderboardServiceTests
     }
 
     [Fact]
-    public async Task SalvageRanksHighestSavedLevelEvenAfterDefeatAndExcludesDebugRuns()
+    public async Task SalvageRanksHighestSavedDayEvenAfterDefeatOrUseOfDemoCommands()
     {
         await using var harness = await Harness.CreateAsync();
         var alice = await harness.AddUserAsync("Alice");
@@ -145,8 +145,8 @@ public sealed class LeaderboardServiceTests
 
         var solo = await harness.Service.GetAsync(LeaderboardMode.SOLO, MatchContentCatalog.SalvageMap, "NORMAL", 1, 10, default, salvageDays: true);
         Assert.Equal(2, solo.TotalCount);
-        Assert.Equal(new int?[] { 7, 5 }, solo.Items.Select(item => item.ReachedLevel));
-        Assert.Equal(new[] { "Alice", "Bob" }, solo.Items.Select(item => item.DisplayName));
+        Assert.Equal(new int?[] { 20, 7 }, solo.Items.Select(item => item.ReachedLevel));
+        Assert.Equal(new[] { "Bob", "Alice" }, solo.Items.Select(item => item.DisplayName));
 
         var team = await harness.Service.GetAsync(LeaderboardMode.TEAM, MatchContentCatalog.SalvageMap, "NORMAL", 1, 10, default, salvageDays: true);
         Assert.Equal(30, Assert.Single(team.Items).ReachedLevel);

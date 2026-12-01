@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using EchoProtocol.Audio;
 using EchoProtocol.Core;
@@ -9,6 +10,7 @@ using EchoProtocol.UI.Result;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.UI;
 using Object = UnityEngine.Object;
 
 namespace EchoProtocol.Tests.EditMode.Controls
@@ -257,11 +259,31 @@ namespace EchoProtocol.Tests.EditMode.Controls
             yield return LoadResultWithReward(true);
             var result = Object.FindAnyObjectByType<CinematicResultSceneController>();
             Assert.That(result.CanShowCredits, Is.True);
-            ReturnToLobby(result);
+            yield return new WaitForSecondsRealtime(9f);
+            Assert.That(CreditsController.Active, Is.Null, "Credits must wait for a click.");
+            ViewCredits(result);
             float deadline = Time.realtimeSinceStartup + 20;
             while (CreditsController.Active == null && Time.realtimeSinceStartup < deadline) yield return null;
             var credits = CreditsController.Active;
             Assert.That(credits, Is.Not.Null, "Result must load the real AfterCredit scene.");
+            var playback = (CreditsRollPlayback)typeof(CreditsController)
+                .GetField("_playback", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(credits);
+            playback.Tick(3f, true, 4f, .25f, 90f, 4f, 2f);
+            deadline = Time.realtimeSinceStartup + 15f;
+            while (CreditsFlow.IsResultPlayback && Time.realtimeSinceStartup < deadline) yield return null;
+            Assert.That(CreditsFlow.IsResultPlayback, Is.False);
+            Assert.That(SceneManager.GetActiveScene(), Is.EqualTo(_result), "Skipping local credits must reveal the result again.");
+            Assert.That(ResultSession.Current, Is.Not.Null);
+            var mainMenu = result.GetComponentsInChildren<Button>(true).Single(item => item.name == "RetryButton");
+            Assert.That(mainMenu.interactable, Is.True);
+            Assert.That(mainMenu.GetComponentInChildren<Text>().text,
+                Is.EqualTo(EchoProtocol.Settings.GameLanguage.Choose("VỀ MENU CHÍNH", "MAIN MENU")));
+
+            ViewCredits(result);
+            deadline = Time.realtimeSinceStartup + 20f;
+            while (CreditsController.Active == null && Time.realtimeSinceStartup < deadline) yield return null;
+            credits = CreditsController.Active;
+            Assert.That(credits, Is.Not.Null);
             yield return null; yield return null;
             Assert.That(credits.HasReferences, Is.True);
             Assert.That(credits.gameObject.scene.name, Is.EqualTo("DontDestroyOnLoad"));
@@ -273,9 +295,10 @@ namespace EchoProtocol.Tests.EditMode.Controls
             var music = credits.GetComponentInChildren<AudioSource>();
             Assert.That(music.isPlaying, Is.True); Assert.That(music.spatialBlend, Is.Zero);
             Assert.That(music.outputAudioMixerGroup?.name, Is.EqualTo("Music"));
-            yield return new WaitForSecondsRealtime(0.25f);
             float y = credits.Content.anchoredPosition.y;
-            yield return null; yield return null;
+            deadline = Time.realtimeSinceStartup + 4f;
+            while (credits.Content.anchoredPosition.y <= y && Time.realtimeSinceStartup < deadline)
+                yield return null;
             Assert.That(credits.Content.anchoredPosition.y, Is.GreaterThan(y));
             // Simulate the host's shared scene handoff with a local Lobby fixture. The viewer must survive.
             _lobby = SceneManager.CreateScene(GameConstants.SceneLobby);
@@ -309,25 +332,24 @@ namespace EchoProtocol.Tests.EditMode.Controls
             Assert.That(ResultSession.Current, Is.Null);
         }
 
-        public IEnumerator AutoPlayWithMissingCreditsContentFallsBackToLobby()
+        public IEnumerator MissingCreditsContentKeepsResultOpen()
         {
             yield return LoadResultWithReward(true);
             var result = Object.FindAnyObjectByType<CinematicResultSceneController>();
             var data = Resources.Load<CreditsData>("UI/Credits/EchoCreditsData");
             Assert.That(data, Is.Not.Null);
             var sections = data.sections;
-            MoveToLobbyFixture();
             try
             {
                 data.sections = Array.Empty<CreditsData.Section>();
-                Set(result, "creditsResultReadSeconds", 0f);
-                Set(result, "autoPlayCredits", true);
+                ViewCredits(result);
                 yield return null;
                 float deadline = Time.realtimeSinceStartup + 20;
-                while ((CreditsFlow.IsResultPlayback || ResultSession.Current != null) && Time.realtimeSinceStartup < deadline)
+                while (CreditsFlow.IsResultPlayback && Time.realtimeSinceStartup < deadline)
                     yield return null;
                 yield return null;
-                Assert.That(ResultSession.Current, Is.Null, "Auto-play failure must still run the existing Lobby return.");
+                Assert.That(ResultSession.Current, Is.Not.Null);
+                Assert.That(SceneManager.GetActiveScene(), Is.EqualTo(_result));
                 Assert.That(CreditsFlow.IsResultPlayback, Is.False);
                 Assert.That(SceneManager.GetSceneByName(GameConstants.SceneCredits).isLoaded, Is.False);
                 Assert.That(CreditsController.Active, Is.Null);
@@ -350,7 +372,6 @@ namespace EchoProtocol.Tests.EditMode.Controls
             typeof(ResultSession).GetProperty("Current").SetValue(null, snapshot);
             Set(result, "_snapshot", snapshot);
             Set(result, "_rewardConfirmed", confirmed);
-            Set(result, "autoPlayCredits", false);
             result.FinishIntro();
         }
 
@@ -363,6 +384,13 @@ namespace EchoProtocol.Tests.EditMode.Controls
         private static void ReturnToLobby(CinematicResultSceneController result) =>
             typeof(CinematicResultSceneController).GetMethod("ReturnToLobby", BindingFlags.NonPublic | BindingFlags.Instance)
                 .Invoke(result, null);
+
+        private static void ViewCredits(CinematicResultSceneController result)
+        {
+            var button = result.GetComponentsInChildren<Button>(true).Single(item => item.name == "CreditsButton");
+            Assert.That(button.isActiveAndEnabled && button.interactable, Is.True);
+            button.onClick.Invoke();
+        }
 
         public IEnumerator DirectPreviewPlaysFullTimelineWithoutNetworkOrAuthentication()
         {

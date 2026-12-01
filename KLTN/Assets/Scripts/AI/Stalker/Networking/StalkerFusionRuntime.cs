@@ -693,14 +693,16 @@ namespace EchoProtocol.AI.Stalker.Networking
             _v02PerceptionMatch = Guid.Empty; _v02PerceptionTiers.Clear(); _v02ScoringTiers.Clear();
             _v02NextPerceptionRefresh = 0; _v02EncounterPlayer = PlayerId.Invalid; _v02EncounterTier = -1;
             _v02LongChaseRecovery.Reset();
-            controller?.SetNavigationPathSafetyValidator(AEDV02SceneSource.IsSciFiSafeRoomClearPath);
+            if (!EchoProtocol.Salvage.SalvageSite.IsActive)
+                controller?.SetNavigationPathSafetyValidator(AEDV02SceneSource.IsSciFiSafeRoomClearPath);
             controller?.ResetV02PlayerFairness();
         }
         private readonly AEDV02LongChaseRecovery _v02LongChaseRecovery = new AEDV02LongChaseRecovery();
         private void RefreshV02Perception(double seconds)
         {
             var authority = MatchAuthorityRuntime.Instance;
-            if (authority == null || !authority.HasStateAuthority || Object == null || !Object.HasStateAuthority ||
+            if (EchoProtocol.Salvage.SalvageSite.IsActive ||
+                authority == null || !authority.HasStateAuthority || Object == null || !Object.HasStateAuthority ||
                 authority.Difficulty != MatchDifficulty.Normal || authority.RequestedScenarioResolutionMode != ScenarioResolutionMode.Adaptive ||
                 ScenarioConfigAuthorityRuntime.Instance?.RuntimeSettings?.PacingV02GameplayEnabled != true ||
                 !AEDv2Authority.TryGetV02(authority.MatchId, out _, out _)) { ResetV02Perception(); return; }
@@ -755,6 +757,15 @@ namespace EchoProtocol.AI.Stalker.Networking
             {
                 ClearFrameBuffers();
                 return false;
+            }
+
+            if (EchoProtocol.Salvage.SalvageSite.IsActive
+                && EchoProtocol.Salvage.SalvageRunState.Instance is { Site: { } site }
+                && ResolveReplicatedTarget() is { IsRealPlayer: true } targetPlayer
+                && Runner.TryGetPlayerObject(targetPlayer, out var target) && target != null
+                && site.ContainsEnemySafePosition(target.transform.position))
+            {
+                controller.LeaveSalvageBaseEntrance(site);
             }
 
             var frameBuilt = lifecycle != null
@@ -962,13 +973,14 @@ namespace EchoProtocol.AI.Stalker.Networking
                     || (playerObject.TryGetComponent<NetworkPlayerHealth>(out var health) && health.IsDowned);
                 var isEliminated = lifeState != null && lifeState.IsEliminated;
 
-                var isStabilizerProtected =
+                var isProtected =
                     lobbyState != null
                     && lobbyState.IsStabilizerBuffed
+                    || AEDV02SafeRoomMarker.ContainsExpeditionStartRoom(playerObject.transform.position)
                     || EchoProtocol.Salvage.SalvageRunState.ProtectedFromEnemies(playerObject.gameObject)
                     || (EchoProtocol.Salvage.SalvageSite.IsActive && (isDowned || lifeState != null && !lifeState.CanInitiateAction));
 
-                if (isStabilizerProtected)
+                if (isProtected)
                 {
                     var protectedSnapshot =
                         new StalkerTargetEligibilitySnapshot(
@@ -1118,6 +1130,9 @@ namespace EchoProtocol.AI.Stalker.Networking
             {
                 var noiseEvent =
                     _activeNoiseEvents[i];
+
+                if (AEDV02SafeRoomMarker.ContainsExpeditionStartRoom(noiseEvent.WorldPosition))
+                    continue;
 
                 if (!_objectiveInvestigationEnabled
                     && IsEasyDisabledObjectiveNoise(noiseEvent))
@@ -2301,11 +2316,17 @@ namespace EchoProtocol.AI.Stalker.Networking
                     var snapshot = _perceptionSnapshots[j];
                     if (snapshot.PlayerId == currentTargetId && snapshot.TargetHierarchyRoot != null)
                     {
+                        bool canRepeatSalvageMelee = controller.CurrentState is StalkerState.CHASE or StalkerState.RECOVER
+                            && EchoProtocol.Salvage.SalvageSite.IsActive
+                            && EchoProtocol.Salvage.SalvageRunState.Instance is { } run && run.Object != null && run.Object.IsValid
+                            && snapshot.TargetHierarchyRoot.GetComponentInParent<NetworkPlayerLifeState>() is { } life
+                            && run.CanMainEnemyHit(life, transform.position);
                         return new StalkerAttackTargetSnapshot(
                             currentTargetId,
                             true,
                             snapshot.TargetHierarchyRoot.position,
-                            controller.AttackConsequenceSink != null);
+                            controller.AttackConsequenceSink != null,
+                            canRepeatSalvageMelee);
                     }
                 }
 

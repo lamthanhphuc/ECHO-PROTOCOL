@@ -549,7 +549,9 @@ public sealed class RewardService : IRewardService
         var json=_db.SalvageCheckpoints.Local.FirstOrDefault(x=>x.MatchId==id)?.StateJson;
         if(string.IsNullOrEmpty(json))return 0;
         using var document=System.Text.Json.JsonDocument.Parse(json);
-        return document.RootElement.TryGetProperty("rewardStartDays",out var start)?Math.Max(0,start.GetInt32()):0;
+        var root = document.RootElement;
+        int startDays = root.TryGetProperty("rewardStartDays", out var start) ? start.GetInt32() : 0;
+        return Math.Max(0, startDays - Math.Max(0, SalvageDailyCheckpoint.DemoStartDay(root) - 1));
     }
     private static int ParticipationSeconds(MatchResult result, Guid userId)
     {

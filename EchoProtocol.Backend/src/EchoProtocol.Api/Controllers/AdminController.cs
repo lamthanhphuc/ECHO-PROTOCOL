@@ -138,6 +138,9 @@ public sealed class AdminController(
     [HttpGet("remote-fixed/gameplay-fields")]
     public IActionResult RemoteGameplayFields() => Ok(ApiResponse<RemoteGameplayTuning.Field[]>.Ok(RemoteGameplayTuning.EditableFields));
 
+    [HttpGet("salvage/default-rules")]
+    public IActionResult SalvageDefaultRules() => Ok(ApiResponse<SalvageRunRules>.Ok(SalvageRunRules.Day30Defaults()));
+
     [HttpGet("match-content")]
     public IActionResult MatchContent([FromServices] Microsoft.Extensions.Options.IOptions<EchoProtocol.Api.Configurations.MatchAuthoritySettings> settings) =>
         Ok(ApiResponse<object>.Ok(new { MatchContentCatalog.Entries, MatchContentCatalog.Difficulties, GameVersions = settings.Value.RemoteFixedGameVersions }));

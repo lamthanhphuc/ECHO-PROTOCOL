@@ -212,6 +212,38 @@ public class SalvageDailyRulesTests
 
 public class SalvageReliabilityTests
 {
+ [Test]
+ public void DemoQuotaLeavesOneDollarToSellWithoutAddingFunds()
+ {
+  var ledger = new SalvageLedger(1);
+  var prepare = typeof(SalvageLedger).GetMethod("BringSalesNearQuota",
+   System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+  Assert.That(prepare.Invoke(ledger, null), Is.True);
+  Assert.That(ledger.SoldThisCycle, Is.EqualTo(ledger.Quota - 1));
+  Assert.That(ledger.TotalSold, Is.EqualTo(ledger.SoldThisCycle));
+  Assert.That(ledger.Funds, Is.Zero);
+  Assert.That(ledger.DayCompleted, Is.False);
+  Assert.That(prepare.Invoke(ledger, null), Is.False);
+ }
+
+ [TestCase(false, false, true)]
+ [TestCase(true, false, false)]
+ [TestCase(false, true, false)]
+ public void RecoveryKeepsOnlyAnUnfailedCheckpoint(bool sameMatch, bool serverFailed, bool shouldRestore)
+ {
+  var failedMatch = System.Guid.NewGuid();
+  var checkpoint = new EchoProtocol.Networking.Authority.MatchAuthorityApiService.SalvageCloudState
+  {
+   matchId = (sameMatch ? failedMatch : System.Guid.NewGuid()).ToString(),
+   failed = serverFailed,
+   stateJson = "{}"
+  };
+  var resolve = typeof(EchoProtocol.Networking.Authority.MatchAuthorityRuntime).GetMethod(
+   "GetRestorableSalvageState", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+
+  Assert.That(resolve.Invoke(null, new object[] { checkpoint, failedMatch }), Is.EqualTo(shouldRestore ? "{}" : ""));
+ }
+
  [Test]public void SoloCrewRemainsSoloOnNextDay()
  {
   var run=new SalvageLedger(1);run.Depart(1);run.TryCreate(0,240,out int i);run.AcceptDelivery(i,run.Cargo[i].Serial);run.TrySell(i,run.Cargo[i].Serial);run.Return(new[]{true,false,false,false});

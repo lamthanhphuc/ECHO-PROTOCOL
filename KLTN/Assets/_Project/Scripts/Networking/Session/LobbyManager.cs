@@ -60,6 +60,8 @@ namespace EchoProtocol.Networking
         private BackendAdaptiveInputSnapshotProvider _snapshotProvider;
         private Task<bool> _lobbyBindingTask;
         private float _nextLobbyBindingAttempt;
+        private bool _lastStartAvailable;
+        private MatchDifficulty _lastDifficulty = MatchDifficulty.Normal;
         public bool IsStartingMatch => _matchStartInProgress;
         private string _localOperatorName = string.Empty;
         private LobbyPlayerState _namedPlayer;
@@ -84,6 +86,14 @@ namespace EchoProtocol.Networking
                 _namedPlayer = player;
 
             var runner = _bootstrap?.Runner;
+            bool startAvailable = CanStartInLobby(runner);
+            var difficulty = MatchAuthorityRuntime.Instance?.Difficulty ?? MatchDifficulty.Normal;
+            if (startAvailable != _lastStartAvailable || difficulty != _lastDifficulty)
+            {
+                _lastStartAvailable = startAvailable;
+                _lastDifficulty = difficulty;
+                RefreshFromRunner();
+            }
             if (_bootstrap?.State != NetworkSessionState.InLobby
                 || !CloudRejoinGuard.CanStartNewMatch(runner) || !runner.IsServer
                 || !runner.IsSceneAuthority || !runner.SessionInfo.IsValid
@@ -102,6 +112,25 @@ namespace EchoProtocol.Networking
 
         public RoomInfoViewModel CurrentState { get; private set; } = new RoomInfoViewModel();
         public bool IsInRoom => _bootstrap != null && _bootstrap.HasRunningRunner;
+
+        public bool TrySetDifficulty(MatchDifficulty difficulty)
+        {
+            var runner = _bootstrap?.Runner;
+            if (_bootstrap?.State != NetworkSessionState.InLobby || _bootstrap.IsMatchStartPending
+                || _matchStartInProgress || runner == null || !runner.IsRunning || !runner.IsServer
+                || !Enum.IsDefined(typeof(MatchDifficulty), difficulty))
+                return false;
+
+            if (!_bootstrap.UpdateRoomProperties(new Dictionary<string, SessionProperty>
+                {
+                    [MatchAuthorityRuntime.MatchDifficultySessionProperty] = difficulty.ToString().ToUpperInvariant()
+                }))
+                return false;
+
+            MatchAuthorityRuntime.EnsureExists(_bootstrap).RequestDifficulty(difficulty);
+            EchoProtocol.UI.LobbySelectionMemory.Write("difficulty", (int)difficulty);
+            return true;
+        }
 
         private void Awake()
         {
@@ -201,7 +230,16 @@ namespace EchoProtocol.Networking
             return true;
         }
 
-        public bool TryStartMatch()
+        public bool TryStartMatch() => TryStartMatch(rematch: false);
+
+        internal bool TryStartRetainedRematch()
+        {
+            var authority = MatchAuthorityRuntime.EnsureExists(_bootstrap);
+            return !authority.IsCompletingMatch && !authority.RequiresFreshHostBinding
+                && TryStartMatch(rematch: true);
+        }
+
+        private bool TryStartMatch(bool rematch)
         {
             if (_matchStartInProgress)
             {
@@ -216,13 +254,22 @@ namespace EchoProtocol.Networking
             }
 
             var runner = _bootstrap.Runner;
-            if (!CloudRejoinGuard.CanStartNewMatch(runner) || !runner.IsServer || !runner.IsSceneAuthority)
+            if (!CanStartInLobby(runner))
             {
                 ReportError("Cannot start a match until the original Photon room is connected. Create a new room if reconnect failed.");
                 return false;
             }
 
-            var state = BuildStateFromRunner();
+            var authority = MatchAuthorityRuntime.EnsureExists(_bootstrap);
+            if (authority.IsCompletingMatch)
+            {
+                ReportError(EchoProtocol.Settings.GameLanguage.Choose(
+                    "Đang lưu kết quả trận trước. Vui lòng thử lại sau.",
+                    "The previous result is still saving. Try again shortly."));
+                return false;
+            }
+
+            var state = BuildStateFromRunner(rematch);
             if (!state.CanStartMatch)
             {
                 ReportError("Start rejected: 1-4 players are required and every non-host player must be ready.");
@@ -255,14 +302,14 @@ namespace EchoProtocol.Networking
                 RuntimeLogCategory.Lobby,
                 $"[LobbyManager] Host validated {state.CurrentPlayers} ready players. Confirming backend authority.");
 
-            _ = StartMatchAsync(runner, loadingAttempt);
+            _ = StartMatchAsync(runner, loadingAttempt, rematch);
             return true;
         }
 
         internal static bool RequiresAutomaticBalance(bool developmentBuild, bool salvage, ScenarioResolutionMode mode) =>
             !salvage && (!developmentBuild || mode == ScenarioResolutionMode.Adaptive);
 
-        private async Task StartMatchAsync(NetworkRunner runner, string loadingAttempt)
+        private async Task StartMatchAsync(NetworkRunner runner, string loadingAttempt, bool rematch)
         {
             string selectedScene = LobbyMapCatalog.SceneName(LobbyMapCatalog.RoomGameMode(runner), LobbyMapCatalog.Selected(runner));
             var loading = MatchLoadingCoordinator.Instance;
@@ -295,16 +342,22 @@ namespace EchoProtocol.Networking
                 if (!loading.IsCurrent(runner, loadingAttempt)) return;
 
                 float bindingDeadline = Time.realtimeSinceStartup + 8f;
+                float nextReconcile = 0f;
                 string rosterError = "Active roster is not committed.";
-                while (!TryValidateCommittedRoster(runner, authority, out rosterError)
+                while (!TryValidateCommittedRoster(runner, authority, rematch, out rosterError)
                        && loading.IsCurrent(runner, loadingAttempt)
                        && Time.realtimeSinceStartup < bindingDeadline)
                 {
+                    if (Time.realtimeSinceStartup >= nextReconcile)
+                    {
+                        await authority.ReconcileDepartedLobbyPlayersAsync();
+                        nextReconcile = Time.realtimeSinceStartup + 1f;
+                    }
                     await Task.Delay(100);
                 }
 
                 if (!loading.IsCurrent(runner, loadingAttempt)) return;
-                if (!TryValidateCommittedRoster(runner, authority, out rosterError))
+                if (!TryValidateCommittedRoster(runner, authority, rematch, out rosterError))
                 {
                     ReportError($"Backend player binding timed out: {rosterError}");
                     return;
@@ -401,7 +454,7 @@ namespace EchoProtocol.Networking
                         || !currency.IsCurrent || _preMatchCancellation.IsCancellationRequested
                         || authority.MatchId != matchId || !loading.IsCurrent(runner, loadingAttempt)
                         || !_bootstrap.IsMatchStartPending
-                        || !TryValidateCommittedRoster(runner, authority, out _))
+                        || !TryValidateCommittedRoster(runner, authority, rematch, out _))
                     {
                         ReportError("AED pre-match snapshot changed before match start.");
                         return;
@@ -679,6 +732,11 @@ namespace EchoProtocol.Networking
                     await Task.Delay(100);
                 }
                 if (!await authority.ConfirmHostRoomReadyAsync(runner)) return false;
+                if (this == null || runner != _bootstrap?.Runner || !runner.IsRunning
+                    || !runner.IsServer || _bootstrap.State != NetworkSessionState.InLobby
+                    || !runner.SessionInfo.IsValid) return false;
+                runner.SessionInfo.IsOpen = true;
+                runner.SessionInfo.IsVisible = true;
 
                 if (TryGetLocalPlayerState(out var localPlayerState, false))
                     authority.TrySubmitLocalIdentity(localPlayerState, force: true);
@@ -694,6 +752,7 @@ namespace EchoProtocol.Networking
         private static bool TryValidateCommittedRoster(
             NetworkRunner runner,
             MatchAuthorityRuntime authority,
+            bool rematch,
             out string error)
         {
             error = string.Empty;
@@ -759,7 +818,7 @@ namespace EchoProtocol.Networking
                     return false;
                 }
 
-                if (player != runner.LocalPlayer
+                if (!rematch && player != runner.LocalPlayer
                     && !lobbyState.IsReady)
                 {
                     error =
@@ -792,7 +851,14 @@ namespace EchoProtocol.Networking
             OnRoomUpdated?.Invoke(CurrentState);
         }
 
-        private RoomInfoViewModel BuildStateFromRunner()
+        private bool CanStartInLobby(NetworkRunner runner) =>
+            _bootstrap?.State == NetworkSessionState.InLobby
+            && !_bootstrap.IsMatchStartPending
+            && CloudRejoinGuard.CanStartNewMatch(runner)
+            && runner.IsServer && runner.IsSceneAuthority
+            && runner.SessionInfo.IsValid && !runner.IsSceneManagerBusy;
+
+        private RoomInfoViewModel BuildStateFromRunner(bool rematch = false)
         {
             var runner = _bootstrap?.Runner;
             if (runner == null || !runner.IsRunning)
@@ -860,11 +926,9 @@ namespace EchoProtocol.Networking
                 CurrentPlayers = members.Count,
                 IsHost = runner.IsServer,
                 IsReady = localReady,
-                CanStartMatch = runner.IsServer
-                                && CloudRejoinGuard.CanStartNewMatch(runner)
-                                && !_bootstrap.IsMatchStartPending
+                CanStartMatch = CanStartInLobby(runner)
                                 && supportedRoster
-                                && requiredPlayersReady,
+                                && (rematch || requiredPlayersReady),
                 Members = members,
             };
         }

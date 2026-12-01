@@ -35,7 +35,7 @@ namespace EchoProtocol.Networking
         private static int _hostSelection;
         public static bool IsGameplayScene(string name) => name == LobbyManager.GameSceneName || name == ExplorationScene
             || name == AlienHuntMission.SceneName || name == SalvageScene;
-        public static bool SupportsGameplayHostMigration(string name) => name == LobbyManager.GameSceneName || name == ExplorationScene || name == SalvageScene;
+        public static bool SupportsGameplayHostMigration(string name) => IsGameplayScene(name);
         public static bool IsChatScene(string name) => name == NetworkBootstrap.LobbySceneName || IsGameplayScene(name);
         public static int Selected(NetworkRunner runner)
         {

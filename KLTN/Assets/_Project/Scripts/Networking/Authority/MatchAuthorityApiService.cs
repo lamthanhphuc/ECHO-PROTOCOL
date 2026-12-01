@@ -76,9 +76,10 @@ namespace EchoProtocol.Networking.Authority
                 $"/api/rooms/{roomId:D}/matches/{matchId:D}/publication-ack",
                 new EmptyMatchAuthorityRequest());
 
-        public Task<ApiResult<ApiResponse<RoomSessionDto>>> SyncRoomHostAsync(Guid roomId) =>
+        public Task<ApiResult<ApiResponse<RoomSessionDto>>> SyncRoomHostAsync(Guid roomId, Guid? completedMatchId = null) =>
             PostAsync<EmptyMatchAuthorityRequest, RoomSessionDto>(
-                $"/api/rooms/{roomId:D}/sync-host", new EmptyMatchAuthorityRequest());
+                completedMatchId.HasValue ? $"/api/rooms/{roomId:D}/sync-host?completedMatchId={completedMatchId:D}"
+                    : $"/api/rooms/{roomId:D}/sync-host", new EmptyMatchAuthorityRequest());
 
         public Task<ApiResult<ApiResponse<RoomSessionDto>>> RenewRoomLeaseAsync(Guid roomId) =>
             PostAsync<EmptyMatchAuthorityRequest, RoomSessionDto>(
@@ -131,7 +132,8 @@ namespace EchoProtocol.Networking.Authority
                 {
                     mapId = mapId,
                     difficulty = difficulty,
-                    supportsSalvageDaily = supportsSalvageDaily
+                    supportsSalvageDaily = supportsSalvageDaily,
+                    supportsSalvageRunRules = supportsSalvageDaily
                 });
 
         public Task<ApiResult<ApiResponse<MatchAuthorityDto>>> StartV2Async(
@@ -211,13 +213,13 @@ namespace EchoProtocol.Networking.Authority
         public Task<ApiResult<ApiResponse<RewardMeResponseDto>>> GetMyRewardAsync(Guid matchId) =>
             GetAsync<RewardMeResponseDto>($"/api/matches/{matchId:D}/reward/me");
 
-        [Serializable] public sealed class SalvageCloudState {public string stateJson,matchId;public bool failed;public int recovered;}
+        [Serializable] public sealed class SalvageCloudState {public string stateJson,matchId,rulesVersion,rulesJson;public bool failed;public int recovered;}
         [Serializable] private sealed class SalvageCloudUpload
         {public string matchId,stateJson;public long revision;public bool failed;public SalvageSubmitMatchResultRequestDto result;}
         [Serializable] private sealed class RetireSalvageRequest {public string matchId;}
         public Task<ApiResult<ApiResponse<SalvageCloudState>>> RetireSalvageCheckpointAsync(Guid id)=>PostAsync<RetireSalvageRequest,SalvageCloudState>("/api/salvage/checkpoints/retire",new RetireSalvageRequest{matchId=id.ToString("D")});
         public Task<ApiResult<ApiResponse<SalvageCloudState>>> GetSalvageCheckpointForResultAsync(Guid id)=>GetAsync<SalvageCloudState>($"/api/salvage/checkpoints/{id:D}");
-        public Task<ApiResult<ApiResponse<SalvageCloudState>>> GetSalvageCheckpointAsync()=>GetAsync<SalvageCloudState>("/api/salvage/checkpoints/latest?daily=true");
+        public Task<ApiResult<ApiResponse<SalvageCloudState>>> GetSalvageCheckpointAsync(Guid matchId)=>GetAsync<SalvageCloudState>($"/api/salvage/checkpoints/latest?daily=true&matchId={matchId:D}");
         public Task<ApiResult<ApiResponse<SalvageCloudState>>> RecoverSalvageRewardsAsync()=>PostAsync<object,SalvageCloudState>("/api/salvage/checkpoints/recover",new object());
         public Task<ApiResult<ApiResponse<SalvageCloudState>>> SaveSalvageCheckpointAsync(Guid matchId,string json,long revision,bool failed,SubmitMatchResultRequestDto r)
             =>PutAsync<SalvageCloudUpload,SalvageCloudState>("/api/salvage/checkpoints",new SalvageCloudUpload {matchId=matchId.ToString("D"),stateJson=json,revision=revision,failed=failed,

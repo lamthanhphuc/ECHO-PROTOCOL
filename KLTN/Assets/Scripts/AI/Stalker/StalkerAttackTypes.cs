@@ -84,11 +84,22 @@ namespace EchoProtocol.AI.Stalker
             bool gameplayValid,
             Vector3 authoritativePosition,
             bool hasConsequenceReceiver)
+            : this(playerId, gameplayValid, authoritativePosition, hasConsequenceReceiver, false)
+        {
+        }
+
+        public StalkerAttackTargetSnapshot(
+            PlayerId playerId,
+            bool gameplayValid,
+            Vector3 authoritativePosition,
+            bool hasConsequenceReceiver,
+            bool canRepeatSalvageMelee)
         {
             PlayerId = playerId;
             GameplayValid = gameplayValid;
             AuthoritativePosition = authoritativePosition;
             HasConsequenceReceiver = hasConsequenceReceiver;
+            CanRepeatSalvageMelee = canRepeatSalvageMelee;
         }
 
         public static StalkerAttackTargetSnapshot Missing(PlayerId playerId)
@@ -103,6 +114,7 @@ namespace EchoProtocol.AI.Stalker
         public Vector3 AuthoritativePosition { get; }
 
         public bool HasConsequenceReceiver { get; }
+        public bool CanRepeatSalvageMelee { get; }
 
         public bool IsUsableForHit(PlayerId expectedPlayerId)
         {

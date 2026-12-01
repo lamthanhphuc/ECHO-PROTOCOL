@@ -194,9 +194,9 @@ export interface ChatWordsData {
 
 export interface RemoteFixedVersion {
   version: string;
-  mapId: "SciFi" | "Scene_A";
+  mapId: "SciFi" | "Scene_A" | "Scene_B" | "Salvage_SciFi";
   difficulty: "EASY" | "NORMAL" | "HARD";
-  protocolVersion: "RFB-1";
+  protocolVersion: "RFB-1" | "SALVAGE-1";
   contentHash: string;
   isActive: boolean;
   createdAtUtc: string;
@@ -208,7 +208,7 @@ export interface RemoteFixedVersionDetail extends RemoteFixedVersion {
 }
 export interface CreateRemoteFixedVersionRequest {
   version: string;
-  mapId: "SciFi" | "Scene_A";
+  mapId: RemoteFixedVersion["mapId"];
   difficulty: "EASY" | "NORMAL" | "HARD";
   snapshotJson: string;
 }
@@ -231,3 +231,21 @@ export interface RemoteFixedStatus {
 }
 export type RemoteFixedVersionsPage = PagedResponse<RemoteFixedVersion>;
 export type RemoteFixedHistoryPage = PagedResponse<RemoteFixedAudit>;
+export type SalvageRules = {
+  daySeconds: number;
+  baseQuota: number;
+  earlyQuotaStep: number;
+  lateQuotaStep: number;
+  lootBudgetPercent: number;
+  prices: number[];
+  dailyStock: number[];
+  runLimits: number[];
+  mainLimit: number;
+  minionLimit: number;
+  mainSecondDay: number;
+  mainThirdDay: number;
+  minionIncreaseDays: number[];
+  mainDamage: number[];
+  minionDamagePercent: number;
+  fixedProgression: boolean;
+};

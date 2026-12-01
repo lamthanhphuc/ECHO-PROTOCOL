@@ -14,7 +14,7 @@ public class SalvageRewardPolicyTests
  [InlineData(1,3,600,119,false,false,0,0)]
  [InlineData(1,3,600,180,false,false,0,0)]
  [InlineData(1,3,600,600,true,false,0,0)]
- [InlineData(1,3,600,600,false,true,0,0)]
+ [InlineData(1,3,600,600,false,true,40,100)]
  public void RewardUsesBoundedServerTimeAndParticipation(int levels,int days,int duration,int participation,bool disconnected,bool debug,int credits,int xp)
  {
   var user=Guid.NewGuid();var player=new RewardPlayerSnapshot(user,true,disconnected,0,0,0,0,0,0,true,participation);

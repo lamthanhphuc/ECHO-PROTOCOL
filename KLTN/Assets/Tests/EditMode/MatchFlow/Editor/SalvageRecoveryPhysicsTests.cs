@@ -5,12 +5,17 @@ public sealed class SalvageRecoveryPhysicsTests
     private static int Add(SalvageLedger run,int definition)
     {Assert.That(run.TryCreate(definition,SalvageLedger.Types[definition].MinValue,out int i),Is.True);return i;}
     [Test]
-    public void FullBagAllowsTeamGripOnPhysicsCargoOnly()
+    public void FullBagAllowsPhysicalGripOnBothCargoTypes()
     {
         var run=new SalvageLedger(2);run.Depart(2);
         for(int n=0;n<4;n++){int i=Add(run,12);Assert.That(run.TryPickup(i,run.Cargo[i].Serial,0,out _),Is.True);}
         int pocket=Add(run,13),extra=Add(run,24),serial=run.Cargo[extra].Serial;
-        Assert.That(run.TryGrab(pocket,run.Cargo[pocket].Serial,0),Is.False);
+        int pocketSerial = run.Cargo[pocket].Serial;
+        Assert.That(run.TryPickup(pocket, pocketSerial, 0, out _), Is.False);
+        Assert.That(run.TryGrab(pocket, pocketSerial, 0), Is.True);
+        Assert.That(run.TryPickup(pocket, pocketSerial, 1, out _), Is.False);
+        Assert.That(run.TryRelease(pocket, pocketSerial, 0), Is.True);
+        Assert.That(run.TryPickup(pocket, pocketSerial, 1, out _), Is.True);
         Assert.That(run.TryPickup(extra,serial,1,out _),Is.False);
         Assert.That(run.TryGrab(extra,serial,0),Is.True);
         Assert.That(run.TryGrab(extra,serial,1),Is.True);

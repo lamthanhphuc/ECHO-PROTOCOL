@@ -9,6 +9,25 @@ namespace EchoProtocol.Salvage
         public const float BaseLiftCapacity = 20f;
         public static float LiftCapacity(int strengthRank) => BaseLiftCapacity *
             (1 + Mathf.Clamp(strengthRank, 0, PowerRankLimit) * PowerSteps[(int)SalvagePower.Strength]);
+        public static bool IsLargeCargo(int definition) => definition is >= 24 and <= 27 || definition is >= 30 and < 34;
+        public static bool CanDragLargeAlone(int strengthRank) => strengthRank > 0;
+        public static bool CanLiftCargo(int definition, int grippers, int strengthRank, float capacity)
+        {
+            if (IsLargeCargo(definition) && grippers == 1)
+                return strengthRank >= PowerRankLimit && SalvageLedger.Types[definition].Weight <= capacity * 1.15f;
+            return SalvageLedger.Types[definition].Weight <= capacity;
+        }
+
+        private bool CanTeamTransportCargo(int definition, float capacity)
+        {
+            if (!Rules.fixedProgression || !IsLargeCargo(definition) || ConnectedCrew() > 1)
+                return SalvageLedger.Types[definition].Weight <= capacity;
+            for (int seat = 0; seat < Crew.Length; seat++)
+                if (IsConnected(seat)) return CanDragLargeAlone(Crew[seat].StrengthRank);
+            return false;
+        }
+
+        internal bool UsesWeightedCargo => Rules.fixedProgression;
         private float _nextReceivingCue;
         private float _nextDelivery;
         private readonly float[] _nextGripAdjustment=new float[4];

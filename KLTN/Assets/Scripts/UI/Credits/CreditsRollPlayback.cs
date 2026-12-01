@@ -14,7 +14,7 @@ namespace EchoProtocol.UI.Credits
         private float _phaseSeconds;
         private float _fadeStartOpacity;
 
-        public static bool CanPresentAfterResult(bool hasResult, bool hasConfirmedReward) => hasResult && hasConfirmedReward;
+        public static bool CanPresentAfterResult(bool wonMatch, bool hasConfirmedReward) => wonMatch && hasConfirmedReward;
         public static float HoldProgress(float held, float required) => Math.Min(1f, Math.Max(0f, held / Math.Max(0.01f, required)));
 
         public void Tick(float delta, bool holdSkip, float opening, float fade, float roll, float closing, float skip = 2f)

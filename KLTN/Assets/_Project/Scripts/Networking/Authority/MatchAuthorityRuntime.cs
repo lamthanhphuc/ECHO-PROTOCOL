@@ -238,7 +238,6 @@ namespace EchoProtocol.Networking.Authority
             PlayerRef player,
             string reason)
         {
-            EchoProtocol.Salvage.SalvageRunState.Instance?.DisableAccountRewards();
             NetworkMatchState.Instance?.MarkDebugCheatsUsed();
             if (!HasStateAuthority || MatchId == Guid.Empty ||
                 (!_telemetryMatchActive && !_pendingAuthoritativeTelemetryMatchStart))
@@ -764,15 +763,21 @@ namespace EchoProtocol.Networking.Authority
         public RewardMeResponseDto LastLocalReward { get; private set; }
         public bool HasLocalReward => LastLocalReward != null;
         public event Action<RewardMeResponseDto> LocalRewardUpdated;
-        public ScenarioResolutionMode RequestedScenarioResolutionMode => requestedScenarioResolutionMode;
-        public MatchDifficulty Difficulty => requestedDifficulty;
+        public ScenarioResolutionMode RequestedScenarioResolutionMode =>
+            AllowsAdaptiveScenario(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name, Difficulty)
+                ? requestedScenarioResolutionMode : ScenarioResolutionMode.Fixed;
+
+        public static bool AllowsAdaptiveScenario(string scene, MatchDifficulty difficulty) =>
+            scene == LobbyManager.GameSceneName && difficulty == MatchDifficulty.Normal;
+        public MatchDifficulty Difficulty => _bootstrap?.Runner is { IsRunning: true, IsServer: false } runner
+            && runner.SessionInfo.IsValid ? ReadMatchDifficulty(runner) : requestedDifficulty;
         public string ExperimentCondition => experimentCondition ?? string.Empty;
         public string ExperimentProtocolVersion =>
             experimentProtocolVersion ?? string.Empty;
         public bool IsHostBinding { get; private set; }
         public bool HasBinding => MatchId != Guid.Empty;
         public int BoundPlayerCount =>
-            _boundPlayers.Count;
+            _boundPlayers.Keys.Count(actor => !_disconnectedActors.Contains(actor));
 
         public bool IsPlayerBound(
             int actorNumber,
@@ -785,7 +790,8 @@ namespace EchoProtocol.Networking.Authority
                 && _boundPlayers.TryGetValue(
                     actorNumber,
                     out var boundUserId)
-                && boundUserId == userId;
+                && boundUserId == userId
+                && !_disconnectedActors.Contains(actorNumber);
         }
 
         public bool RebuildMigratedPlayerBindings(
@@ -900,7 +906,8 @@ namespace EchoProtocol.Networking.Authority
             || HasQueuedResult(MatchId);
         public bool IsCompletingMatch =>
             _backendEndRequestInProgress
-            || _pendingBackendMatchResult;
+            || _pendingBackendMatchResult
+            || HasPendingResult(MatchId);
         public bool HasStateAuthority => IsHostBinding && _bootstrap?.Runner != null
             && _bootstrap.Runner.IsRunning && _bootstrap.Runner.IsServer;
         public long? AuthorityTick => HasStateAuthority ? _bootstrap.Runner.Tick.Raw : (long?)null;
@@ -1039,12 +1046,14 @@ namespace EchoProtocol.Networking.Authority
 
             _leaseRequestInProgress = true;
             _nextLeaseRenewal = Time.unscaledTime + LeaseRenewIntervalSeconds;
-            var result = await _api.RenewLeaseAsync(MatchId);
+            var leaseMatchId = MatchId;
+            var result = await _api.RenewLeaseAsync(leaseMatchId);
+            if (MatchId != leaseMatchId) return;
             _leaseRequestInProgress = false;
             if (!IsSuccessful(result))
             {
                 if (_bootstrap?.State == NetworkSessionState.InLobby &&
-                    string.Equals(result?.ErrorCode, "MATCH_LEASE_EXPIRED", StringComparison.Ordinal))
+                    result?.ErrorCode is "MATCH_LEASE_EXPIRED" or "MATCH_ALREADY_ENDED")
                     RequireFreshLobbyBinding();
                 Debug.LogError($"[MatchAuthority] Lease renewal failed: {Describe(result)}");
             }
@@ -1272,8 +1281,10 @@ namespace EchoProtocol.Networking.Authority
             return IsSuccessful(response);
         }
 
+        internal bool HoldsCompletedRoom => _roomPublicationConfirmed && !IsHostBinding && _needsFreshLobbyBinding;
+
         public async Task<bool> TakeoverHostAuthorityAsync(
-            NetworkRunner runner)
+            NetworkRunner runner, bool allowCompletedMatch = false)
         {
             if (!AuthSession.IsAuthenticated
                 || !Guid.TryParse(
@@ -1404,11 +1415,13 @@ namespace EchoProtocol.Networking.Authority
                     {
                         bool lockedTestOnly = context.matchDataPolicy == "TEST_ONLY" && (context.resolutionMode is "FIXED" or "ADAPTIVE") &&
                             !string.IsNullOrEmpty(context.balanceBuildVersion);
+                        bool expectedSalvagePolicy = LobbyMapCatalog.RoomGameMode(runner) == LobbyMapCatalog.SalvageMode
+                            && context.mapId == LobbyMapCatalog.SalvageScene && context.matchDataPolicy == "TEST_ONLY";
                         if ((!string.IsNullOrEmpty(context.balanceSource) &&
                              context.balanceSource != "LOCAL")
                             || !string.IsNullOrEmpty(context.balanceVersion)
                             || !string.IsNullOrEmpty(context.balanceHash)
-                            || context.matchDataPolicy != "STANDARD" && !lockedTestOnly)
+                            || (context.matchDataPolicy != "STANDARD" && !lockedTestOnly && !expectedSalvagePolicy))
                         {
                             Debug.LogError(
                                 $"[MatchAuthority] Invalid non-remote takeover context. Status={context.status}, " +
@@ -1453,6 +1466,23 @@ namespace EchoProtocol.Networking.Authority
                     && !string.IsNullOrWhiteSpace(result.ErrorCode)
                         ? result.ErrorCode
                         : result?.Data?.errorCode;
+
+                if (allowCompletedMatch && takeoverErrorCode == "MATCH_ALREADY_ENDED" && _roomInstanceId != Guid.Empty)
+                {
+                    var roomSync = await _api.SyncRoomHostAsync(_roomInstanceId, sessionMatchId);
+                    if (IsSuccessful(roomSync)
+                        && roomSync.Data.data.matchPublished
+                        && Guid.TryParse(roomSync.Data.data.currentMatchId, out var completedId)
+                        && completedId == sessionMatchId
+                        && runner == _bootstrap?.Runner && runner.IsRunning && runner.IsServer)
+                    {
+                        _roomPublicationConfirmed = true;
+                        _nextRoomLeaseRenewal = Time.unscaledTime + 15f;
+                        RequireFreshLobbyBinding();
+                        return true;
+                    }
+                    takeoverErrorCode = roomSync?.ErrorCode ?? roomSync?.Data?.errorCode;
+                }
 
                 bool retryable =
                     string.Equals(
@@ -1558,12 +1588,17 @@ namespace EchoProtocol.Networking.Authority
             string sessionName,
             int maxPlayers)
         {
-            if (_backendEndRequestInProgress)
+            if (IsCompletingMatch) return false;
+            var runner = _bootstrap?.Runner;
+            var previousMatchId = MatchId;
+            if (previousMatchId != Guid.Empty && IsResultPermanentlyRejected(previousMatchId.ToString("D")))
             {
-                return false;
+                // Keep the rejected outbox record and release only its server match.
+                var result = await _api.EndAsync(previousMatchId, "RESULT_REJECTED");
+                if (!IsSuccessful(result) || runner != _bootstrap?.Runner || previousMatchId != MatchId)
+                    return false;
             }
 
-            var runner = _bootstrap?.Runner;
             var mode = runner != null && runner.SessionInfo.IsValid
                 ? ReadScenarioResolutionMode(runner) : requestedScenarioResolutionMode;
             var difficulty = runner != null && runner.SessionInfo.IsValid
@@ -2322,6 +2357,18 @@ namespace EchoProtocol.Networking.Authority
         }
 
         public async void MarkPlayerDisconnected(int actorNumber)
+            => await MarkPlayerDisconnectedAsync(actorNumber);
+
+        internal Task ReconcileDepartedLobbyPlayersAsync()
+        {
+            if (_bootstrap?.State != NetworkSessionState.InLobby) return Task.CompletedTask;
+            var departed = _boundPlayers.Keys
+                .Where(actor => !_disconnectedActors.Contains(actor) && !IsActiveFusionActor(actor))
+                .ToArray();
+            return Task.WhenAll(departed.Select(MarkPlayerDisconnectedAsync));
+        }
+
+        private async Task MarkPlayerDisconnectedAsync(int actorNumber)
         {
             if (!IsHostBinding || !HasBinding || actorNumber < 1)
             {
@@ -2424,7 +2471,7 @@ namespace EchoProtocol.Networking.Authority
                     return;
                 }
 
-                if (!IsSuccessful(result))
+                if (!IsSuccessful(result) && result?.ErrorCode != "NOT_FOUND")
                 {
                     Debug.LogWarning(
                         $"[MatchAuthority] Disconnect binding failed: {Describe(result)}");
@@ -2512,8 +2559,8 @@ namespace EchoProtocol.Networking.Authority
             }
             var mapId = LobbyMapCatalog.SceneName(LobbyMapCatalog.RoomGameMode(runner), LobbyMapCatalog.Selected(runner));
             var difficulty = requestedDifficulty.ToString().ToUpperInvariant();
-            bool automaticAdaptive = UseAdaptiveStart(HasAutomaticBalance, Debug.isDebugBuild,
-                requestedScenarioResolutionMode);
+            bool automaticAdaptive = !salvage && AllowsAdaptiveScenario(mapId, requestedDifficulty) &&
+                UseAdaptiveStart(HasAutomaticBalance, Debug.isDebugBuild, requestedScenarioResolutionMode);
             var result = !salvage && (useRemoteFixed || HasAutomaticBalance || automaticAdaptive)
                 ? await _api.StartV2Async(matchId, mapId, difficulty, automaticAdaptive)
                 : await _api.StartAsync(matchId, mapId, difficulty, supportsSalvageDaily: salvage);
@@ -3440,7 +3487,7 @@ namespace EchoProtocol.Networking.Authority
                         objectiveActions=0,rescueActions=0,evidenceComplete=true});
                 }
                 request=new SubmitMatchResultRequestDto{salvageEvidence=true,salvageCompletedLevels=salvage.CompletedRewardLevels,
-                    salvageCompletedDays=salvage.CompletedRewardDays,usedDebugCheats=salvage.AccountRewardsDisabled,
+                    salvageCompletedDays=salvage.CompletedRewardDays,usedDebugCheats=_pendingUsedDebugCheats,
                     salvageRunFailed=salvage.Phase == EchoProtocol.Salvage.SalvagePhase.Failed,
                     outcome=_pendingBackendOutcome,objectiveCompletion=_pendingObjectiveCompletion,evidenceVersion=2,players=roster.ToArray()};
                 return roster.Count>0;

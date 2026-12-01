@@ -68,6 +68,7 @@ namespace EchoProtocol.Networking
         // Lobby players do not need that retention and keeping them there
         // produces ghost avatars/nameplates and stale input ownership.
         private bool _hostMigrationRetainDisconnectedPlayers;
+        private bool _hostMigrationResultScene;
         private NetworkId _hostMigrationAuthoritativeMatchStateId;
         private bool _hostMigrationSceneFencePending;
         private const float HostMigrationSceneFenceWarningSeconds = 30f;
@@ -121,7 +122,9 @@ namespace EchoProtocol.Networking
 
         public static NetworkBootstrap Instance => _instance;
         public NetworkRunner Runner { get; private set; }
-        public string ActualPhotonRegion => _realtimeClient?.CurrentRegion;
+        public string ActualPhotonRegion => !string.IsNullOrWhiteSpace(_realtimeClient?.CurrentRegion)
+            ? _realtimeClient.CurrentRegion
+            : Runner?.SessionInfo.Region;
         public NetworkSessionState State { get; private set; } = NetworkSessionState.Disconnected;
         public string CurrentSessionName { get; private set; } = string.Empty;
         public bool IsCreatingRoom { get; private set; }
@@ -403,14 +406,6 @@ namespace EchoProtocol.Networking
                 _completedMatchObserved = true;
             if (!_reconnectIdentityPending || !HasRunningRunner
                 || Time.unscaledTime < _nextReconnectProofRetryAt) return;
-            if (Runner.TryGetPlayerObject(Runner.LocalPlayer, out var playerObject)
-                && playerObject != null
-                && playerObject.TryGetComponent<LobbyPlayerState>(out var state)
-                && state.HasVerifiedBackendIdentity && !state.Disconnected)
-            {
-                _reconnectIdentityPending = false;
-                return;
-            }
             _nextReconnectProofRetryAt = Time.unscaledTime + 2f;
             _matchAuthority?.TrySubmitLocalIdentity(force: true);
         }
@@ -419,6 +414,7 @@ namespace EchoProtocol.Networking
         {
             if (!_reconnectIdentityPending) return;
             _reconnectIdentityPending = false;
+            IsReconnecting = false;
             RuntimeLog.Log(
                 RuntimeLogCategory.MatchAuthority,
                 "MA|CLIENT_ROSTER_REBIND_ACK");
@@ -431,7 +427,7 @@ namespace EchoProtocol.Networking
             PlayerInteractionControlLock.ReleaseAll();
             ClearLocalInputProvider();
             _completedMatchObserved = false;
-            _reconnectIdentityPending = false;
+            if (!IsReconnecting) _reconnectIdentityPending = false;
             _matchStartPending = false;
             if (runner.IsServer) MatchAuthorityRuntime.EnsureExists(this).RequireFreshLobbyBinding();
             foreach (var player in runner.ActivePlayers)
@@ -440,8 +436,9 @@ namespace EchoProtocol.Networking
                     lobbyPlayer.ResetForLobbyAuthoritative();
             if (runner.IsServer && runner.SessionInfo.IsValid)
             {
-                runner.SessionInfo.IsOpen = true;
-                runner.SessionInfo.IsVisible = true;
+                // Keep the team connected while LobbyManager publishes the next match binding.
+                runner.SessionInfo.IsOpen = false;
+                runner.SessionInfo.IsVisible = false;
             }
             SetState(NetworkSessionState.InLobby, "Match finished; room retained.");
             RuntimeLog.Log(RuntimeLogCategory.NetworkSession, "[NetworkSession] Retained Lobby reset complete.");
@@ -484,6 +481,10 @@ namespace EchoProtocol.Networking
                         || run.Phase == EchoProtocol.Salvage.SalvagePhase.Failed);
             }
         }
+
+        internal bool HasCompletedGameplay =>
+            _completedMatchObserved || IsResultScene || SalvageRunFinished
+            || NetworkMatchState.Instance != null && NetworkMatchState.Instance.IsEnded;
 
         public Task<bool> StartHost() => CreateRoomAsync(_hostSessionName, _maxPlayers);
         internal Task<bool> StartHost(string sessionName, int maxPlayers) => CreateRoomAsync(sessionName, maxPlayers);
@@ -626,7 +627,9 @@ namespace EchoProtocol.Networking
                 {
                     if (abortFailedLoading && sceneRunner != null && sceneRunner.IsServer)
                         await _matchAuthority.EndAsync("MATCH_LOADING_FAILED");
-                    else if(!salvageSettlement) await _matchAuthority.RelinquishHostAuthorityAsync();
+                    else if (!salvageSettlement
+                        && !(gracefulHostMigration && IsResultScene && _matchAuthority.IsCompletingMatch))
+                        await _matchAuthority.RelinquishHostAuthorityAsync();
                 }
             }
             catch (Exception exception)
@@ -1292,8 +1295,10 @@ namespace EchoProtocol.Networking
 
             if (runner.IsServer)
             {
-                _matchAuthority?.MarkPlayerDisconnected(
-                    actorNumber);
+                // Final result evidence is frozen. Leaving its screen must not
+                // change the backend roster used to verify that result.
+                if (State != NetworkSessionState.InMatch || !HasCompletedGameplay)
+                    _matchAuthority?.MarkPlayerDisconnected(actorNumber);
 
                 NetworkMatchState.Instance
                     ?.ReleasePlayerOperationsAuthoritative(
@@ -1358,7 +1363,7 @@ namespace EchoProtocol.Networking
             // Lobby is a migratable session too. Do not immediately destroy
             // its Runner just because the shutdown callback won the race
             // against OnHostMigration.
-            if (!_completedMatchObserved
+            if ((!_completedMatchObserved || IsResultScene)
                 && (State == NetworkSessionState.InLobby
                     || State == NetworkSessionState.InMatch))
             {
@@ -1426,7 +1431,7 @@ namespace EchoProtocol.Networking
             // while its scene coroutine is still active.
             if (Runner == runner
                 && IsSceneLoading
-                && !_completedMatchObserved)
+                && (State == NetworkSessionState.InLobby || State == NetworkSessionState.InMatch))
             {
                 if (!_sceneTransitionDisconnectPending)
                 {
@@ -1446,7 +1451,7 @@ namespace EchoProtocol.Networking
             // Fusion may report the transport loss immediately before
             // delivering OnHostMigration.
             if (Runner == runner
-                && !_completedMatchObserved
+                && (!_completedMatchObserved || IsResultScene)
                 && (State == NetworkSessionState.InLobby
                     || State == NetworkSessionState.InMatch))
             {
@@ -1593,9 +1598,12 @@ namespace EchoProtocol.Networking
                 && !IsHostMigrationResumeActive
                 && !IsSceneLoading
                 && !runner.IsSceneManagerBusy
-                && (State != NetworkSessionState.InMatch
+                && (State != NetworkSessionState.InMatch || IsResultScene
                     || LobbyMapCatalog.SupportsGameplayHostMigration(SceneManager.GetActiveScene().name));
         }
+
+        private static bool IsResultScene =>
+            SceneManager.GetActiveScene().name == EchoProtocol.Core.GameConstants.SceneResult;
 
         private async Task<bool> WaitForSnapshotWorldReadyAsync(
             NetworkRunner runner, bool allowShuttingDown)
@@ -1866,6 +1874,7 @@ namespace EchoProtocol.Networking
                 allowReconnect
                 && runner.IsClient
                 && (forceReconnect
+                    || State == NetworkSessionState.InLobby
                     || State == NetworkSessionState.InMatch)
                 && !matchFinished;
             var reconnectName = reconnect ? CurrentSessionName : null;
@@ -1932,8 +1941,8 @@ namespace EchoProtocol.Networking
                     if (generation != _reconnectGeneration) return;
                     if (joined)
                     {
-                        // The grace-period timer must not cancel an already restored session.
-                        IsReconnecting = false;
+                        // StartGame restored the transport. The authority RPC
+                        // completes reconnect only after the backend rebind.
                         _reconnectCancellation?.Dispose();
                         _reconnectCancellation = null;
                         return;
@@ -2118,6 +2127,10 @@ namespace EchoProtocol.Networking
 
             var migrationSourceScene =
                 SceneManager.GetActiveScene();
+            _hostMigrationResultScene = IsResultScene;
+            bool rematchRequested = ResultRetryCoordinator.HasRequest(oldRunner);
+            if (migrationSourceScene.name == LobbySceneName)
+                previousState = NetworkSessionState.InLobby;
 
             // OnSceneLoadDone can lag behind Unity activating gameplay. A
             // Host migration during that gap must preserve the ongoing
@@ -2136,7 +2149,7 @@ namespace EchoProtocol.Networking
 
             _hostMigrationRetainDisconnectedPlayers =
                 previousState ==
-                NetworkSessionState.InMatch;
+                NetworkSessionState.InMatch && !_hostMigrationResultScene;
 
             _hostMigrationAuthoritativeMatchStateId =
                 _hostMigrationRetainDisconnectedPlayers
@@ -2368,7 +2381,7 @@ namespace EchoProtocol.Networking
                     bool takeoverAccepted =
                         await _matchAuthority
                             .TakeoverHostAuthorityAsync(
-                                migrationRunner);
+                                migrationRunner, allowCompletedMatch: !_hostMigrationRetainDisconnectedPlayers);
 
                     if (!takeoverAccepted)
                     {
@@ -2390,51 +2403,54 @@ namespace EchoProtocol.Networking
                             "Host Migration late-join/leave reconciliation failed.");
                     }
 
-                    var bindingRebuildDeadline =
-                        Time.realtimeSinceStartup + 5f;
-
-                    var bindingsRebuilt = false;
-
-                    while (!(bindingsRebuilt =
-                                 _matchAuthority
-                                     .RebuildMigratedPlayerBindings(
-                                         migrationRunner))
-                           && Time.realtimeSinceStartup
-                               < bindingRebuildDeadline)
+                    if (!_matchAuthority.HoldsCompletedRoom)
                     {
-                        await Task.Delay(50);
-                    }
+                        var bindingRebuildDeadline =
+                            Time.realtimeSinceStartup + 5f;
 
-                    if (!bindingsRebuilt)
-                    {
-                        throw new InvalidOperationException(
-                            "Failed to rebuild the migrated Host backend binding before timeout.");
-                    }
+                        var bindingsRebuilt = false;
 
-                    if (_hostMigrationRetainDisconnectedPlayers
-                        && _hostMigrationRetainedBackendActors.Count > 0)
-                    {
-                        bool rosterReconciled =
-                            await _matchAuthority
-                                .ReconcileMigratedDisconnectedActorsAsync(
-                                    _hostMigrationRetainedBackendActors);
-
-                        if (!rosterReconciled)
+                        while (!(bindingsRebuilt =
+                                     _matchAuthority
+                                         .RebuildMigratedPlayerBindings(
+                                             migrationRunner))
+                               && Time.realtimeSinceStartup
+                                   < bindingRebuildDeadline)
                         {
-                            Debug.LogWarning(
-                                "[NetworkSession] Host Migration completed with one or more backend roster disconnects still pending.");
+                            await Task.Delay(50);
                         }
-                    }
 
-                    if (_matchAuthority.TryGetRemoteFixedBalance(
-                            out var lockedBalance))
-                    {
-                        if (!RestoreMigratedRemoteFixedGameplay(
-                                migrationRunner,
-                                lockedBalance))
+                        if (!bindingsRebuilt)
                         {
                             throw new InvalidOperationException(
-                                "Remote Fixed Host Migration gameplay restoration failed.");
+                                "Failed to rebuild the migrated Host backend binding before timeout.");
+                        }
+
+                        if (_hostMigrationRetainDisconnectedPlayers
+                            && _hostMigrationRetainedBackendActors.Count > 0)
+                        {
+                            bool rosterReconciled =
+                                await _matchAuthority
+                                    .ReconcileMigratedDisconnectedActorsAsync(
+                                        _hostMigrationRetainedBackendActors);
+
+                            if (!rosterReconciled)
+                            {
+                                Debug.LogWarning(
+                                    "[NetworkSession] Host Migration completed with one or more backend roster disconnects still pending.");
+                            }
+                        }
+
+                        if (_matchAuthority.TryGetRemoteFixedBalance(
+                                out var lockedBalance))
+                        {
+                            if (!RestoreMigratedRemoteFixedGameplay(
+                                    migrationRunner,
+                                    lockedBalance))
+                            {
+                                throw new InvalidOperationException(
+                                    "Remote Fixed Host Migration gameplay restoration failed.");
+                            }
                         }
                     }
 
@@ -2466,8 +2482,8 @@ namespace EchoProtocol.Networking
                 }
 
                 _reconnectSessionName = null;
-                _reconnectIdentityPending = true;
-                _completedMatchObserved = false;
+                _reconnectIdentityPending = !_hostMigrationResultScene;
+                _completedMatchObserved = _hostMigrationResultScene;
 
                 SetState(
                     previousState ==
@@ -2478,9 +2494,7 @@ namespace EchoProtocol.Networking
                         ? "Host migration complete. This player is the new Host."
                         : "Host migration complete. Reconnected to new Host.");
 
-                _matchAuthority
-                    .TrySubmitLocalIdentity(
-                        force: true);
+                if (_reconnectIdentityPending) _matchAuthority.TrySubmitLocalIdentity(force: true);
 
                 // Bootstrap callbacks were deliberately suppressed during
                 // the snapshot copy. Emit only joins whose PlayerObject has
@@ -2552,6 +2566,7 @@ namespace EchoProtocol.Networking
                 _hostMigrationResumeCompletion = null;
                 _hostMigrationExpectedResumeRunner = null;
                 _hostMigrationRetainDisconnectedPlayers = false;
+                _hostMigrationResultScene = false;
                 _hostMigrationAuthoritativeMatchStateId = default;
                 _hostMigrationRetainedBackendActors.Clear();
                 _migrationDeferredPlayerJoins.Clear();
@@ -2563,6 +2578,7 @@ namespace EchoProtocol.Networking
                 _sessionOperationInProgress = false;
                 _hostMigrationInProgress = false;
             }
+            await ResultRetryCoordinator.ResumeAfterHostMigrationAsync(migrationRunner, rematchRequested);
         }
 
         private bool RestoreMigratedRemoteFixedGameplay(
@@ -2817,6 +2833,8 @@ namespace EchoProtocol.Networking
             foreach (var resumeObject in
                      resumeObjects)
             {
+                if (_hostMigrationResultScene && !snapshotPlayerObjectIds.Contains(resumeObject.Id))
+                    continue;
                 if ((resumeObject.TryGetBehaviour<NetworkMatchState>(out _)
                         || resumeObject.TryGetBehaviour<EchoProtocol.Salvage.SalvageRunState>(out _))
                     && (!_hostMigrationRetainDisconnectedPlayers
@@ -3236,6 +3254,17 @@ namespace EchoProtocol.Networking
             }
             if (migrationRunner.IsServer)
             {
+                var purgeMatch = NetworkMatchState.Instance;
+                if (AlienHuntMission.Instance != null && purgeMatch != null && purgeMatch.Runner == migrationRunner)
+                {
+                    var migratedActors = new Dictionary<PlayerRef, PlayerRef>();
+                    foreach (var player in oldPlayerObjects)
+                        if (restoredObjects.TryGetValue(player.Value, out var restoredPlayer)
+                            && restoredPlayer != null && restoredPlayer.IsValid && restoredPlayer.InputAuthority.IsRealPlayer)
+                            migratedActors[player.Key] = restoredPlayer.InputAuthority;
+                    restoredObjects.TryGetValue(purgeMatch.PurgeBossId, out var purgeBoss);
+                    purgeMatch.RestorePurgeReferencesAfterHostMigration(purgeBoss, migratedActors);
+                }
                 var salvageRun = EchoProtocol.Salvage.SalvageRunState.Instance;
                 if (EchoProtocol.Salvage.SalvageSite.IsActive && salvageRun != null && salvageRun.Runner == migrationRunner)
                 {
@@ -3255,8 +3284,8 @@ namespace EchoProtocol.Networking
                 var playerSpawner =
                     FindAnyObjectByType<PlayerSpawner>();
 
-                bool sceneReconciled =
-                    playerSpawner != null
+                bool sceneReconciled = _hostMigrationResultScene ||
+                    (playerSpawner != null
                     && (LobbyMapCatalog.SupportsGameplayHostMigration(SceneManager.GetActiveScene().name)
                         ? playerSpawner
                             .AdoptMigratedAuthoritativeWorldState(
@@ -3265,7 +3294,7 @@ namespace EchoProtocol.Networking
                             LobbySceneName
                             && playerSpawner
                                 .RebuildMigratedLobbyPlacementAuthoritative(
-                                    migrationRunner));
+                                    migrationRunner)));
 
                 if (!sceneReconciled)
                 {
@@ -3458,6 +3487,8 @@ namespace EchoProtocol.Networking
             if (Runner == runner && LobbyMapCatalog.IsGameplayScene(sceneName)
                 && State == NetworkSessionState.InLobby)
                 SetState(NetworkSessionState.InMatch, "Match scene loaded.");
+            if (Runner == runner && LobbyMapCatalog.IsGameplayScene(sceneName) && !IsHostMigrationReconciliationPending)
+                ResultRetryCoordinator.ClearRequest(runner);
             NetworkSceneLoadDone?.Invoke(runner);
 
             if (Runner == runner)

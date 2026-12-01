@@ -27,21 +27,21 @@ namespace EchoProtocol.UI.Credits
             IsResultPlayback = false;
         }
 
-        public static Task PlayAndReturnToLobbyAsync() => PlayAsync(returnToLobby: true);
+        public static Task PlayFromResultAsync() => PlayAsync(fromResult: true);
 
-        public static Task PlayPreviewAsync() => PlayAsync(returnToLobby: false);
+        public static Task PlayPreviewAsync() => PlayAsync(fromResult: false);
 
-        private static async Task PlayAsync(bool returnToLobby)
+        private static async Task PlayAsync(bool fromResult)
         {
             while (_playback != null)
             {
-                bool sameFlow = IsResultPlayback == returnToLobby;
+                bool sameFlow = IsResultPlayback == fromResult;
                 await _playback;
-                if (sameFlow || !returnToLobby || !Application.isPlaying) return;
+                if (sameFlow || !fromResult || !Application.isPlaying) return;
                 await Task.Yield();
             }
-            IsResultPlayback = returnToLobby;
-            var playback = PlayCoreAsync(returnToLobby);
+            IsResultPlayback = fromResult;
+            var playback = PlayCoreAsync(fromResult);
             _playback = playback;
             try { await playback; }
             finally
@@ -50,7 +50,7 @@ namespace EchoProtocol.UI.Credits
             }
         }
 
-        private static async Task PlayCoreAsync(bool returnToLobby)
+        private static async Task PlayCoreAsync(bool fromResult)
         {
             // Assign the shared task before starting any load or fallback navigation.
             await Task.Yield();
@@ -98,8 +98,8 @@ namespace EchoProtocol.UI.Credits
                     Debug.LogWarning($"[Credits] {error.Message}");
                     if (controller != null) controller.gameObject.SetActive(false);
                 }
-                if (returnToLobby && Application.isPlaying)
-                    await CinematicResultSceneController.NavigateSessionToLobbyAsync(false);
+                if (fromResult && SceneManager.GetActiveScene().name == GameConstants.SceneLobby)
+                    ResultSession.Clear();
             }
             finally
             {

@@ -13,6 +13,7 @@ namespace EchoProtocol.Networking
         public static int Tier(int burned) => burned >= 8 ? 3 : burned >= 6 ? 2 : burned >= 3 ? 1 : 0;
         public static int Cap(int burned, int partySize, MatchDifficulty difficulty)
         {
+            if (burned <= 0) return 0;
             int normal = NormalCaps[Tier(burned), Mathf.Clamp(partySize, 1, 4) - 1];
             float scale = difficulty == MatchDifficulty.Easy ? .75f : difficulty == MatchDifficulty.Hard ? 1.25f : 1f;
             return Mathf.Max(1, Mathf.CeilToInt(normal * scale));
@@ -90,7 +91,7 @@ namespace EchoProtocol.Networking
         private StalkerFusionRuntime _purgeBoss;
         public int PurgeRageTier => HuntBurned >= 8 ? 3 : HuntBurned >= 6 ? 2 : HuntBurned >= 1 ? 1 : 0;
         [Networked] public int PurgePartySize { get; private set; }
-        public int PurgeMinionCap => (int)Authority.RemoteFixedBalanceSnapshot.GameplayValue("purgeMinionCap", PurgeFishcatBalance.Cap(HuntBurned,
+        public int PurgeMinionCap => HuntBurned <= 0 ? 0 : (int)Authority.RemoteFixedBalanceSnapshot.GameplayValue("purgeMinionCap", PurgeFishcatBalance.Cap(HuntBurned,
             Mathf.Max(PurgePartySize, CountPurgeGameplayPlayers()),
             Authority.MatchAuthorityRuntime.Instance ? Authority.MatchAuthorityRuntime.Instance.Difficulty : MatchDifficulty.Normal));
         public float PurgeMinionSpawnCooldown => EchoProtocol.Networking.Authority.RemoteFixedBalanceSnapshot.GameplayValue(
@@ -98,7 +99,8 @@ namespace EchoProtocol.Networking
         public float PurgeFishcatUvDeathSeconds => PurgeFishcatBalance.UvDeathSeconds(
             Mathf.Max(PurgePartySize, CountPurgeGameplayPlayers()),
             Authority.MatchAuthorityRuntime.Instance ? Authority.MatchAuthorityRuntime.Instance.Difficulty : MatchDifficulty.Normal);
-        public bool PurgeCoopAidEnabled => CountPurgeGameplayPlayers() >= 2;
+        public bool PurgeCoopAidEnabled => CountPurgeGameplayPlayers() >= 2
+            && EchoProtocol.UI.LobbyGameplaySettings.Enabled("medkits", Runner);
         private int CountPurgeGameplayPlayers()
         {
             int count = 0;
@@ -128,6 +130,15 @@ namespace EchoProtocol.Networking
             PurgeMood = PurgeBossMood.Calm; PurgeMoodTimer = TickTimer.None;
             PurgeUvContact = false;
         }
+        internal void RestorePurgeReferencesAfterHostMigration(NetworkObject boss,
+            System.Collections.Generic.IReadOnlyDictionary<PlayerRef, PlayerRef> migratedActors)
+        {
+            if (PurgeBossId.IsValid && (boss == null || !boss.TryGetComponent(out _purgeBoss)))
+                throw new System.InvalidOperationException("Purge snapshot is missing the authoritative Lizard.");
+            if (boss != null) PurgeBossId = boss.Id;
+            AlienHuntMission.Instance.ReconcileCarriersAfterHostMigration(migratedActors);
+        }
+
         public void ProvokePurgeBoss()
         {
             if (!Object.HasStateAuthority || IsEnded || !AlienHuntMission.Instance || PurgeRageTier == 0 || PurgeMood != PurgeBossMood.Calm

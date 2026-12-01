@@ -13,6 +13,31 @@ namespace EchoProtocol.Api.Tests;
 
 public sealed class RemoteFixedBalanceAdminTests
 {
+    [Fact]
+    public async Task SalvageRulesHaveIndependentActivationAndCanRollBack()
+    {
+        await using var h = await Harness.CreateAsync();
+        var user = Guid.NewGuid();
+        foreach (var version in new[] { "SALVAGE-A", "SALVAGE-B" })
+        {
+            var created = await h.Service.CreateVersionAsync(user, new()
+            {
+                Version = version, MapId = MatchContentCatalog.SalvageMap, Difficulty = "NORMAL",
+                SnapshotJson = new SalvageRunRules().Serialize()
+            }, default);
+            Assert.True(created.IsSuccess);
+            Assert.False(created.Data!.IsActive);
+        }
+        Assert.True((await h.Service.ActivateVersionAsync(user, "SALVAGE-A", new() { Reason = "First rules" }, default)).IsSuccess);
+        Assert.True((await h.Service.ActivateVersionAsync(user, "SALVAGE-B",
+            new() { Reason = "Change rules", ExpectedActiveVersion = "SALVAGE-A" }, default)).IsSuccess);
+        Assert.True((await h.Service.ActivateVersionAsync(user, "SALVAGE-A",
+            new() { Reason = "Rollback", ExpectedActiveVersion = "SALVAGE-B" }, default)).IsSuccess);
+        var active = await h.Service.GetVersionsAsync(new() { MapId = MatchContentCatalog.SalvageMap, ActiveOnly = true }, default);
+        Assert.Equal("SALVAGE-A", Assert.Single(active.Data!.Items).Version);
+        Assert.Empty((await h.Service.GetVersionsAsync(new(), default)).Data!.Items);
+    }
+
     [Fact] public async Task CreateValidVersionStartsInactive()
     {
         await using var h = await Harness.CreateAsync();

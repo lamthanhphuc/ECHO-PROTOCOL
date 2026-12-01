@@ -5010,12 +5010,13 @@ namespace EchoProtocol.Networking
             {
                 return;
             }
-            // Purge already uses its authored mission and RemoteFixedBalanceSnapshot.
-            // The Expedition scenario registry only accepts the SciFi content contract.
-            if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == AlienHuntMission.SceneName)
+            var authority = MatchAuthorityRuntime.Instance;
+            // Other maps and difficulties use their own fixed settings.
+            if (!MatchAuthorityRuntime.AllowsAdaptiveScenario(
+                    UnityEngine.SceneManagement.SceneManager.GetActiveScene().name,
+                    authority?.Difficulty ?? MatchDifficulty.Normal))
                 return;
 
-            var authority = MatchAuthorityRuntime.Instance;
             var matchId = authority != null && authority.TryGetMatchId(out var resolvedMatchId)
                 ? resolvedMatchId
                 : ScenarioConfigFingerprint.DeterministicGuid("network-match-state:" + Object.Id);

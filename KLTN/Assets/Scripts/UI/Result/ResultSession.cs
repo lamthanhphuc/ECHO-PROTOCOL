@@ -42,7 +42,7 @@ namespace EchoProtocol.UI.Result
         public IReadOnlyList<ResultPlayerSnapshot> Players { get; }
         public int SalvageLevel { get; }
         public int SalvageTotalSold { get; }
-        public bool SalvageRewardsDisabled { get; }
+        public int SalvageCompletedDays { get; }
         public string SceneName { get; }
         public int ConfirmedEvacuees { get; }
         public bool HasCompleteEvacuationRoster { get; }
@@ -53,9 +53,9 @@ namespace EchoProtocol.UI.Result
         public ResultSnapshot(NetworkMatchResult outcome, NetworkMatchEndReason endReason,
             float durationSeconds, float objectiveCompletion, int survivors, int teamSize,
             string matchId, bool isHost, IReadOnlyList<ResultPlayerSnapshot> players,
-            int salvageLevel = 0, int salvageTotalSold = 0, bool salvageRewardsDisabled = false,
+            int salvageLevel = 0, int salvageTotalSold = 0,
             string sceneName = "", int confirmedEvacuees = 0, bool hasCompleteEvacuationRoster = false,
-            bool salvageStoppedByCrew = false, bool salvageCrewWiped = false)
+            bool salvageStoppedByCrew = false, bool salvageCrewWiped = false, int salvageCompletedDays = 0)
         {
             Outcome = outcome;
             EndReason = endReason;
@@ -68,7 +68,7 @@ namespace EchoProtocol.UI.Result
             Players = players ?? Array.Empty<ResultPlayerSnapshot>();
             SalvageLevel = salvageLevel;
             SalvageTotalSold = salvageTotalSold;
-            SalvageRewardsDisabled = salvageRewardsDisabled;
+            SalvageCompletedDays = salvageCompletedDays;
             SceneName = sceneName;
             ConfirmedEvacuees = confirmedEvacuees;
             HasCompleteEvacuationRoster = hasCompleteEvacuationRoster;
@@ -141,9 +141,10 @@ namespace EchoProtocol.UI.Result
                     success ? NetworkMatchEndReason.ObjectiveCompleted : NetworkMatchEndReason.None, -1f,
                     run.Quota > 0 ? Mathf.Clamp01((float)run.SoldThisCycle / run.Quota) : 0f,
                     survivors, players.Count, matchId, run.Runner.IsServer, players.AsReadOnly(), run.Cycle, run.TotalSold,
-                    run.AccountRewardsDisabled, LobbyMapCatalog.SalvageScene,
+                    LobbyMapCatalog.SalvageScene,
                     salvageStoppedByCrew: run.Phase == SalvagePhase.Ended,
-                    salvageCrewWiped: run.Phase == SalvagePhase.Failed && !run.DayCompleted);
+                    salvageCrewWiped: run.Phase == SalvagePhase.Failed && !run.DayCompleted,
+                    salvageCompletedDays: run.CompletedRunDays);
                 _capturedSalvageRunId = runId;
             }
             if (beginFade) ResultTransitionFade.Begin();

@@ -9,7 +9,7 @@ using UnityEngine;
 
 namespace EchoProtocol.Salvage
 {
-    public enum SalvageCommand { Select, Drop, Scan, Sell, Buy, Depart, Return, VoteEnd, Withdraw, SellAll, Grab = 11, Release, BuyPower = 14, ViewResult, Scanner }
+    public enum SalvageCommand { Select, Drop, Scan, Sell, Buy, Depart, Return, VoteEnd, Withdraw, SellAll, Grab = 11, Release, BuyPower = 14, Scanner = 16 }
 
     public struct SalvageNetCargo : INetworkStruct
     {
@@ -48,10 +48,10 @@ namespace EchoProtocol.Salvage
         [Networked, Capacity(6)] public NetworkArray<int> ShopBought => default;
         [Networked] public int ShopDay {get;private set;}
         [Networked] public int CartPurchaseLevel {get;private set;}
-        [Networked] public NetworkBool AccountRewardsDisabled {get;private set;}
-        public void DisableAccountRewards(){if(Object!=null&&Object.IsValid&&Object.HasStateAuthority)AccountRewardsDisabled=true;}
-        public int CompletedRewardLevels=>CompletedRewardDays;
-        public int CompletedRewardDays=>Math.Max(0,SalvageLedger.CompletedLevelsFor(Cycle,Day,DayCompleted,SoldThisCycle,Quota)-RewardStartDays);
+        private int CompletedDaysAtCurrentQuota => SalvageLedger.CompletedLevelsFor(Cycle, Day, DayCompleted, SoldThisCycle, Quota);
+        public int CompletedRunDays => Math.Max(0, CompletedDaysAtCurrentQuota - Math.Max(0, DemoStartDay - 1));
+        public int CompletedRewardLevels => CompletedRewardDays;
+        public int CompletedRewardDays => Math.Max(0, CompletedDaysAtCurrentQuota - Math.Max(RewardStartDays, DemoStartDay - 1));
         public static SalvageRunState Instance { get; private set; }
         [Networked] public int PhaseCode { get; private set; }
         [Networked] public int Cycle { get; private set; }
@@ -68,8 +68,10 @@ namespace EchoProtocol.Salvage
         [Networked] public int LastDayLost { get; private set; }
         [Networked] public NetworkString<_64> RunId { get; private set; }
         [Networked] public TickTimer DayTimer { get; private set; }
+        [Networked] private float DaySecondsWhileAwaitingReconnect { get; set; }
         [Networked] private TickTimer SettlementTimer { get; set; }
         [Networked] private TickTimer ResultTimer { get; set; }
+        [Networked] private int ResultAcknowledgements { get; set; }
         [Networked] public NetworkId StalkerId { get; private set; }
         [Networked] public int RunSeed { get; private set; }
         [Networked] public int ShopSeed { get; private set; }
@@ -86,7 +88,8 @@ namespace EchoProtocol.Salvage
         public SalvagePhase Phase => (SalvagePhase)PhaseCode;
         public bool IsFinished => Phase is SalvagePhase.Ended or SalvagePhase.Failed;
         public float SettlementSecondsRemaining => SettlementTimer.RemainingTime(Runner) ?? 0;
-        public float SecondsRemaining => DayTimer.RemainingTime(Runner) ?? 0;
+        public float SecondsRemaining => DayTimer.RemainingTime(Runner) ?? DaySecondsWhileAwaitingReconnect;
+        public bool IsAwaitingCrewReconnect => Phase == SalvagePhase.InDay && !DayTimer.IsRunning;
         public SalvageSite Site { get; private set; }
         public readonly Dictionary<int, SalvageScrap> WorldItems = new Dictionary<int, SalvageScrap>();
         // Keep the existing RPC payload stable and localize it on the receiving client.
@@ -130,6 +133,21 @@ namespace EchoProtocol.Salvage
         private int _failedMapRevision;
         public bool LocalMapReady => Site == null || Site.RandomMap == null
             || MapRevision > 0 && Site.RandomMap.BuiltRevision == MapRevision;
+        public bool CanUseScanner(Vector3 playerPosition) =>
+            Phase == SalvagePhase.InDay && LocalMapReady && Site != null && !Site.Contains(playerPosition);
+        public bool IsScannerOpen(int seat, Vector3 playerPosition) =>
+            seat >= 0 && Crew[seat].ScannerOpen && CanUseScanner(playerPosition);
+        internal static bool IsScannerOpenFor(LobbyPlayerState player)
+        {
+            var run = Instance;
+            return SalvageSite.IsActive && run != null && run.Object != null && run.Object.IsValid
+                && player != null && player.Object != null && player.Object.IsValid
+                && (!player.TryGetComponent<NetworkPlayerMovement>(out var movement) || !movement.IsHidden)
+                && run.IsScannerOpen(run.Seat(player.Object.InputAuthority), player.transform.position);
+        }
+
+        internal static bool IsIntegratedScannerTool(int toolId) =>
+            SalvageSite.IsActive && toolId == LobbyPlayerState.FieldScannerToolId;
         private Transform TerminalAnchor => Site == null ? null : Site.TerminalPoint != null ? Site.TerminalPoint : Site.ReturnPoint;
         public bool LocalTerminalReady => TerminalAnchor != null && FindTerminal() is { } terminal
             && (terminal.transform.position - TerminalAnchor.position).sqrMagnitude < .01f;
@@ -137,7 +155,6 @@ namespace EchoProtocol.Salvage
         public override void Spawned()
         {
             Instance = this; Site = FindAnyObjectByType<SalvageSite>();
-            if(Object.HasStateAuthority&&Debug.isDebugBuild)AccountRewardsDisabled=true;
             _impactGraceUntil = Time.time + 3;
             if (!Object.HasStateAuthority) return;
             if (NetworkBootstrap.IsHostMigrationResumeActive) return;
@@ -152,7 +169,7 @@ namespace EchoProtocol.Salvage
                 RunSeed = Site.RandomMap.TestSeed != 0 ? Site.RandomMap.TestSeed : BitConverter.ToInt32(Guid.NewGuid().ToByteArray(), 0);
                 PrepareMap(1, 1);
             }
-            ShopSeed=RunSeed;_ledger=new SalvageLedger(count);RunId=Guid.NewGuid().ToString("N");Publish();RefreshCrew();SpawnStations();
+            ShopSeed=RunSeed;_ledger=new SalvageLedger(count, Rules);RunId=Guid.NewGuid().ToString("N");Publish();RefreshCrew();SpawnStations();
             ArmFreshOpening();
         }
         public override void Despawned(NetworkRunner runner, bool hasState)
@@ -190,7 +207,8 @@ namespace EchoProtocol.Salvage
             var run = Instance; if (!SalvageSite.IsActive || run == null || run.Object == null || !run.Object.IsValid) return false;
             var state = player.GetComponentInParent<LobbyPlayerState>();
             int seat = state != null && state.Object != null && state.Object.IsValid ? run.Seat(state.Object.InputAuthority) : -1;
-            return seat >= 0 && !run.Crew[seat].ScannerOpen && (run.PhysicsHeldIndex(seat)>=0 || run.HeldIndex(seat, run.Crew[seat].Selected) >= 0);
+            return seat >= 0 && !run.IsScannerOpen(seat, state.transform.position)
+                && (run.PhysicsHeldIndex(seat)>=0 || run.HeldIndex(seat, run.Crew[seat].Selected) >= 0);
         }
         public static SalvageScrap SelectedCargo(GameObject player)
         {
@@ -211,7 +229,7 @@ namespace EchoProtocol.Salvage
             if (run == null || run.Object == null || !run.Object.IsValid
                 || state == null || state.Object == null || !state.Object.IsValid) return false;
             int seat = run.Seat(state.Object.InputAuthority);
-            return seat >= 0 && !run.Crew[seat].ScannerOpen && run.Crew[seat].Selected == SalvageLedger.ScrapSlots && run.PhysicsHeldIndex(seat) < 0
+            return seat >= 0 && !run.IsScannerOpen(seat, state.transform.position) && run.Crew[seat].Selected == SalvageLedger.ScrapSlots && run.PhysicsHeldIndex(seat) < 0
                 && (!state.TryGetComponent<NetworkPlayerMovement>(out var movement) || !movement.IsHidden);
         }
 
@@ -250,6 +268,11 @@ namespace EchoProtocol.Salvage
                     var player = Player(seat); if (player == null) continue;
                     var life = player.GetComponent<NetworkPlayerLifeState>();
                     var state = player.GetComponent<LobbyPlayerState>(); var crew = Crew[seat];
+                    if (crew.ScannerOpen && (!CanUseScanner(player.transform.position) || life == null || !life.CanInitiateAction))
+                    {
+                        crew.ScannerOpen = false;
+                        Crew.Set(seat, crew);
+                    }
                     if(life!=null && !life.CanInitiateAction) {crew.DeathDay=Cycle;Crew.Set(seat,crew);}
                     if (life != null && crew.PreviousLife != (int)life.Status)
                     {
@@ -259,7 +282,30 @@ namespace EchoProtocol.Salvage
                     }
                     anyAlive |= state != null && !state.Disconnected && life != null && life.CanInitiateAction;
                 }
-                if (DayTimer.Expired(Runner) || !anyAlive) { FinishDay(); if(!anyAlive){_ledger.Fail(true);Publish();} }
+                bool waitingForCrew = !anyAlive
+                    && (Runner.GetComponent<FusionPlayerLifecycle>()?.HasLivingReconnectReservation() == true
+                        || HasReturningCrewWithoutSeat());
+                if (waitingForCrew)
+                {
+                    if (DayTimer.IsRunning)
+                    {
+                        DaySecondsWhileAwaitingReconnect = SecondsRemaining;
+                        DayTimer = TickTimer.None;
+                    }
+                }
+                else
+                {
+                    if (!DayTimer.IsRunning && anyAlive)
+                    {
+                        DayTimer = TickTimer.CreateFromSeconds(Runner, DaySecondsWhileAwaitingReconnect);
+                        DaySecondsWhileAwaitingReconnect = 0;
+                    }
+                    if (DayTimer.Expired(Runner) || !anyAlive)
+                    {
+                        FinishDay(anyAlive);
+                        if (!anyAlive) { _ledger.Fail(true); Publish(); }
+                    }
+                }
             }
             if (Phase == SalvagePhase.DaySummary && SettlementTimer.Expired(Runner) && SoldThisCycle < Quota)
             { _ledger.Fail(); Publish(); }
@@ -278,20 +324,62 @@ namespace EchoProtocol.Salvage
                             CompletedRewardLevels > 0 ? 1 : 0);
                     }
                 }
-                if (!ResultTimer.IsRunning) ResultTimer = TickTimer.CreateFromSeconds(Runner, 4f);
-                if (ResultTimer.Expired(Runner) && Runner.IsSceneAuthority && !Runner.IsSceneManagerBusy && !_resultSceneRequested)
+                if (!ResultTimer.IsRunning) ResultTimer = TickTimer.CreateFromSeconds(Runner, 5f);
+                if (Runner.IsSceneAuthority && !Runner.IsSceneManagerBusy && !_resultSceneRequested
+                    && (CrewAcknowledgedResult() || ResultTimer.Expired(Runner)))
                 {
                     _resultSceneRequested = true;
                     PrepareSessionExit();
-                    _ = Runner.LoadScene(EchoProtocol.Core.GameConstants.SceneResult, UnityEngine.SceneManagement.LoadSceneMode.Single);
+                    LoadResultSceneAsync();
                 }
             }
         }
         private bool _resultSceneRequested;
+        private float _nextResultAcknowledgementAt;
+
+        private bool CrewAcknowledgedResult()
+        {
+            foreach (var actor in Runner.ActivePlayers)
+            {
+                if (!actor.IsRealPlayer || actor == Runner.LocalPlayer) continue;
+                int seat = Seat(actor);
+                if (seat < 0 || (ResultAcknowledgements & (1 << seat)) == 0) return false;
+            }
+            return true;
+        }
+
+        private async void LoadResultSceneAsync()
+        {
+            try { await EchoProtocol.UI.GameUIFeedback.LoadNetworkSceneAsync(Runner, EchoProtocol.Core.GameConstants.SceneResult); }
+            catch (Exception error)
+            {
+                Debug.LogWarning($"[Salvage] Result scene load failed: {error.Message}");
+                if (this != null && Object != null && Object.IsValid) _resultSceneRequested = false;
+            }
+        }
+
         public override void Render()
         {
-            if (IsFinished) ResultSession.CaptureSalvage(this);
-            else EnsureLocalMap();
+            if (!IsFinished)
+            {
+                EnsureLocalMap();
+                return;
+            }
+            ResultSession.CaptureSalvage(this);
+            int seat = Seat(Runner.LocalPlayer);
+            if (!Object.HasStateAuthority && seat >= 0 && (ResultAcknowledgements & (1 << seat)) == 0
+                && Time.unscaledTime >= _nextResultAcknowledgementAt)
+            {
+                _nextResultAcknowledgementAt = Time.unscaledTime + .5f;
+                RPC_ResultCaptured();
+            }
+        }
+
+        [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+        private void RPC_ResultCaptured(RpcInfo info = default)
+        {
+            int seat = Seat(info.Source);
+            if (IsFinished && seat >= 0) ResultAcknowledgements |= 1 << seat;
         }
         private void PrepareMap(int cycle,int day)
         {
@@ -299,10 +387,11 @@ namespace EchoProtocol.Salvage
             int seed=unchecked(RunSeed ^ cycle*73856093 ^ day*19349663);
             int chosenSeed=seed;
             List<SalvageMapPlacement> placements=null;
+            int rooms = Rules.fixedProgression ? Mathf.Min(10, map.RoomCount + (cycle >= 30 ? 2 : cycle >= 15 ? 1 : 0)) : map.RoomCount;
             for(int attempt=0;attempt<12;attempt++)
             {
                 chosenSeed=unchecked(seed+attempt*104729);
-                try { var candidate=map.Plan(chosenSeed);if(map.Build(candidate,MapRevision+1)){placements=candidate;break;} }
+                try { var candidate=map.Plan(chosenSeed, rooms);if(map.Build(candidate,MapRevision+1)){placements=candidate;break;} }
                 catch(InvalidOperationException) { }
             }
             if(placements==null)throw new InvalidOperationException("No walkable map found. "+map.LastError);
@@ -361,7 +450,7 @@ namespace EchoProtocol.Salvage
                     bool returning=HasMember(user.ToString());var saved=ResumeCrew(user.ToString());if(!CacheCrew(saved))continue;saved.Actor=actor;saved.Selected=0;
                     Crew.Set(seat,saved);
                     MapAcknowledgements.Set(seat,0);
-                    if(returning)player.GetComponent<NetworkPlayerLifeState>()?.RestoreSalvageDayHealthAuthoritative(saved.SavedHealth>0?saved.SavedHealth:10,saved.DeathDay==Cycle);
+                    if(returning)player.GetComponent<NetworkPlayerLifeState>()?.RestoreSalvageDayHealthAuthoritative(saved.SavedHealth>0?saved.SavedHealth:10,Phase==SalvagePhase.InDay && saved.DeathDay==Cycle);
                     state.SetGameplayToolId(saved.Tool==1?0:saved.Tool,saved.Uses); // Never inherit the account/Lobby loadout.
                     RestoreHeldCargo(user.ToString(), seat);
                 }
@@ -376,6 +465,21 @@ namespace EchoProtocol.Salvage
             RestoreStoredTools();RetryStoredCargo();
             if(persistentChange&&_ledger!=null){_ledger.ReceivingChanged();Publish();}
         }
+
+        private bool HasReturningCrewWithoutSeat()
+        {
+            // Fusion restores the PlayerObject before the periodic crew refresh
+            // reinstates its seat. Keep that gap from ending the run.
+            foreach (var actor in Runner.ActivePlayers)
+            {
+                if (!Runner.TryGetPlayerObject(actor, out var player) || player == null || Player(Seat(actor)) == player) continue;
+                if (player.TryGetComponent<LobbyPlayerState>(out var state)
+                    && state.IsGameplayPlayer && !state.Disconnected && state.HasVerifiedBackendIdentity
+                    && player.TryGetComponent<NetworkPlayerLifeState>(out var life) && life.CanInitiateAction)
+                    return true;
+            }
+            return false;
+        }
         private SalvageStation FindTerminal()
         {
             foreach (var station in FindObjectsByType<SalvageStation>(FindObjectsSortMode.None))
@@ -389,7 +493,7 @@ namespace EchoProtocol.Salvage
         }
         private void RestoreLedger()
         {
-            _ledger = new SalvageLedger(CrewAtCycleStart);
+            _ledger = new SalvageLedger(CrewAtCycleStart, Rules);
             _ledger.Restore(Phase, Cycle, Day, Funds, Quota, SoldThisCycle, TotalSold, NextSerial,
                 CrewAtCycleStart, DayCompleted, Revision, LastDayRecovered, LastDayLost);
             for (int i = 0; i < Items.Length; i++) _ledger.Cargo[i] = Cargo(i);
@@ -454,7 +558,9 @@ namespace EchoProtocol.Salvage
             var crew = Crew[seat]; if (sequence == 0 || sequence <= crew.LastSequence) return;
             crew.LastSequence = sequence; Crew.Set(seat, crew);
             var command = (SalvageCommand)code;
-            if (command is not (SalvageCommand.Select or SalvageCommand.Release or SalvageCommand.Drop))
+            if (command == SalvageCommand.Scanner && argument == 1 && !CanUseScanner(player.transform.position)) return;
+            if (command is not (SalvageCommand.Select or SalvageCommand.Release or SalvageCommand.Drop)
+                && (command != SalvageCommand.Scanner || argument != 0))
             {
                 if (!crew.ActionCooldown.ExpiredOrNotRunning(Runner)) return;
                 crew.ActionCooldown = TickTimer.CreateFromSeconds(Runner, .12f);
@@ -463,18 +569,12 @@ namespace EchoProtocol.Salvage
             bool accepted = false;
             switch (command)
             {
-                case SalvageCommand.ViewResult:
-                    if (IsFinished)
-                    {
-                        if ((ResultTimer.RemainingTime(Runner) ?? 4f) > 1.25f)
-                            ResultTimer = TickTimer.CreateFromSeconds(Runner, 1.25f);
-                        accepted = true;
-                    }
-                    break;
                 case SalvageCommand.BuyPower:
                     accepted = BuyPower(seat, argument, serial);if(accepted)RPC_LocalCue(actor,4,player.transform.position);break;
                 case SalvageCommand.Scanner:
-                    if(argument==1 && PhysicsHeldIndex(seat)>=0)ReleaseGrip(seat);
+                    if (argument is not (0 or 1)) break;
+                    if (argument == 1 && PhysicsHeldIndex(seat) >= 0) ReleaseGrip(seat);
+                    crew = Crew[seat];
                     crew.ScannerOpen = argument == 1; Crew.Set(seat, crew); accepted = true; break;
                 case SalvageCommand.Select:
                     if (argument >= 0 && argument < 5) { crew.Selected = argument; crew.ScannerOpen=false; Crew.Set(seat, crew); accepted = true; } break;
@@ -711,22 +811,26 @@ namespace EchoProtocol.Salvage
         private void StartDay()
         {
             SpawnCorridorDoors();
-            DayTimer = TickTimer.CreateFromSeconds(Runner, SalvageLedger.DaySeconds); _impactGraceUntil = Time.time + 2;
+            DayTimer = TickTimer.CreateFromSeconds(Runner, Rules.daySeconds); _impactGraceUntil = Time.time + 2;
             for (int i = 0; i < 4; i++)
             {
                 var player = Player(i); if (player == null) continue;
                 var life = player.GetComponent<NetworkPlayerLifeState>();
                 if (life != null && !life.CanInitiateAction) life.RestoreSalvageDayHealthAuthoritative(10);
                 player.GetComponent<NetworkCharacterController>()?.Teleport(Site.CrewPosition(i), Site.CrewSpawn.rotation);
-                var crew = Crew[i]; crew.EndVote = 0; crew.PreviousLife = 0; Crew.Set(i, crew);
+                var crew = Crew[i]; crew.EndVote = 0; crew.PreviousLife = 0; crew.ScannerOpen = false; Crew.Set(i, crew);
             }
             // Weighted loot on fixed authored anchors. A repair margin keeps the Day's recoverable budget above quota.
             var spawnedThisAttempt=new List<(int index,int serial)>();
-            int spawnedValue = 0; int needed=Mathf.Max(0,Quota-SoldThisCycle); int target = Mathf.CeilToInt(Quota * 1.9f);
-            var lootRandom=new System.Random(unchecked(MapSeed ^ Cycle*83492791 ^ Day*19349663));
+            int spawnedValue = 0; int needed=Mathf.Max(0,Quota-SoldThisCycle); int target = Mathf.CeilToInt(Quota * (Rules.lootBudgetPercent / 100f));
+            var positionRandom = new System.Random(unchecked(MapSeed ^ Cycle * 83492791 ^ Day * 19349663));
+            var lootRandom = Rules.fixedProgression && Cycle >= 30
+                ? new System.Random(unchecked(RunSeed ^ CrewAtCycleStart * 83492791))
+                : positionRandom;
             var anchors=(Transform[])Site.ScrapSpawns.Clone();
-            for(int i=anchors.Length-1;i>0;i--){int j=lootRandom.Next(i+1);var swap=anchors[i];anchors[i]=anchors[j];anchors[j]=swap;}
+            for(int i=anchors.Length-1;i>0;i--){int j=positionRandom.Next(i+1);var swap=anchors[i];anchors[i]=anchors[j];anchors[j]=swap;}
             int count = Mathf.Min(Site.ScrapSpawns.Length * 3, 96);
+            int cargoLimit = Rules.fixedProgression ? SalvageLedger.CargoLimit(Cycle, CrewAtCycleStart) : count;
             float liftCapacity = Mathf.Max(1, ConnectedCrew()) * BaseLiftCapacity;
             for (int seat = 0; seat < Crew.Length; seat++)
                 if (IsConnected(seat)) liftCapacity += LiftCapacity(Crew[seat].StrengthRank) - BaseLiftCapacity;
@@ -735,13 +839,13 @@ namespace EchoProtocol.Salvage
             for (int k = 0; k < SalvageLedger.CartDefinition; k++)
                 if (SalvageLedger.MinimumLevel(k) <= Cycle && Site.CanTransport(k)
                     && (Cycle >= 3 || Mathf.Max(Site.ScrapSize(k).x, Site.ScrapSize(k).y, Site.ScrapSize(k).z) <= 1.8f)
-                    && (SalvageLedger.Types[k].Pocketable || SalvageLedger.Types[k].Weight <= liftCapacity))
+                    && (SalvageLedger.Types[k].Pocketable || CanTeamTransportCargo(k, liftCapacity)))
                 {
                     eligible.Add(k);
                     if (SalvageLedger.MinimumLevel(k) >= 3) largeCargo.Add(k);
                 }
             bool placedLargeCargo = false;
-            for (int n = 0; n < count && eligible.Count > 0; n++)
+            for (int n = 0; n < count && eligible.Count > 0 && spawnedThisAttempt.Count < cargoLimit; n++)
             {
                 // Give large pieces first use of the clear bays before smaller loot occupies them.
                 bool prioritizeLarge = !placedLargeCargo && n < 3 && largeCargo.Count > 0;
@@ -749,31 +853,16 @@ namespace EchoProtocol.Salvage
                     : n < 48 ? eligible[lootRandom.Next(eligible.Count)] : 2;
                 if (prioritizeLarge) largeCargo.Remove(definition);
                 var type = SalvageLedger.Types[definition];
-                Vector3 position=default;bool spawnClear=false;
-                var size=Site.ScrapSize(definition);
-                for(int attempt=0;attempt<anchors.Length;attempt++)
-                {
-                    var candidate=anchors[(n+attempt)%anchors.Length].position+Vector3.up*.12f;
-                    if(Physics.CheckBox(candidate+Vector3.up*(size.y*.5f+.02f),size*.48f,Quaternion.identity,~0,QueryTriggerInteraction.Ignore))continue;
-                    bool close=false;foreach(var existing in WorldItems.Values)
-                        if(existing!=null&&existing.IsAvailableInWorld&&Vector3.Distance(existing.transform.position,candidate)<Mathf.Max(1.4f,size.magnitude*.6f)){close=true;break;}
-                    if(close||!Site.CargoRouteClear(candidate,definition))continue;position=candidate;spawnClear=true;break;
-                }
-                if(!spawnClear)continue;
-                int value = Mathf.RoundToInt(lootRandom.Next(type.MinValue, type.MaxValue + 1) * SalvageLedger.LootScale(Cycle));
-                if (!_ledger.TryCreate(definition, value, out int index)) break;
+                if (!TryFindCargoSpawn(anchors, n, definition, out var position)) continue;
+                int value = Rules.fixedProgression ? SalvageLedger.FixedCargoPrice(definition)
+                    : Mathf.RoundToInt(lootRandom.Next(type.MinValue, type.MaxValue + 1) * SalvageLedger.LootScale(Cycle));
+                if (!TrySpawnWorldCargo(definition, value, position, out int index)) break;
                 spawnedThisAttempt.Add((index,_ledger.Cargo[index].Serial));
-                Publish();SetCargoPose(index,position,Quaternion.identity,Vector3.zero);
-                int capturedIndex = index, serial = Cargo(index).Serial;
-                // Recycle exhausted world actors while keeping every instance serial monotonic.
-                if (WorldItems.TryGetValue(index, out var previous) && previous != null) Runner.Despawn(previous.Object);
-                Runner.Spawn(Site.ScrapPrefab, position, Quaternion.identity, null, (_, obj) =>
-                { var scrap = obj.GetComponent<SalvageScrap>(); scrap.Index = capturedIndex; scrap.Serial = serial; });
                 placedLargeCargo |= SalvageLedger.MinimumLevel(definition) >= 3;
                 spawnedValue += value;
-                if (spawnedValue >= target) break;
+                if (spawnedValue >= target && (!Rules.fixedProgression || Cycle < 30)) break;
             }
-            if(spawnedValue<target)
+            if(spawnedValue<(Rules.fixedProgression ? needed : target))
             {
                 // Never spend a Day on a map whose available cargo cannot cover the remaining objective.
                 _ledger.RollbackSpawned(spawnedThisAttempt);
@@ -786,10 +875,56 @@ namespace EchoProtocol.Salvage
             ClearEnemies(); EnemySpawnTimer=TickTimer.CreateFromSeconds(Runner,25);
             RPC_Cue(6, Site.ReturnPoint.position, 0);
         }
-        private void FinishDay()
+
+        private bool TryFindCargoSpawn(Transform[] anchors, int start, int definition, out Vector3 position)
+        {
+            var size = Site.ScrapSize(definition);
+            for (int attempt = 0; attempt < anchors.Length; attempt++)
+            {
+                var anchor = anchors[(start + attempt) % anchors.Length];
+                if (anchor == null) continue;
+                var candidate = anchor.position + Vector3.up * .12f;
+                if (Physics.CheckBox(candidate + Vector3.up * (size.y * .5f + .02f), size * .48f,
+                    Quaternion.identity, ~0, QueryTriggerInteraction.Ignore)) continue;
+                bool close = false;
+                foreach (var existing in WorldItems.Values)
+                    if (existing != null && existing.IsAvailableInWorld
+                        && Vector3.Distance(existing.transform.position, candidate) < Mathf.Max(1.4f, size.magnitude * .6f))
+                    { close = true; break; }
+                if (close || !Site.CargoRouteClear(candidate, definition)) continue;
+                position = candidate;
+                return true;
+            }
+            position = default;
+            return false;
+        }
+
+        private bool TrySpawnWorldCargo(int definition, int value, Vector3 position, out int index)
+        {
+            if (!_ledger.TryCreate(definition, value, out index)) return false;
+            int slot = index, serial = _ledger.Cargo[slot].Serial;
+            Publish();
+            SetCargoPose(slot, position, Quaternion.identity, Vector3.zero);
+            if (WorldItems.TryGetValue(slot, out var previous) && previous != null) Runner.Despawn(previous.Object);
+            var spawned = Runner.Spawn(Site.ScrapPrefab, position, Quaternion.identity, null, (_, obj) =>
+            { var scrap = obj.GetComponent<SalvageScrap>(); scrap.Index = slot; scrap.Serial = serial; });
+            if (spawned != null) return true;
+            _ledger.LoseWorldCargo(slot, serial);
+            Publish();
+            return false;
+        }
+        private void FinishDay(bool reviveCrew = true)
         {
             if (Phase != SalvagePhase.InDay) return;
-            for(int seat=0;seat<4;seat++)ReleaseGrip(seat);
+            DaySecondsWhileAwaitingReconnect = 0;
+            for (int seat = 0; seat < Crew.Length; seat++)
+            {
+                ReleaseGrip(seat);
+                var crew = Crew[seat];
+                if (!crew.ScannerOpen) continue;
+                crew.ScannerOpen = false;
+                Crew.Set(seat, crew);
+            }
             UpdateDeliveries(true);
             ClearCorridorDoors();
             var survivors = new bool[4];
@@ -811,7 +946,14 @@ namespace EchoProtocol.Salvage
             for (int i = 0; i < 4; i++)
             { var player = Player(i); if (player == null) continue;
               var life = player.GetComponent<NetworkPlayerLifeState>();
-                if (life != null && !life.CanInitiateAction) life.RestoreSalvageDayHealthAuthoritative(10,true);
+                if (reviveCrew && IsConnected(i) && life != null && !life.CanInitiateAction)
+                {
+                    life.RestoreSalvageDayHealthAuthoritative(10);
+                    var crew = Crew[i];
+                    crew.DeathDay = 0;
+                    crew.PreviousLife = (int)NetworkPlayerLifeStatus.Alive;
+                    Crew.Set(i, crew);
+                }
               player.GetComponent<NetworkCharacterController>()?.Teleport(Site.CrewPosition(i), Site.CrewSpawn.rotation); }
             RefreshCrew();
             RPC_Cue(7, Site.ReturnPoint.position, 0);

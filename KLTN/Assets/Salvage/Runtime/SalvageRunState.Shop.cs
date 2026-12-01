@@ -3,17 +3,74 @@ using Fusion;
 using UnityEngine;
 namespace EchoProtocol.Salvage
 {
+    [System.Serializable]
+    public sealed class SalvageRunRules
+    {
+        public int daySeconds = 600;
+        public int baseQuota = 250, earlyQuotaStep = 100, lateQuotaStep = 150, lootBudgetPercent = 190;
+        public int[] prices = {65, 80, 70, 150, 450};
+        public int[] dailyStock = {2, 4, 2, 2, 1};
+        public int[] runLimits = {8, 16, 8, 6, 2};
+        public int mainLimit = 3, minionLimit = 6, mainSecondDay = 5, mainThirdDay = 8;
+        public int[] minionIncreaseDays = {3, 5, 8};
+        public int[] mainDamage = {25, 30, 35, 2};
+        public int minionDamagePercent = 100;
+        public bool fixedProgression;
+
+        public static SalvageRunRules Day30Defaults() => new SalvageRunRules { fixedProgression = true, lootBudgetPercent = 160 };
+
+        public int Quota(int day, int crew)
+        {
+            if (fixedProgression)
+            {
+                int start = crew switch { 1 => 190, 2 => 250, 3 => 320, _ => 380 };
+                int maximum = 300 + 400 * crew;
+                return 10 * ((start * 29 + (maximum - start) * (Mathf.Clamp(day, 1, 30) - 1) + 145) / 290);
+            }
+            long basis = baseQuota + (long)earlyQuotaStep * (System.Math.Min(5, day) - 1)
+                + (long)lateQuotaStep * System.Math.Max(0, day - 5);
+            return (int)System.Math.Min(100000000, System.Math.Ceiling(basis * (.5 + .25 * crew) / 10) * 10);
+        }
+    }
+
     public sealed partial class SalvageRunState
     {
+        [Networked] private NetworkString<_128> RulesVersion { get; set; }
+        [Networked] private NetworkString<_512> RulesJson { get; set; }
+        [Networked, Capacity(5)] private NetworkArray<int> RunPurchases => default;
+
+        private string _parsedRulesJson;
+        private SalvageRunRules _parsedRules;
+        private SalvageRunRules Rules
+        {
+            get
+            {
+                string json = RulesJson.ToString();
+                if (_parsedRules == null || json != _parsedRulesJson)
+                {
+                    _parsedRules = string.IsNullOrEmpty(json) ? new SalvageRunRules() : JsonUtility.FromJson<SalvageRunRules>(json);
+                    _parsedRulesJson = json;
+                }
+                return _parsedRules;
+            }
+        }
+
+        public int EquipmentPrice(int product) => Rules.prices[product - 2];
+        public int EquipmentRunRemaining(int product) => Mathf.Max(0, Rules.runLimits[product - 2] - RunPurchases[product - 2]);
+        public float ScaleMinionDamage(float damage) => damage * (Rules.minionDamagePercent / 100f);
+
         public int EquipmentRemaining(int product)
         {
-            if(product<1||product>6)return 0;
+            if(product<2||product>6)return 0;
             if(product==6 && (CartPurchaseLevel==Cycle || HasCart()))return 0;
-            return Mathf.Max(0,DailyStock(product)-(ShopDay==Cycle*3+Day?ShopBought[product-1]:0));
+            int today = DailyStock(product) - (ShopDay == Cycle * 3 + Day ? ShopBought[product - 1] : 0);
+            return Mathf.Min(EquipmentRunRemaining(product), Mathf.Max(0, today));
         }
         public int DailyStock(int product)
         {
-            int max=SalvageLedger.EquipmentLimit(product);
+            if (product is 3 or 5 && !EchoProtocol.UI.LobbyGameplaySettings.Enabled("medkits", Runner)) return 0;
+            if (product < 2 || product > 6) return 0;
+            int max=Rules.dailyStock[product - 2];
             if(max<=0)return 0;
             // Stable per run/day and identical on every peer; at least one small medkit.
             uint seed=unchecked((uint)(ShopSeed ^ Cycle*73856093 ^ product*19349663));
@@ -41,6 +98,7 @@ namespace EchoProtocol.Salvage
             if(!_ledger.TryPurchase(product,cart||state.ToolId==0))return false;
             if(ShopDay!=Cycle*3+Day){for(int i=0;i<6;i++)ShopBought.Set(i,0);ShopDay=Cycle*3+Day;}
             ShopBought.Set(product-1,ShopBought[product-1]+1);
+            RunPurchases.Set(product - 2, RunPurchases[product - 2] + 1);
             if(!cart)state.SetGameplayToolId(product==5?3:product,product==5?2:product==3?1:LobbyPlayerState.ConfiguredMultiUseTeamToolUses);
             else
             {

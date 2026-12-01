@@ -7,6 +7,40 @@ using EchoProtocol.Salvage;
 public sealed class SalvageShelterTests
 {
     [Test]
+    public void EnemyProtectionCoversTheBaseEdgeButNotTheCorridor()
+    {
+        var root = new GameObject("Safe base test");
+        try
+        {
+            var site = root.AddComponent<SalvageSite>();
+            site.RandomMap = root.AddComponent<SalvageRandomMap>();
+            var prefab = Resources.Load<SalvageMapModule>("Salvage/MapModules/Salvage_Base");
+            var room = Object.Instantiate(prefab, root.transform);
+            site.RandomMap.FixedBase = room;
+            var boundary = site.GetType().GetMethod("ContainsEnemySafePosition",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            var bounds = room.Footprint;
+            var edge = room.transform.TransformPoint(new Vector3(bounds.max.x - .1f, 1, bounds.center.z));
+            var outside = room.transform.TransformPoint(new Vector3(bounds.max.x + .1f, 1, bounds.center.z));
+            Assert.That(site.Contains(edge), Is.False);
+            Assert.That(boundary.Invoke(site, new object[] { edge }), Is.True);
+            Assert.That(boundary.Invoke(site, new object[] { outside }), Is.False);
+            var pathCheck = site.GetType().GetMethod("IsEnemyPathOutsideBase",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            var acrossBase = room.transform.TransformPoint(new Vector3(bounds.min.x - .1f, 1, bounds.center.z));
+            var alongOutside = room.transform.TransformPoint(new Vector3(bounds.max.x + .1f, 1, bounds.max.z + .1f));
+            Assert.That(pathCheck.Invoke(site, new object[] { new[] { outside, acrossBase } }), Is.False);
+            Assert.That(pathCheck.Invoke(site, new object[] { new[] { outside, alongOutside } }), Is.True);
+            var patrolCheck = site.GetType().GetMethod("IsNearBaseForEnemyPatrol",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            var away = room.transform.TransformPoint(new Vector3(bounds.max.x + 6f, 1f, bounds.center.z));
+            Assert.That(patrolCheck.Invoke(site, new object[] { outside }), Is.True);
+            Assert.That(patrolCheck.Invoke(site, new object[] { away }), Is.False);
+        }
+        finally { Object.DestroyImmediate(root); }
+    }
+
+    [Test]
     public void RoomPropsStayAgainstWallsAndOutsideDoorApproaches()
     {
         var sourceDoor=AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Environment/Door/PF_SciFiSlidingDoor.prefab");

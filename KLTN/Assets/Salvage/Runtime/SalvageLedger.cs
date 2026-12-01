@@ -95,8 +95,16 @@ namespace EchoProtocol.Salvage
         public bool DayCompleted { get; private set; }
         public int Revision { get; private set; }
 
-        public SalvageLedger(int crew)
-        { CrewAtCycleStart = Math.Clamp(crew, 1, 4); Quota = QuotaFor(1, CrewAtCycleStart); }
+        private readonly SalvageRunRules _rules;
+
+        public SalvageLedger(int crew, SalvageRunRules rules = null)
+        {
+            _rules = rules;
+            CrewAtCycleStart = Math.Clamp(crew, 1, 4);
+            Quota = RunQuota(1, CrewAtCycleStart);
+        }
+
+        public int RunQuota(int day, int crew) => _rules?.Quota(day, crew) ?? QuotaFor(day, crew);
 
         public static int QuotaFor(int cycle, int crew)
         {
@@ -106,6 +114,17 @@ namespace EchoProtocol.Salvage
         }
         public static int CompletedLevelsFor(int cycle,int day,bool completed,int sold,int quota)=>Math.Max(0,cycle-1)+(completed&&sold>=quota?1:0);
         public static int CompletedDaysFor(int cycle,int day,bool completed)=>Math.Max(0,cycle-1)+(completed?1:0);
+
+        internal bool BringSalesNearQuota()
+        {
+            if (Phase is not (SalvagePhase.Base or SalvagePhase.InDay or SalvagePhase.DaySummary)
+                || SoldThisCycle >= Quota - 1) return false;
+            int added = Quota - 1 - SoldThisCycle;
+            SoldThisCycle += added;
+            TotalSold = (int)Math.Min(int.MaxValue, (long)TotalSold + added);
+            Revision++;
+            return true;
+        }
         public static int CartDefinition => Types.Length-1;
         public static int EquipmentPrice(int tool) => tool switch { 1 => -1, 2 => 65, 3 => 80, 4 => 70, 5 => 150, 6 => 450, _ => -1 };
         public static int EquipmentLimit(int tool) => tool switch {2=>2,3=>4,4=>2,5=>2,6=>1,_=>0};
@@ -120,6 +139,20 @@ namespace EchoProtocol.Salvage
         }
         public static int MinimumLevel(int definition) => definition>=30?5:definition>=24&&definition<=29?3:1;
         public static float LootScale(int cycle) => 1f + .12f * Math.Min(1000, Math.Max(0, cycle - 1));
+        private static readonly int[] FixedPrices =
+        {
+            190, 140, 65, 50, 45, 55, 120, 95, 75, 135, 65, 155, 45, 60, 35, 45, 235,
+            75, 75, 55, 90, 70, 65, 110, 285, 330, 230, 250, 165, 175, 420, 370, 480, 550, 0
+        };
+        public static int FixedCargoPrice(int definition) => FixedPrices[definition];
+        public static int CargoLimit(int day, int crew)
+        {
+            crew = Math.Clamp(crew, 1, 4);
+            int start = 8 + 2 * crew;
+            int maximum = 12 + 6 * crew;
+            return start + (maximum - start) * (Math.Clamp(day, 1, 30) - 1) / 29;
+        }
+
         public static float CarrySpeed(float kg) => kg <= 10 ? 1 : kg <= 25
             ? 1 - (kg - 10) / 15 * .15f : Math.Max(.75f, .85f - (kg - 25) / 15 * .1f);
 
@@ -134,7 +167,8 @@ namespace EchoProtocol.Salvage
                 var type = Types[definition];
                 float scale = LootScale(Cycle);
                 Cargo[i] = new SalvageCargo { Serial = NextSerial++, Definition = definition,
-                    BaseValue = Math.Clamp(value, (int)(type.MinValue * scale), (int)(type.MaxValue * scale)), Integrity = 100,
+                    BaseValue = _rules?.fixedProgression == true ? FixedCargoPrice(definition)
+                        : Math.Clamp(value, (int)(type.MinValue * scale), (int)(type.MaxValue * scale)), Integrity = 100,
                     Owner = -1, Slot = -1, State = SalvageCargoState.World };
                 index = i; Revision++; return true;
             }
@@ -181,8 +215,8 @@ namespace EchoProtocol.Salvage
             if(!IsItem(index,serial)||owner<0||owner>=CrewCapacity||PhysicsHeld(owner)>=0
                 ||Phase==SalvagePhase.Failed||Phase==SalvagePhase.Ended)return false;
             var c=Cargo[index];
-            if (Types[c.Definition].Pocketable || c.State is not (SalvageCargoState.World or SalvageCargoState.Stored or SalvageCargoState.PhysicsHeld)) return false;
-            if (Phase != SalvagePhase.InDay && c.State == SalvageCargoState.World) return false;
+            if (c.State is not (SalvageCargoState.World or SalvageCargoState.Stored or SalvageCargoState.PhysicsHeld)) return false;
+            if (Phase != SalvagePhase.InDay && c.State == SalvageCargoState.World && !Types[c.Definition].Pocketable) return false;
             if (c.State != SalvageCargoState.PhysicsHeld)
             {
                 c.State = SalvageCargoState.PhysicsHeld;
@@ -250,7 +284,7 @@ namespace EchoProtocol.Salvage
         }
         public bool TryPurchase(int tool, bool equipmentEmpty)
         {
-            int price = EquipmentPrice(tool);
+            int price = tool is >= 2 and <= 6 && _rules != null ? _rules.prices[tool - 2] : EquipmentPrice(tool);
             if (!equipmentEmpty || price < 0 || Funds < price || Phase == SalvagePhase.InDay
                 || Phase == SalvagePhase.Failed || Phase == SalvagePhase.Ended) return false;
             Funds -= price; Revision++; return true;
@@ -289,7 +323,7 @@ namespace EchoProtocol.Salvage
                 {
                     if (SoldThisCycle < Quota) { Phase = SalvagePhase.Failed; Revision++; return false; }
                     Phase = SalvagePhase.CycleSummary; Cycle++; Day = 1; SoldThisCycle = 0;
-                    CrewAtCycleStart = Math.Clamp(connectedCrew, 1, 4); Quota = QuotaFor(Cycle, CrewAtCycleStart);
+                    CrewAtCycleStart = Math.Clamp(connectedCrew, 1, 4); Quota = RunQuota(Cycle, CrewAtCycleStart);
                     DayCompleted = false; Revision++;
                 }
                 DayCompleted = false;

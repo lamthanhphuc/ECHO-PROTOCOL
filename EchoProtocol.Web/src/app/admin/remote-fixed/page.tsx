@@ -50,6 +50,7 @@ export default async function RemoteFixedPage({ searchParams }: { searchParams: 
   }) : active.items;
   return <>
     <PageHeader title="Cấu hình trận" />
+    <Link className="button mb-4 inline-block" href="/admin/remote-fixed/salvage">Cấu hình Thu hồi</Link>
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
       <div className="text-sm">
         {status.remoteFixedEnabled && compatibleActive.length > 0 && (

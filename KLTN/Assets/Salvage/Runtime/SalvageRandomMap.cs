@@ -52,12 +52,12 @@ namespace EchoProtocol.Salvage
             Module=-1, Parent=-1, Position=FixedBase.transform.position,
             QuarterTurns=Mathf.RoundToInt(FixedBase.transform.eulerAngles.y/90) % 4 };
 
-        public List<SalvageMapPlacement> Plan(int seed)
+        public List<SalvageMapPlacement> Plan(int seed, int roomCount = 0)
         {
             Exception failure=null;
             for(int retry=0;retry<24;retry++)
                 try {
-                    var plan=SalvageMapLayout.Generate(unchecked(seed+retry*7919),Rooms,BasePlacement,FixedBase,RoomCount);
+                    var plan=SalvageMapLayout.Generate(unchecked(seed+retry*7919),Rooms,BasePlacement,FixedBase,roomCount > 0 ? roomCount : RoomCount);
                     if(SalvageMapLayout.PassagesClear(plan,Rooms,FixedBase))return plan;
                 }
                 catch(InvalidOperationException e) { failure=e; }

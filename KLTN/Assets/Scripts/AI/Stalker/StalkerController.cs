@@ -547,7 +547,8 @@ namespace EchoProtocol.AI.Stalker
         }
         public bool InvestigateSalvageNoise(Vector3 position)
         {
-            if(!EchoProtocol.Salvage.SalvageSite.IsActive || currentState==StalkerState.CHASE || currentState==StalkerState.ATTACK
+            if (!EchoProtocol.Salvage.SalvageSite.IsActive
+                || currentState is StalkerState.DETECT or StalkerState.CHASE or StalkerState.ATTACK or StalkerState.RECOVER
                 || _worldInteractionDriver.HasActiveInteraction
                 || EchoProtocol.Salvage.SalvageRunState.EnemySafe(position)) return false;
             ClearDetectionContext();ClearTargetContext();currentState=StalkerState.SEARCH;
@@ -562,6 +563,27 @@ namespace EchoProtocol.AI.Stalker
             currentState=StalkerState.SEARCH;
             RestartHeardNoiseSearchAt(position);
             return true;
+        }
+
+        internal void LeaveSalvageBaseEntrance(EchoProtocol.Salvage.SalvageSite site)
+        {
+            _attackController.ClearActiveEpisode();
+            ClearTargetContext();
+            ClearSearchRuntimeContext();
+            StopAgentPath();
+            currentState = StalkerState.PATROL;
+            if (site.RandomMap != null && CanUseNavigation())
+            {
+                foreach (var sample in site.RandomMap.NavigationSamples)
+                {
+                    if (sample == null || site.IsNearBaseForEnemyPatrol(sample.position)
+                        || !_navigation.EvaluateDestination(sample.position).IsComplete) continue;
+                    currentState = StalkerState.SEARCH;
+                    RestartHeardNoiseSearchAt(sample.position);
+                    return;
+                }
+            }
+            SetCurrentPatrolDestination();
         }
         public bool CanAcceptPurgeAreaSearch => _purgeControlled && _purgeHunting
             && !SpecialEncounterOverrideActive && !HasActiveHideSpotInvestigation
@@ -1931,6 +1953,7 @@ namespace EchoProtocol.AI.Stalker
             if (!status.Eligibility.Eligible)
             {
                 ClearTargetContext();
+                if (EchoProtocol.Salvage.SalvageSite.IsActive) StopAgentPath();
                 if (!TryAcquireTypedDetectionTargetFromVisibleFrame())
                 {
                     currentState = StalkerState.PATROL;
@@ -1939,6 +1962,8 @@ namespace EchoProtocol.AI.Stalker
 
                 return;
             }
+
+            if (TryStartSalvageMelee(currentTargetId)) return;
 
             if (TryGetUniqueVisibleTargetCandidate(currentTargetId, out var candidate, out var hasDuplicate))
             {
@@ -1965,7 +1990,8 @@ namespace EchoProtocol.AI.Stalker
                     return;
                 }
 
-                if (IsWithinAttackRange(observation.ObservedPosition) && !PurgeUvContactActive)
+                if (!EchoProtocol.Salvage.SalvageSite.IsActive
+                    && IsWithinAttackRange(observation.ObservedPosition) && !PurgeUvContactActive)
                 {
                     LogChaseRuntimeDiagnostic(
                         "VISIBLE_ATTACK_RANGE",
@@ -2053,6 +2079,16 @@ namespace EchoProtocol.AI.Stalker
             }
         }
 
+        private bool TryStartSalvageMelee(PlayerId targetId)
+        {
+            if (_currentAttackTargetSnapshot is not { } target || !target.CanRepeatSalvageMelee
+                || !target.IsUsableForHit(targetId) || !IsWithinAttackRange(target.AuthoritativePosition)) return false;
+            StopAgentPath();
+            FaceDetectObservedPosition(target.AuthoritativePosition);
+            EnterAttack();
+            return true;
+        }
+
         private void TickAttack()
         {
             if (HasTypedTargetFrame || _attackController.HasActiveEpisode)
@@ -2121,6 +2157,7 @@ namespace EchoProtocol.AI.Stalker
                 attackElapsedTime = 0f;
 
                 ClearTargetContext();
+                if (EchoProtocol.Salvage.SalvageSite.IsActive) StopAgentPath();
 
                 if (!TryAcquireTypedDetectionTargetFromVisibleFrame())
                 {
@@ -2187,8 +2224,8 @@ namespace EchoProtocol.AI.Stalker
             lastKnownPosition =
                 _memory.LastKnownPosition;
 
-            SetChaseDestination(
-                observation.ObservedPosition);
+            if (!EchoProtocol.Salvage.SalvageSite.IsActive)
+                SetChaseDestination(observation.ObservedPosition);
 
             FaceDetectObservedPosition(
                 observation.ObservedPosition);
@@ -2295,6 +2332,8 @@ namespace EchoProtocol.AI.Stalker
             attackElapsedTime = 0f;
             recoverElapsedTime = 0f;
             _attackController.ClearActiveEpisode();
+
+            if (TryStartSalvageMelee(currentTargetId)) return;
 
             if (currentTargetId.IsValid
                 && TryGetUniqueTargetStatusDetail(currentTargetId, out var status)

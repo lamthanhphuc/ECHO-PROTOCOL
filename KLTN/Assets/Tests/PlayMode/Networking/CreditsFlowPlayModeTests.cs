@@ -37,8 +37,8 @@ namespace EchoProtocol.Networking.Tests
             => StartFixture("UnconfirmedRewardReturnsToLobbyWithoutLoadingCredits");
 
         [UnityTest]
-        public IEnumerator AutoPlayCanRecoverFromMalformedCredits()
-            => StartFixture("AutoPlayWithMissingCreditsContentFallsBackToLobby");
+        public IEnumerator MalformedCreditsKeepTheResultOpen()
+            => StartFixture("MissingCreditsContentKeepsResultOpen");
 
         private IEnumerator StartFixture(string name)
         {

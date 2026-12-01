@@ -24,11 +24,29 @@ public sealed class SalvageCheckpointsController(AppDbContext db,TimeProvider cl
     }
     private Guid UserId=>Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier),out var id)?id:Guid.Empty;
     [HttpGet("latest")]
-    public async Task<IActionResult> Latest(CancellationToken ct, bool daily = false)
+    public async Task<IActionResult> Latest(CancellationToken ct, bool daily = false, Guid? matchId = null)
     {
         var row=await db.SalvageCheckpoints.AsNoTracking().Where(x=>x.OwnerId==UserId).OrderByDescending(x=>x.SavedAtUtc).FirstOrDefaultAsync(ct);
-        return Ok(ApiResponse<object>.Ok(new {stateJson=row==null||row.Failed||IsRetired(row.StateJson)||(!daily&&IsDaily(row.StateJson))?"":row.StateJson,matchId=row?.MatchId,failed=row?.Failed??false}));
+        string? rulesVersion = null;
+        string? rulesJson = null;
+        if (matchId.HasValue)
+        {
+            var binding = await db.MatchAuthorityBindings.AsNoTracking().SingleOrDefaultAsync(
+                x => x.MatchId == matchId.Value && x.HostUserId == UserId, ct);
+            if (binding == null || !MatchContentCatalog.IsSalvage(binding.MapId)) return Forbid();
+            rulesVersion = binding.SalvageRulesVersion;
+            rulesJson = await ReadRulesJson(rulesVersion, ct);
+            if (rulesVersion != null && rulesJson == null) return Conflict();
+        }
+        return Ok(ApiResponse<object>.Ok(new {stateJson=row==null||row.Failed||IsRetired(row.StateJson)||(!daily&&IsDaily(row.StateJson))?"":row.StateJson,matchId=row?.MatchId,failed=row?.Failed??false,rulesVersion,rulesJson}));
     }
+
+    private Task<string?> ReadRulesJson(string? version, CancellationToken ct) => string.IsNullOrEmpty(version)
+        ? Task.FromResult<string?>(null)
+        : version == SalvageRunRules.Day30Version ? Task.FromResult<string?>(SalvageRunRules.Day30Defaults().Serialize())
+        : db.RemoteFixedBalanceVersions.AsNoTracking()
+            .Where(x => x.Version == version && x.MapId == MatchContentCatalog.SalvageMap && x.ProtocolVersion == SalvageRunRules.Protocol)
+            .Select(x => (string?)x.SnapshotJson).SingleOrDefaultAsync(ct);
     [HttpGet("{matchId:guid}")]
     public async Task<IActionResult> ForResult(Guid matchId,CancellationToken ct)
     {
@@ -98,6 +116,7 @@ public sealed class SalvageCheckpointsController(AppDbContext db,TimeProvider cl
             return Forbid();
         }
         if(match.Status!=MatchAuthorityStatus.InMatch||match.LeaseExpiresAtUtc<=now)return Forbid();
+        if(row!=null&&request.Revision<=row.Revision)return Conflict(ApiResponse<object>.Fail("Stale checkpoint","SALVAGE_STALE_CHECKPOINT"));
         if(request.Result.EvidenceVersion!=2||request.Result.SalvageCompletedLevels is not int levels||request.Result.SalvageCompletedDays is not int days
             ||!(match.RewardPolicyVersion==SalvageDailyRewardPolicy.PolicyVersion?SalvageDailyRewardPolicy.ValidEvidence(levels,days):SalvageRewardPolicy.ValidEvidence(levels,days))||!request.Result.Players.Select(x=>x.UserId).Order().SequenceEqual(match.Players.Select(x=>x.UserId).Order()))return BadRequest();
         try
@@ -105,20 +124,33 @@ public sealed class SalvageCheckpointsController(AppDbContext db,TimeProvider cl
             using var json=JsonDocument.Parse(request.StateJson);var root=json.RootElement;
             if(match.RewardPolicyVersion==SalvageDailyRewardPolicy.PolicyVersion)
             {
-                if(!SalvageDailyCheckpoint.Valid(root,request.Result))return BadRequest();
+                if (!await ValidateRunRules(root, match, row, request.Result, ct)) return BadRequest();
+                int demoDay = SalvageDailyCheckpoint.DemoStartDay(root);
+                bool startsDemo = demoDay > 0
+                    && root.GetProperty("cycle").GetInt32() == demoDay
+                    && root.GetProperty("rewardStartDays").GetInt32() == 0
+                    && !root.GetProperty("completed").GetBoolean()
+                    && root.GetProperty("sold").GetInt32() == 0;
                 if(row!=null)
                 {
                     using var prior=JsonDocument.Parse(row.StateJson);
                     int before=prior.RootElement.TryGetProperty("rewardStartDays",out var start)?start.GetInt32():0;
                     if(root.GetProperty("rewardStartDays").GetInt32()!=before)return BadRequest();
+                    int previousDemo = SalvageDailyCheckpoint.DemoStartDay(prior.RootElement);
+                    if (demoDay != previousDemo && !(startsDemo && previousDemo == 0
+                        && !row.Failed && !IsRetired(row.StateJson)
+                        && prior.RootElement.GetProperty("cycle").GetInt32() == 1
+                        && !prior.RootElement.GetProperty("completed").GetBoolean()
+                        && prior.RootElement.GetProperty("sold").GetInt32() == 0)) return BadRequest();
                 }
-                else if(root.GetProperty("cycle").GetInt32()>1)
+                else if(root.GetProperty("cycle").GetInt32()>1 && !startsDemo)
                 {
                     var previous=await db.SalvageCheckpoints.AsNoTracking().Where(x=>x.OwnerId==UserId&&x.MatchId!=request.MatchId).OrderByDescending(x=>x.SavedAtUtc).FirstOrDefaultAsync(ct);
                     if(previous==null||previous.Failed)return BadRequest();
                     using var prior=JsonDocument.Parse(previous.StateJson);var p=prior.RootElement;
                     int expected=p.GetProperty("version").GetInt32()==2?SalvageDailyCheckpoint.CompletedDays(p):(p.GetProperty("cycle").GetInt32()-1)*3+p.GetProperty("day").GetInt32()-1+(p.GetProperty("completed").GetBoolean()?1:0);
-                    if(root.GetProperty("rewardStartDays").GetInt32()!=expected)return BadRequest();
+                    int priorDemo = p.GetProperty("version").GetInt32() == 2 ? SalvageDailyCheckpoint.DemoStartDay(p) : 0;
+                    if(root.GetProperty("rewardStartDays").GetInt32()!=expected || demoDay != priorDemo)return BadRequest();
                 }
                 else if(root.GetProperty("rewardStartDays").GetInt32()!=0)return BadRequest();
             }
@@ -126,7 +158,6 @@ public sealed class SalvageCheckpointsController(AppDbContext db,TimeProvider cl
                 ||root.GetProperty("cycle").GetInt32()<1||root.GetProperty("day").GetInt32() is <1 or >3
                 ||root.GetProperty("funds").GetInt32()<0||root.GetProperty("cargo").GetArrayLength()!=128)return BadRequest();
         }catch(JsonException){return BadRequest();}catch(KeyNotFoundException){return BadRequest();}catch(InvalidOperationException){return BadRequest();}catch(FormatException){return BadRequest();}catch(OverflowException){return BadRequest();}
-        if(row!=null&&request.Revision<=row.Revision)return Conflict(ApiResponse<object>.Fail("Stale checkpoint","SALVAGE_STALE_CHECKPOINT"));
         if(row?.Failed == true && !request.Failed)return Conflict(ApiResponse<object>.Fail("Failed run cannot be resumed","SALVAGE_STALE_CHECKPOINT"));
         if(row==null){row=new SalvageCheckpoint {MatchId=request.MatchId};db.SalvageCheckpoints.Add(row);}
         string incoming=request.StateJson;
@@ -136,6 +167,40 @@ public sealed class SalvageCheckpointsController(AppDbContext db,TimeProvider cl
         await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);
         return Ok(ApiResponse<object>.Ok(new {revision=row.Revision}));
     }
+
+    private async Task<bool> ValidateRunRules(JsonElement root, MatchAuthorityBinding match, SalvageCheckpoint? current,
+        SubmitMatchResultRequest result, CancellationToken ct)
+    {
+        var version = RulesVersion(root);
+        var previous = current ?? await db.SalvageCheckpoints.AsNoTracking()
+            .Where(x => x.OwnerId == UserId && x.MatchId != match.MatchId)
+            .OrderByDescending(x => x.SavedAtUtc).FirstOrDefaultAsync(ct);
+        if (previous != null && (current != null || (!previous.Failed && !IsRetired(previous.StateJson))))
+        {
+            using var prior = JsonDocument.Parse(previous.StateJson);
+            if (version != RulesVersion(prior.RootElement)) return false;
+            if (prior.RootElement.TryGetProperty("runPurchases", out var before))
+            {
+                if (!root.TryGetProperty("runPurchases", out var after) || after.GetArrayLength() != before.GetArrayLength())
+                    return false;
+                for (var i = 0; i < before.GetArrayLength(); i++)
+                    if (after[i].GetInt32() < before[i].GetInt32()) return false;
+            }
+        }
+        else if (version != (match.SalvageRulesVersion ?? "")) return false;
+
+        var json = await ReadRulesJson(version, ct);
+        var rules = SalvageRunRules.Read(json);
+        if (version.Length > 0 && rules == null) return false;
+        if (root.TryGetProperty("rulesJson", out var embedded) && !string.IsNullOrEmpty(embedded.GetString())
+            && embedded.GetString() != json) return false;
+        if (version.Length > 0 && (!root.TryGetProperty("rulesJson", out embedded) || embedded.GetString() != json))
+            return false;
+        return SalvageDailyCheckpoint.Valid(root, result, rules);
+    }
+
+    private static string RulesVersion(JsonElement root) =>
+        root.TryGetProperty("rulesVersion", out var value) ? value.GetString() ?? "" : "";
     [HttpPost("recover")]
     public async Task<IActionResult> Recover(CancellationToken ct)
     {
