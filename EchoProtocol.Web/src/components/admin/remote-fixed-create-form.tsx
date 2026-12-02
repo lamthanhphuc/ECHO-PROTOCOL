@@ -96,8 +96,16 @@ export function RemoteFixedCreateForm({ gameplayFields, content, initialScope, c
     <div className="grid gap-3 md:grid-cols-3">
       <label className="admin-field">Mã cấu hình<input className="input" required maxLength={80} value={version} onChange={(e) => setVersion(e.target.value)} /></label>
       <label className="admin-field">Bản đồ<select className="input" value={variantIndex}
-        onChange={(e) => { setVariantIndex(Number(e.target.value)); setOverrides({}); }}>
+        onChange={(e) => {
+          if (e.target.value === "Salvage_SciFi") {
+            router.push("/admin/remote-fixed?mapId=Salvage_SciFi&create=1");
+            return;
+          }
+          setVariantIndex(Number(e.target.value));
+          setOverrides({});
+        }}>
         {content.entries.map((entry, index) => <option key={index} value={index}>{mapLabel(entry.map)}</option>)}
+        <option value="Salvage_SciFi">Cơ sở nghiên cứu · Thu hồi</option>
       </select></label>
       <label className="admin-field">Độ khó<select className="input" value={difficulty} onChange={(e) => setDifficulty(e.target.value)}>
         {content.difficulties.map((level) => <option key={level} value={level}>{difficultyLabel(level)}</option>)}

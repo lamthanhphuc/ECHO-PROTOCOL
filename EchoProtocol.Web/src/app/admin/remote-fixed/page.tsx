@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { difficultyLabel, mapLabel } from "@/lib/utils/game-labels";
 import { SalvageRulesPanel } from "@/components/admin/salvage-rules-panel";
+import { SalvageRulesForm } from "@/components/admin/salvage-rules-form";
 import { RemoteFixedCreateForm } from "@/components/admin/remote-fixed-create-form";
 import { RemoteFixedActivation } from "@/components/admin/remote-fixed-activation";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -16,7 +17,26 @@ export default async function RemoteFixedPage({ searchParams }: { searchParams: 
   const mapId = param(raw.mapId), difficulty = param(raw.difficulty), gameVersion = param(raw.gameVersion);
   const page = Math.max(1, Number(param(raw.page)) || 1);
   const isSalvage = mapId === "Salvage_SciFi";
+  const creating = param(raw.create) === "1";
   const [status, content] = await Promise.all([adminApi.remoteFixedStatus(), adminApi.matchContent()]);
+  if (isSalvage && creating) {
+    const rules = await adminApi.salvageDefaultRules();
+    return <>
+      <Link href="/admin/remote-fixed?mapId=Salvage_SciFi" className="mb-4 inline-block text-sm text-red-300">← Danh sách cấu hình</Link>
+      <PageHeader title="Tạo cấu hình trận" />
+      <Panel>
+        <form className="mb-5 flex flex-wrap items-end gap-3" action="/admin/remote-fixed">
+          <input type="hidden" name="create" value="1" />
+          <label className="admin-field">Bản đồ<select className="input" name="mapId" defaultValue="Salvage_SciFi">
+            {content.entries.map((entry) => <option key={entry.map} value={entry.map}>{mapLabel(entry.map)}</option>)}
+            <option value="Salvage_SciFi">Cơ sở nghiên cứu · Thu hồi</option>
+          </select></label>
+          <button className="button" type="submit">Đổi bản đồ</button>
+        </form>
+        <SalvageRulesForm initial={rules} />
+      </Panel>
+    </>;
+  }
   const filters = (
     <Panel className="mt-5">
       <div className="mb-4"><h2 className="admin-section-title">Lọc theo phạm vi</h2></div>
@@ -32,7 +52,10 @@ export default async function RemoteFixedPage({ searchParams }: { searchParams: 
     <PageHeader title="Cấu hình trận" />
     {filters}
     <section className="mt-5">
-      <h2 className="admin-section-title mb-4">Cấu hình Thu hồi</h2>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="admin-section-title">Cấu hình Thu hồi</h2>
+        <Link className="button" href="/admin/remote-fixed?mapId=Salvage_SciFi&create=1">Tạo cấu hình</Link>
+      </div>
       <SalvageRulesPanel query={raw} />
     </section>
   </>;
@@ -47,7 +70,7 @@ export default async function RemoteFixedPage({ searchParams }: { searchParams: 
     ? (defaults.profiles ?? []).filter((profile) => profile && (!mapId || profile.mapId === mapId) && (!difficulty || profile.difficulty === difficulty))
     : [];
   const scopeQuery = queryString({ mapId, difficulty, gameVersion });
-  if (param(raw.create) === "1") {
+  if (creating) {
     const copyVersion = param(raw.copy);
     const copy = copyVersion ? await adminApi.remoteFixedVersion(copyVersion) : null;
     return <>
