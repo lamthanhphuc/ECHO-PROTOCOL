@@ -450,7 +450,8 @@ namespace EchoProtocol.Networking.Tests
             Assert.That(schedule.IsDue(0f, 0, 1, 35f), Is.True);
         }
 
-        [TestCase(0, 1, 1)] [TestCase(0, 2, 2)] [TestCase(0, 3, 2)] [TestCase(0, 4, 3)]
+        [TestCase(0, 1, 0)] [TestCase(0, 2, 0)] [TestCase(0, 3, 0)] [TestCase(0, 4, 0)]
+        [TestCase(1, 1, 1)] [TestCase(1, 2, 2)] [TestCase(1, 3, 2)] [TestCase(1, 4, 3)]
         [TestCase(3, 1, 2)] [TestCase(3, 2, 3)] [TestCase(3, 3, 4)] [TestCase(3, 4, 5)]
         [TestCase(6, 1, 3)] [TestCase(6, 2, 4)] [TestCase(6, 3, 5)] [TestCase(6, 4, 6)]
         [TestCase(8, 1, 3)] [TestCase(8, 2, 5)] [TestCase(8, 3, 6)] [TestCase(8, 4, 8)]
@@ -469,12 +470,14 @@ namespace EchoProtocol.Networking.Tests
         [Test]
         public void PopulationRemainsBoundedAndDifficultyNeverReversesPressure()
         {
-            Assert.That(PurgeFishcatBalance.Cap(0, 0, MatchDifficulty.Normal), Is.EqualTo(1));
+            Assert.That(PurgeFishcatBalance.Cap(1, 0, MatchDifficulty.Normal), Is.EqualTo(1));
             Assert.That(PurgeFishcatBalance.Cap(8, 99, MatchDifficulty.Normal), Is.EqualTo(8));
             for (int players = 1; players <= 4; players++)
             {
+                Assert.That(PurgeFishcatBalance.Cap(0, players, MatchDifficulty.Easy), Is.Zero);
+                Assert.That(PurgeFishcatBalance.Cap(0, players, MatchDifficulty.Hard), Is.Zero);
                 int previous = 0;
-                for (int burned = 0; burned <= 8; burned++)
+                for (int burned = 1; burned <= 8; burned++)
                 {
                     int normal = PurgeFishcatBalance.Cap(burned, players, MatchDifficulty.Normal);
                     Assert.That(normal, Is.GreaterThanOrEqualTo(previous));

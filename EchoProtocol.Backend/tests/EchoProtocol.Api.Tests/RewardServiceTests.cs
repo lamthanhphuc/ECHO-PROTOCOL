@@ -588,7 +588,7 @@ public sealed class RewardServiceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ApprovedSalvageRewardsAreAtomicIdempotentAndDebugSafe(bool debug)
+    public async Task ApprovedSalvageRewardsAreAtomicAndIdempotentWithOrWithoutDemoCommands(bool debug)
     {
         await using var harness=await RewardHarness.CreateAsync();
         var match=await harness.Db.MatchAuthorityBindings.Include(m=>m.Result).ThenInclude(r=>r!.Players).Include(m=>m.Players).SingleAsync();
@@ -605,8 +605,8 @@ public sealed class RewardServiceTests
         var first=await harness.Service.ProcessAsync(harness.MatchId);Assert.True(first.IsSuccess,first.Message);
         var replay=await harness.Service.ProcessAsync(harness.MatchId);Assert.True(replay.IsSuccess,replay.Message);Assert.True(replay.Data!.IsReplay);
         Assert.Equal(2,await harness.Db.MatchRewardGrants.CountAsync());
-        Assert.All(await harness.Db.Wallets.ToListAsync(),w=>Assert.Equal(debug?100:180,w.Balance));
-        Assert.All(await harness.Db.PlayerProfiles.ToListAsync(),p=>Assert.Equal(debug?0:200,p.ExperiencePoints));
+        Assert.All(await harness.Db.Wallets.ToListAsync(), w => Assert.Equal(180, w.Balance));
+        Assert.All(await harness.Db.PlayerProfiles.ToListAsync(), p => Assert.Equal(200, p.ExperiencePoints));
     }
 
     private sealed class RewardHarness : IAsyncDisposable

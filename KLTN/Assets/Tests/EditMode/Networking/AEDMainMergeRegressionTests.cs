@@ -51,7 +51,7 @@ namespace EchoProtocol.Networking.Tests
         public void LobbyBindsRosterBeforePreMatchAndCleansRejectedStart()
         {
             var lobby = File.ReadAllText(Lobby);
-            int binding = lobby.IndexOf("TryValidateCommittedRoster(runner, authority, out rosterError)", StringComparison.Ordinal);
+            int binding = lobby.IndexOf("TryValidateCommittedRoster(runner, authority, rematch, out rosterError)", StringComparison.Ordinal);
             int preMatch = lobby.IndexOf("ResolvePreMatchAsync(", StringComparison.Ordinal);
             Assert.That(binding, Is.GreaterThanOrEqualTo(0));
             Assert.That(preMatch, Is.GreaterThan(binding));

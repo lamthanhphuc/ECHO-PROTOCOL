@@ -220,11 +220,12 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
     public async Task SalvageLeaderboardMigrationRanksAResultFromAnExistingCheckpoint()
     {
         await using var scope = await PostgresScope.CreateAsync("20261127043652_AddSalvageServerCheckpoints");
-        var seed = await scope.SeedMatchAsync(mapId: MatchContentCatalog.SalvageMap);
+        var seed = await scope.SeedMatchAsync(legacyBindings: true, testOnly: true,
+            mapId: MatchContentCatalog.SalvageMap, rewardPolicyVersion: SalvageRewardPolicy.PolicyVersion);
         await using var db = scope.CreateDbContext();
-        var match = await db.MatchAuthorityBindings.SingleAsync();
-        match.MatchDataPolicy = RemoteFixedBalanceContract.TestOnly;
-        match.RewardPolicyVersion = SalvageRewardPolicy.PolicyVersion;
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE "MatchPlayerBindings" SET "Participated" = TRUE WHERE "MatchId" = {seed.MatchId};
+            """);
         db.SalvageCheckpoints.Add(new SalvageCheckpoint
         {
             MatchId = seed.MatchId, OwnerId = seed.HostId, Revision = 4,
@@ -233,6 +234,8 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         await db.SaveChangesAsync();
         await db.GetService<IMigrator>().MigrateAsync();
         db.ChangeTracker.Clear();
+        Assert.Equal("{\"cycle\":8}", (await db.SalvageCheckpoints.SingleAsync()).StateJson);
+        Assert.Null((await db.MatchAuthorityBindings.SingleAsync()).SalvageRulesVersion);
 
         var request = CreateRequest(seed);
         request.Outcome = MatchOutcome.LOSE;
@@ -3210,7 +3213,8 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
 
         public AppDbContext CreateDbContext() => new(_options);
 
-        public async Task<MatchSeed> SeedMatchAsync(bool legacyBindings = false, bool testOnly = false, string? mapId = null)
+        public async Task<MatchSeed> SeedMatchAsync(bool legacyBindings = false, bool testOnly = false,
+            string? mapId = null, string? rewardPolicyVersion = null)
         {
             var hostId = Guid.NewGuid();
             var playerId = Guid.NewGuid();
@@ -3224,14 +3228,25 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
                         VALUES ({user.Id}, {user.Email}, {user.Username}, {user.PasswordHash}, {user.Role.ToString()},
                                 {user.Status.ToString()}, {user.CreatedAt}, {user.UpdatedAt})
                         """);
-                await db.Database.ExecuteSqlInterpolatedAsync($"""
-                    INSERT INTO "MatchAuthorityBindings"
-                        ("MatchId", "FusionSessionName", "HostUserId", "MaxPlayers", "Status",
-                         "LeaseExpiresAtUtc", "CreatedAtUtc", "UpdatedAtUtc", "StartedAtUtc")
-                    VALUES ({matchId}, {$"integration-{matchId:N}"}, {hostId}, {4}, {nameof(MatchAuthorityStatus.InMatch)},
-                            {DateTime.UtcNow.AddMinutes(10)}, {Now.AddMinutes(-3).UtcDateTime},
-                            {Now.AddMinutes(-2).UtcDateTime}, {Now.AddMinutes(-2).UtcDateTime})
-                    """);
+                if (mapId == null)
+                    await db.Database.ExecuteSqlInterpolatedAsync($"""
+                        INSERT INTO "MatchAuthorityBindings"
+                            ("MatchId", "FusionSessionName", "HostUserId", "MaxPlayers", "Status",
+                             "LeaseExpiresAtUtc", "CreatedAtUtc", "UpdatedAtUtc", "StartedAtUtc")
+                        VALUES ({matchId}, {$"integration-{matchId:N}"}, {hostId}, {4}, {nameof(MatchAuthorityStatus.InMatch)},
+                                {DateTime.UtcNow.AddMinutes(10)}, {Now.AddMinutes(-3).UtcDateTime},
+                                {Now.AddMinutes(-2).UtcDateTime}, {Now.AddMinutes(-2).UtcDateTime})
+                        """);
+                else
+                    await db.Database.ExecuteSqlInterpolatedAsync($"""
+                        INSERT INTO "MatchAuthorityBindings"
+                            ("MatchId", "FusionSessionName", "HostUserId", "MaxPlayers", "Status", "LeaseExpiresAtUtc",
+                             "CreatedAtUtc", "UpdatedAtUtc", "StartedAtUtc", "MapId", "Difficulty", "MatchDataPolicy", "RewardPolicyVersion")
+                        VALUES ({matchId}, {$"integration-{matchId:N}"}, {hostId}, {4}, {nameof(MatchAuthorityStatus.InMatch)},
+                                {DateTime.UtcNow.AddMinutes(10)}, {Now.AddMinutes(-3).UtcDateTime}, {Now.AddMinutes(-2).UtcDateTime},
+                                {Now.AddMinutes(-2).UtcDateTime}, {mapId}, 'NORMAL',
+                                {(testOnly ? RemoteFixedBalanceContract.TestOnly : RemoteFixedBalanceContract.Standard)}, {rewardPolicyVersion})
+                        """);
                 foreach (var binding in new[] { CreateBinding(matchId, hostId, 1), CreateBinding(matchId, playerId, 2) })
                     await db.Database.ExecuteSqlInterpolatedAsync($"""
                         INSERT INTO "MatchPlayerBindings"
@@ -3279,11 +3294,23 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         {
             var seed = await SeedMatchAsync(legacyBindings: legacyBindings, testOnly: testOnly, mapId: mapId);
             await using var db = CreateDbContext();
-            var match = await db.MatchAuthorityBindings.SingleAsync(
-                item => item.MatchId == seed.MatchId);
-            match.Status = MatchAuthorityStatus.Ended;
-            match.EndedAtUtc = Now.UtcDateTime;
-            match.UpdatedAtUtc = Now.UtcDateTime;
+            if (legacyBindings)
+            {
+                // The current match model selects columns that do not exist in the historical schema.
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    UPDATE "MatchAuthorityBindings"
+                    SET "Status" = {nameof(MatchAuthorityStatus.Ended)},
+                        "EndedAtUtc" = {Now.UtcDateTime}, "UpdatedAtUtc" = {Now.UtcDateTime}
+                    WHERE "MatchId" = {seed.MatchId};
+                    """);
+            }
+            else
+            {
+                var match = await db.MatchAuthorityBindings.SingleAsync(item => item.MatchId == seed.MatchId);
+                match.Status = MatchAuthorityStatus.Ended;
+                match.EndedAtUtc = Now.UtcDateTime;
+                match.UpdatedAtUtc = Now.UtcDateTime;
+            }
             db.Wallets.AddRange(
                 new Wallet
                 {
