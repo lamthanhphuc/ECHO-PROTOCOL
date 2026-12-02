@@ -30,8 +30,13 @@ namespace EchoProtocol.Cinematics
                 _subtitle.alignment = TextAlignmentOptions.Center;
                 _subtitle.color = new Color(.95f, .94f, .9f);
                 Place(_subtitle.rectTransform, new Vector2(.23f, .008f), new Vector2(.77f, .092f));
-                _hint.alignment = TextAlignmentOptions.Center;
-                Place(_hint.rectTransform, new Vector2(.77f, .008f), new Vector2(.97f, .035f));
+                _hint.gameObject.SetActive(false);
+                if (_skipLabel != null)
+                {
+                    _skipLabel.enableAutoSizing = true;
+                    _skipLabel.fontSizeMin = 14;
+                    _skipLabel.fontSizeMax = 24;
+                }
                 Place((RectTransform)_skip.transform, new Vector2(.86f, .041f), new Vector2(.97f, .086f));
                 Place(_votes.rectTransform, new Vector2(.77f, .041f), new Vector2(.85f, .086f));
                 _location = Label("LocationTitle", _canvas.transform, new Vector2(.10f, .909f), new Vector2(.90f, .991f), 28);
@@ -52,11 +57,11 @@ namespace EchoProtocol.Cinematics
             _canvas.enabled = true;
             _subtitle.text = subtitle;
             _votes.text = total > 1 ? $"{votes} / {total}" : string.Empty;
-            _hint.text = voted ? GameLanguage.Choose("Đã bỏ phiếu", "Vote submitted")
-                : GameLanguage.Choose("Giữ SPACE để bỏ qua", "Hold SPACE to skip")
-                    + (hold > 0 ? $"  {Mathf.RoundToInt(hold * 100)}%" : string.Empty);
             _skip.interactable = !voted;
-            if (_skipLabel != null) _skipLabel.text = GameLanguage.Choose("BỎ QUA", "SKIP");
+            if (_skipLabel != null)
+                _skipLabel.text = voted ? GameLanguage.Choose("ĐÃ BỎ PHIẾU", "VOTE SUBMITTED")
+                    : GameLanguage.Choose("BỎ QUA", "SKIP")
+                        + (hold > 0 ? $"  {Mathf.RoundToInt(hold * 100)}%" : string.Empty);
             if (_location != null)
             {
                 _location.enabled = !string.IsNullOrEmpty(location);

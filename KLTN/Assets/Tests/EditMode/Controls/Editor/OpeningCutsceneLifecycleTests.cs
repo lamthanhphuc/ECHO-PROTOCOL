@@ -199,7 +199,7 @@ namespace EchoProtocol.Tests.EditMode.Controls
                     Assert.That(controller.Definition.sceneName, Is.EqualTo(name));
                     Assert.That(controller.Definition.locationTitle, Is.Not.Empty, name);
                     Assert.That(controller.Definition.locationTitleEnglish, Is.Not.Empty, name);
-                    Assert.That(controller.Definition.hidePlayers, Is.EqualTo(name != LobbyMapCatalog.SalvageScene), name);
+                    Assert.That(controller.Definition.hidePlayers, Is.True, name);
                     Assert.That(controller.IsPlayable, Is.True);
                     Assert.That(controller.Director.playOnAwake, Is.False);
                     Assert.That(controller.CinematicCamera.enabled, Is.False);
