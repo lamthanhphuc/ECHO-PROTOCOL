@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 const width = 256;
 const height = 332;
@@ -40,7 +40,6 @@ async function avatarRequest(method = "GET", pixels?: string, signal?: AbortSign
 
 export function ProfileAvatar({ displayName }: { displayName: string }) {
   const fileInput = useRef<HTMLInputElement>(null);
-  const canvas = useRef<HTMLCanvasElement>(null);
   const [saved, setSaved] = useState("");
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(true);
@@ -56,12 +55,12 @@ export function ProfileAvatar({ displayName }: { displayName: string }) {
     return () => controller.abort();
   }, []);
 
-  useEffect(() => {
-    if (!pixels || !canvas.current) return;
+  const drawAvatar = useCallback((canvas: HTMLCanvasElement | null) => {
+    if (!pixels || !canvas) return;
     try {
       const rgb = Uint8Array.from(atob(pixels), char => char.charCodeAt(0));
       if (rgb.length !== width * height * 3) throw new Error();
-      const context = canvasContext(canvas.current);
+      const context = canvasContext(canvas);
       const image = context.createImageData(width, height);
       convertPixels(image, rgb, false);
       context.putImageData(image, 0, 0);
@@ -111,7 +110,7 @@ export function ProfileAvatar({ displayName }: { displayName: string }) {
   return <section aria-labelledby="profile-avatar-title" aria-busy={busy} className="mb-5 grid grid-cols-[5rem_minmax(0,1fr)] items-start gap-4 border-b border-[var(--line)] pb-5 sm:grid-cols-[6rem_minmax(0,1fr)] sm:items-center sm:gap-5">
     <div className="relative grid aspect-[256/332] place-items-center overflow-hidden rounded-md border border-[var(--line)] bg-[#272022]">
       {pixels
-        ? <canvas ref={canvas} width={width} height={height} role="img" aria-label={draft ? "Ảnh đại diện xem trước" : "Ảnh đại diện"} className="block h-full w-full" />
+        ? <canvas ref={drawAvatar} width={width} height={height} role="img" aria-label={draft ? "Ảnh đại diện xem trước" : "Ảnh đại diện"} className="block h-full w-full" />
         : <span role="img" aria-label="Ảnh đại diện mặc định" className="text-2xl font-semibold text-[#e8cfca]">{displayName.trim().slice(0, 1).toLocaleUpperCase() || "?"}</span>}
     </div>
     <div className="min-w-0">
