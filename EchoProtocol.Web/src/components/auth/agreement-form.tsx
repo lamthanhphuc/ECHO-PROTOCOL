@@ -1,13 +1,16 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, useSyncExternalStore, type FormEvent } from "react";
 
 export interface AgreementDocuments {
   contentSha256: string;
   bundle: { bundleVersion: string; documents: { id: string; titleVi: string; bodyVi: string }[] };
 }
 
+const subscribeToHydration = () => () => {};
+
 export function AgreementForm({ documents }: { documents: AgreementDocuments }) {
+  const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const declarations = [
@@ -44,6 +47,6 @@ export function AgreementForm({ documents }: { documents: AgreementDocuments }) 
       <input type="checkbox" name={name} required />{label}
     </label>)}
     {error && <p role="alert">{error}</p>}
-    <button className="button" disabled={busy}>Xác nhận và tiếp tục</button>
+    <button className="button" disabled={!hydrated || busy}>Xác nhận và tiếp tục</button>
   </form>;
 }

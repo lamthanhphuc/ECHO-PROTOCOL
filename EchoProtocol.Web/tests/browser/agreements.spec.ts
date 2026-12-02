@@ -32,10 +32,20 @@ test("policy changes during review reload current documents without redirect loo
   await page.goto("/agreements");
   await request.post(fixture, { data: { version: "renewed-version" } });
   for (const checkbox of await page.getByRole("checkbox").all()) await checkbox.check();
-  await page.getByRole("button", { name: "Xác nhận và tiếp tục" }).click();
+  const submit = page.getByRole("button", { name: "Xác nhận và tiếp tục" });
+  const isSubmission = (response: import("@playwright/test").Response) =>
+    new URL(response.url()).pathname === "/api/bff/agreements" && response.request().method() === "POST";
+  const [staleAttempt] = await Promise.all([
+    page.waitForResponse(isSubmission),
+    page.waitForEvent("load"),
+    submit.click(),
+  ]);
+  expect(staleAttempt.status()).toBe(409);
   await expect(page.getByRole("checkbox").first()).not.toBeChecked();
   for (const checkbox of await page.getByRole("checkbox").all()) await checkbox.check();
-  await page.getByRole("button", { name: "Xác nhận và tiếp tục" }).click();
+  const [renewal] = await Promise.all([page.waitForResponse(isSubmission), submit.click()]);
+  expect(renewal.request().postDataJSON()).toMatchObject({ bundleVersion: "renewed-version" });
+  expect(renewal.status()).toBe(200);
   await expect(page).toHaveURL(/\/dashboard$/);
 });
 
