@@ -29,7 +29,7 @@ export function SalvageRulesForm({ initial }: { initial: SalvageRules }) {
       if (!response.ok || !result.success) throw new Error(result.message || "Không lưu được bản nháp.");
       setVersion("");
       setMessage("Đã lưu bản nháp.");
-      router.push(`/admin/remote-fixed/salvage?version=${encodeURIComponent(result.data.version)}`);
+      router.push(`/admin/remote-fixed?mapId=Salvage_SciFi&version=${encodeURIComponent(result.data.version)}`);
       router.refresh();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Không kết nối được máy chủ.");

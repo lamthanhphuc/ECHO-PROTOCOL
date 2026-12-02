@@ -50,17 +50,21 @@ test("landing fits a narrow phone viewport", async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });
 
-test("browser Back from login always opens the landing page", async ({ page }) => {
+test("browser Back from login after an admin redirect opens the landing page", async ({ page }) => {
   await page.goto("/admin");
   await expect(page).toHaveURL(/\/login\?next=%2Fadmin/);
   await page.waitForFunction(() => history.state?.loginBackToHome === true);
   await page.goBack();
   await expect(page).toHaveURL("/");
+  await expect(page.locator("header").getByRole("link", { name: "Đăng nhập" })).toBeVisible();
+});
 
+test("browser Back from login opened on the landing page returns there", async ({ page }) => {
   await page.goto("/");
   await page.locator("header").getByRole("link", { name: "Đăng nhập" }).click();
   await expect(page).toHaveURL(/\/login$/);
   await page.waitForFunction(() => history.state?.loginBackToHome === true);
   await page.goBack();
   await expect(page).toHaveURL("/");
+  await expect(page.locator("header").getByRole("link", { name: "Đăng nhập" })).toBeVisible();
 });

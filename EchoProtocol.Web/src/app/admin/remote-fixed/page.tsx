@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { difficultyLabel, mapLabel } from "@/lib/utils/game-labels";
+import { SalvageRulesPanel } from "@/components/admin/salvage-rules-panel";
 import { RemoteFixedCreateForm } from "@/components/admin/remote-fixed-create-form";
 import { RemoteFixedActivation } from "@/components/admin/remote-fixed-activation";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -14,11 +15,31 @@ export default async function RemoteFixedPage({ searchParams }: { searchParams: 
   const raw = await searchParams;
   const mapId = param(raw.mapId), difficulty = param(raw.difficulty), gameVersion = param(raw.gameVersion);
   const page = Math.max(1, Number(param(raw.page)) || 1);
-  const [status, result, gameplayFields, content, active, defaults] = await Promise.all([
-    adminApi.remoteFixedStatus(),
+  const isSalvage = mapId === "Salvage_SciFi";
+  const [status, content] = await Promise.all([adminApi.remoteFixedStatus(), adminApi.matchContent()]);
+  const filters = (
+    <Panel className="mt-5">
+      <div className="mb-4"><h2 className="admin-section-title">Lọc theo phạm vi</h2></div>
+      <form action="/admin/remote-fixed" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
+        <label className="admin-field">Bản đồ<select className="input" name="mapId" defaultValue={mapId}><option value="">Tất cả bản đồ</option>{status.supportedMaps.map((map) => <option key={map} value={map}>{mapLabel(map)}</option>)}<option value="Salvage_SciFi">Cơ sở nghiên cứu · Thu hồi</option></select></label>
+        <label className="admin-field">Độ khó<select className="input" name="difficulty" disabled={isSalvage} defaultValue={difficulty}><option value="">Tất cả độ khó</option><option value="EASY">Dễ</option><option value="NORMAL">Thường</option><option value="HARD">Khó</option></select></label>
+        <label className="admin-field">Bản game<select className="input" name="gameVersion" disabled={isSalvage} defaultValue={gameVersion}><option value="">Tất cả bản game</option>{content.gameVersions.map((build) => <option key={build}>{build}</option>)}</select></label>
+        <button className="button">Lọc cấu hình</button>
+      </form>
+    </Panel>
+  );
+  if (isSalvage) return <>
+    <PageHeader title="Cấu hình trận" />
+    {filters}
+    <section className="mt-5">
+      <h2 className="admin-section-title mb-4">Cấu hình Thu hồi</h2>
+      <SalvageRulesPanel query={raw} />
+    </section>
+  </>;
+
+  const [result, gameplayFields, active, defaults] = await Promise.all([
     adminApi.remoteFixedVersions(queryString({ page, pageSize: 20, mapId, difficulty })),
     adminApi.remoteGameplayFields(),
-    adminApi.matchContent(),
     adminApi.remoteFixedVersions(queryString({ page: 1, pageSize: 100, mapId, difficulty, activeOnly: "true" })),
     adminApi.unityBalanceDefaults(),
   ]);
@@ -50,7 +71,6 @@ export default async function RemoteFixedPage({ searchParams }: { searchParams: 
   }) : active.items;
   return <>
     <PageHeader title="Cấu hình trận" />
-    <Link className="button mb-4 inline-block" href="/admin/remote-fixed/salvage">Cấu hình Thu hồi</Link>
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
       <div className="text-sm">
         {status.remoteFixedEnabled && compatibleActive.length > 0 && (
@@ -70,15 +90,7 @@ export default async function RemoteFixedPage({ searchParams }: { searchParams: 
       <StatCard label="Phiên bản quy tắc" value={status.protocolVersion} />
     </div>
     </details>
-    <Panel className="mt-5">
-      <div className="mb-4"><h2 className="admin-section-title">Lọc theo phạm vi</h2></div>
-      <form action="/admin/remote-fixed" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
-        <label className="admin-field">Bản đồ<select className="input" name="mapId" defaultValue={mapId}><option value="">Tất cả bản đồ</option>{status.supportedMaps.map((map) => <option key={map} value={map}>{mapLabel(map)}</option>)}</select></label>
-        <label className="admin-field">Độ khó<select className="input" name="difficulty" defaultValue={difficulty}><option value="">Tất cả độ khó</option><option value="EASY">Dễ</option><option value="NORMAL">Thường</option><option value="HARD">Khó</option></select></label>
-        <label className="admin-field">Bản game<select className="input" name="gameVersion" defaultValue={gameVersion}><option value="">Tất cả bản game</option>{content.gameVersions.map((build) => <option key={build}>{build}</option>)}</select></label>
-        <button className="button">Lọc cấu hình</button>
-      </form>
-    </Panel>
+    {filters}
     <Panel className="mt-5"><div className="mb-4"><h2 className="admin-section-title">Các phiên bản cấu hình</h2></div>
       <div className="mb-4 rounded border border-[var(--line)] p-4">
         <h3 className="font-semibold">Mặc định trong game</h3>
