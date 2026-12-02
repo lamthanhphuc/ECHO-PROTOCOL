@@ -281,6 +281,95 @@ namespace EchoProtocol.Networking.Tests
         }
 
         [Test]
+        public void GroundDetourFindsAClearExitFromAnUnbakedCorner()
+        {
+            var settings = NavMesh.GetSettingsByID(0);
+            settings.overrideVoxelSize = true;
+            settings.voxelSize = .05f;
+            settings.minRegionArea = 0f;
+            var floor = new NavMeshBuildSource
+            {
+                shape = NavMeshBuildSourceShape.Box,
+                transform = Matrix4x4.TRS(new Vector3(0f, 999.9f, 0f), Quaternion.identity, Vector3.one),
+                size = new Vector3(12f, .2f, 12f)
+            };
+            var data = NavMeshBuilder.BuildNavMeshData(settings, new List<NavMeshBuildSource> { floor },
+                new Bounds(Vector3.up * 1000f, new Vector3(14f, 4f, 14f)), Vector3.zero, Quaternion.identity);
+            _objects.Add(data);
+            var instance = NavMesh.AddNavMeshData(data);
+            try
+            {
+                _minion.transform.position = new Vector3(-.75f, 1000.05f, -.75f);
+                SetBody(.4f, 1f, .5f);
+                // The walls were not part of the bake, so navigation alone sees a clear route.
+                MeshWall(new Vector3(0f, 1001f, 0f), new Vector3(.1f, 2f, 8f));
+                MeshWall(new Vector3(0f, 1001f, 0f), new Vector3(8f, 2f, .1f));
+                Physics.SyncTransforms();
+                var origin = _minion.transform.position;
+                var direction = (Vector3.right + Vector3.forward).normalized;
+                var retreat = origin - direction * 1.75f;
+                var agent = _minion.GetComponent<NavMeshAgent>();
+                agent.agentTypeID = 0;
+                agent.areaMask = NavMesh.AllAreas;
+                var filter = new NavMeshQueryFilter { agentTypeID = agent.agentTypeID, areaMask = agent.areaMask };
+                Assert.That(NavMesh.SamplePosition(retreat, out var retreatOnMesh, .3f, filter), Is.True,
+                    $"No NavMesh at retreat for agent {filter.agentTypeID}, areas {filter.areaMask}.");
+                Assert.That(NavMesh.Raycast(origin, retreatOnMesh.position, out _, filter), Is.False);
+                Assert.That(Blocked(origin + direction * 1.75f), Is.True);
+                Assert.That(Blocked(retreatOnMesh.position), Is.False, "Sweep should allow retreat.");
+                var overlaps = (bool)_minion.GetType().GetMethod("IsBodyPlacementBlocked", PrivateInstance)
+                    .Invoke(_minion, new object[] { retreatOnMesh.position, 0f });
+                Assert.That(overlaps, Is.False, "Retreat endpoint should be clear.");
+
+                var arguments = new object[] { direction, Vector3.zero };
+                var found = (bool)_minion.GetType().GetMethod("TryFindGroundDetour", PrivateInstance)
+                    .Invoke(_minion, arguments);
+                Assert.That(found, Is.True);
+                var detour = (Vector3)arguments[1];
+                Assert.That(Vector3.Dot(detour - origin, direction), Is.LessThan(-.5f));
+                Assert.That(Blocked(detour), Is.False);
+            }
+            finally { instance.Remove(); }
+        }
+
+        [Test]
+        public void TallRoomDoesNotPullFlightToTheCeiling()
+        {
+            MeshWall(new Vector3(0f, 1010f, 0f), new Vector3(12f, .2f, 8f));
+            Physics.SyncTransforms();
+            var position = _minion.transform.position;
+            Assert.That(ResolveFlightHeight(position + Vector3.right), Is.EqualTo(5f).Within(.01f));
+        }
+
+        [Test]
+        public void LowCorridorStillConstrainsFlightBelowTheNormalRoomHeight()
+        {
+            SetBody(.4f, 1.2f, .6f);
+            MeshWall(new Vector3(0f, 1002.1f, 0f), new Vector3(12f, .2f, 8f));
+            Physics.SyncTransforms();
+            var position = _minion.transform.position;
+            Assert.That(ResolveFlightHeight(position + Vector3.right), Is.InRange(.3f, .8f));
+        }
+
+        [Test]
+        public void FlightTowardsShoreLowersBeforeReachingTheRoofWithoutAnAgentPath()
+        {
+            SetBody(.4f, 1.2f, .6f);
+            MeshWall(new Vector3(2f, 1004.5f, 0f), new Vector3(4f, 5f, 3f));
+            Physics.SyncTransforms();
+            var origin = _minion.transform.position;
+            var destination = origin + Vector3.right * 6f;
+
+            Assert.That(ResolveFlightHeight(origin), Is.GreaterThan(5f));
+            var height = (float)_minion.GetType().GetMethod("ResolveFlightHeightAhead", PrivateInstance)
+                .Invoke(_minion, new object[] { destination, 5f });
+
+            Assert.That(height, Is.InRange(.3f, .8f));
+            Assert.That(Blocked(destination, 6f), Is.True);
+            Assert.That(Blocked(destination, height), Is.False);
+        }
+
+        [Test]
         public void OpenDoorAllowsLowFlightAndClosedDoorBlocksBothHeights()
         {
             SetBody(.4f, 1.2f, 1.6f);
@@ -289,8 +378,7 @@ namespace EchoProtocol.Networking.Tests
             MeshWall(new Vector3(0f, 1006.5f, 0f), new Vector3(.1f, 7f, 2f));
             var destination = new Vector3(2f, 1000f, 0f);
             Physics.SyncTransforms();
-            var height = (float)_minion.GetType().GetMethod("ResolveFlightHeight", PrivateInstance)
-                .Invoke(_minion, new object[] { destination });
+            var height = ResolveFlightHeight(destination);
             Assert.That(height, Is.EqualTo(.3f));
             Assert.That(Blocked(destination, height), Is.False);
 
@@ -309,6 +397,10 @@ namespace EchoProtocol.Networking.Tests
 
         private void Field(string name, object value) =>
             _minion.GetType().GetField(name, PrivateInstance).SetValue(_minion, value);
+
+        private float ResolveFlightHeight(Vector3 destination) =>
+            (float)_minion.GetType().GetMethod("ResolveFlightHeight", PrivateInstance)
+                .Invoke(_minion, new object[] { destination });
 
         private bool Blocked(Vector3 destination, float height = 0f)
         {

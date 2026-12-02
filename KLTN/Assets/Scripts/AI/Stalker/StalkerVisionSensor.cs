@@ -94,7 +94,8 @@ namespace EchoProtocol.AI.Stalker
                 return false;
             }
 
-            if (targetSample != targetHierarchyRoot && !targetSample.IsChildOf(targetHierarchyRoot))
+            if (EchoProtocol.AI.AED.AEDV02SafeRoomMarker.ContainsExpeditionStartRoom(targetHierarchyRoot.position)
+                || (targetSample != targetHierarchyRoot && !targetSample.IsChildOf(targetHierarchyRoot)))
             {
                 return false;
             }

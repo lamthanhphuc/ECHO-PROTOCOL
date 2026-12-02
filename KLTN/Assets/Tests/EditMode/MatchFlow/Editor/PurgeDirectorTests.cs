@@ -475,13 +475,14 @@ namespace EchoProtocol.Networking.Tests
             for (int players = 1; players <= 4; players++)
             {
                 Assert.That(PurgeFishcatBalance.Cap(0, players, MatchDifficulty.Easy), Is.Zero);
+                Assert.That(PurgeFishcatBalance.Cap(0, players, MatchDifficulty.Normal), Is.Zero);
                 Assert.That(PurgeFishcatBalance.Cap(0, players, MatchDifficulty.Hard), Is.Zero);
                 int previous = 0;
                 for (int burned = 1; burned <= 8; burned++)
                 {
                     int normal = PurgeFishcatBalance.Cap(burned, players, MatchDifficulty.Normal);
                     Assert.That(normal, Is.GreaterThanOrEqualTo(previous));
-                    Assert.That(PurgeFishcatBalance.Cap(burned, players, MatchDifficulty.Easy), Is.InRange(1, normal));
+                    Assert.That(PurgeFishcatBalance.Cap(burned, players, MatchDifficulty.Easy), Is.InRange(burned == 0 ? 0 : 1, normal));
                     Assert.That(PurgeFishcatBalance.Cap(burned, players, MatchDifficulty.Hard), Is.GreaterThanOrEqualTo(normal));
                     previous = normal;
                 }

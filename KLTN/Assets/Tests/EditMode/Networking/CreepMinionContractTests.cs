@@ -260,7 +260,8 @@ namespace EchoProtocol.Networking.Tests
             StringAssert.Contains("distance > DisruptorAttackRange || !HasLineOfSight(playerObject)", attack);
             StringAssert.Contains("? DisruptorAttackRange", source);
             StringAssert.Contains("Mathf.Min(meleeRange, 2f)", source);
-            StringAssert.Contains("IsDisruptor ? 1.8f : 0.4f", source);
+            StringAssert.Contains("IsDisruptor ? GroundStoppingDistance : 0.4f", source);
+            StringAssert.Contains("const float GroundStoppingDistance = 1.8f", source);
             StringAssert.Contains("Vector3.ProjectOnPlane(targetObject.transform.position - transform.position, Vector3.up).magnitude", targeting);
             StringAssert.Contains("Vector3.ProjectOnPlane(playerObject.transform.position - transform.position, Vector3.up).magnitude", attack);
             StringAssert.Contains("if (IsDisruptor)", targeting);
@@ -413,7 +414,6 @@ namespace EchoProtocol.Networking.Tests
             StringAssert.Contains("Physics.SphereCastNonAlloc(origin, ResonanceHitRadius", flashlight);
             StringAssert.Contains("CrossFade(\"Die\")", minion);
             StringAssert.Contains("DeathClipSeconds()", minion);
-            StringAssert.Contains("_agent.radius = 0.65f", minion);
             StringAssert.Contains("NavMesh.GetSettingsByID(_agent.agentTypeID).agentRadius", minion);
             StringAssert.Contains("if (bakedRadius > 0f) _agent.radius = bakedRadius", minion);
             StringAssert.Contains("!currentlyInWater && !_catfishPatrolCrossing && TryActivateAgent()", minion);

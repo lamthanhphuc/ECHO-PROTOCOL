@@ -344,6 +344,7 @@ namespace EchoProtocol.AI.Minions
         private bool _map2FlightEnteredWater;
         private float _recoveryDetourUntil;
         private Vector3 _recoveryFlightDestination;
+        private float _groundDetourUntil;
         private readonly NavigationProgressMonitor _stationaryRecovery = new NavigationProgressMonitor(
             new NavigationProgressSettings(.25f, .05f, .05f, 4.75f, 5f));
 
@@ -394,7 +395,6 @@ namespace EchoProtocol.AI.Minions
             IgnorePlayerBodyCollisions();
             if (IsDisruptor)
             {
-                _agent.radius = 0.65f;
                 if (IsCatfish)
                 {
                     float bakedRadius = NavMesh.GetSettingsByID(_agent.agentTypeID).agentRadius;
@@ -480,7 +480,7 @@ namespace EchoProtocol.AI.Minions
                 ReplicatedSeekingPlayer = false;
                 DeathTimer = TickTimer.None;
                 StateValue = (int)CreepMinionState.Roam;
-                FlightHeightValue = IsDisruptor ? 0f : flightHeight;
+                FlightHeightValue = IsDisruptor ? 0f : ResolveFlightHeight(transform.position);
                 TargetPlayer = PlayerRef.None;
                 StolenCoreId = default;
                 StolenToolId = default;
@@ -505,7 +505,7 @@ namespace EchoProtocol.AI.Minions
             _agent.updateRotation = true;
             _agent.angularSpeed = 1080f;
             _agent.acceleration = 40f;
-            _agent.stoppingDistance = IsDisruptor ? 1.8f : 0.4f;
+            _agent.stoppingDistance = IsDisruptor ? GroundStoppingDistance : 0.4f;
             if ((!IsPurgeCatfish || _catfishOnLand) && !TryActivateAgent())
             {
                 // Runtime log intentionally disabled.
@@ -698,6 +698,7 @@ namespace EchoProtocol.AI.Minions
             }
             if (IsUvStunned)
             {
+                EndGroundDetour();
                 _spearContactTimer = TickTimer.None;
                 if (_agent.enabled && _agent.isOnNavMesh)
                 {
@@ -733,7 +734,8 @@ namespace EchoProtocol.AI.Minions
                 return;
             }
 
-            if (ToolDivePhase == 0 && !IsDisruptor) UpdateFlightHeightAuthoritative();
+            if (ToolDivePhase == 0 && !IsDisruptor)
+                UpdateFlightHeightAuthoritative(_agent.hasPath ? _agent.steeringTarget : transform.position, _agent.speed);
 
             if (ToolDivePhase != 0)
             {
@@ -744,6 +746,7 @@ namespace EchoProtocol.AI.Minions
             }
             if (State == CreepMinionState.Flee)
             {
+                EndGroundDetour();
                 _agent.speed = fleeSpeed * ResonanceSpeedMultiplier;
                 _navigation.TrySetDestination(ReplicatedFleeDestination);
                 if (StolenCoreId.IsValid && Runner.TryFindObject(StolenCoreId, out var coreObject)
@@ -771,6 +774,10 @@ namespace EchoProtocol.AI.Minions
                     ReleaseStolenToolAuthoritative();
                     ReleaseStolenCoreAuthoritative();
                 }
+            }
+            else if (ContinueGroundDetour())
+            {
+                _agent.speed = roamSpeed * ResonanceSpeedMultiplier;
             }
             else if (!ReplicatedDistractionTimer.ExpiredOrNotRunning(Runner) && !StolenCoreId.IsValid)
             {
@@ -867,6 +874,8 @@ namespace EchoProtocol.AI.Minions
             _navigation.SetPathSafetyValidator(AEDV02SceneSource.IsSciFiSafeRoomClearPath);
             var destination = target != null ? target.transform.position
                 : _navigation.TryGetActiveDestination(out var active) ? active : transform.position;
+            if (_navigation.IsUsable && State != CreepMinionState.Flee
+                && TryStartGroundDetour(destination - transform.position)) return;
             if (_navigation.TryRecoverLocalPosition(destination)) _navigation.SetAuthoritativeLocomotion(true);
             RecoverFromBlockedNavigation();
         }
@@ -1157,6 +1166,17 @@ namespace EchoProtocol.AI.Minions
 
         private void UpdateTargetAndMovement()
         {
+            if (TargetPlayer.IsRealPlayer
+                && Runner.TryGetPlayerObject(TargetPlayer, out var protectedTarget) && protectedTarget != null
+                && (EchoProtocol.Salvage.SalvageRunState.ProtectedFromEnemies(protectedTarget.gameObject)
+                    || Zone3MissionDirector.IsSciFiSceneLoaded
+                        && EchoProtocol.AI.AED.AEDV02SafeRoomMarker.ContainsExpeditionStartRoom(protectedTarget.transform.position)))
+            {
+                ResetTracking();
+                _navigation.Stop();
+                _nextRoamRetargetAt = _nextTargetRefreshAt = 0f;
+            }
+
             if (Time.time >= _nextTargetRefreshAt)
             {
                 _nextTargetRefreshAt = Time.time + targetRefreshSeconds;
@@ -1330,7 +1350,7 @@ namespace EchoProtocol.AI.Minions
         {
             if (_navigation.EvaluateDestination(destination).IsComplete)
                 return _navigation.TrySetDestination(destination);
-            if (!IsMap2Flyer || !CrossesMap2Water(destination) || IsFlightBlocked(destination)) return false;
+            if (!IsMap2Flyer || !CrossesMap2Water(destination) || !CanFlyTowards(destination)) return false;
             _map2FlightDestination = destination;
             _map2FlightEnteredWater = false;
             _map2Flying = true;
@@ -1353,8 +1373,15 @@ namespace EchoProtocol.AI.Minions
             return IsMovementStepBlocked(new Vector3(destination.x, origin.y, destination.z), FlightHeightValue);
         }
 
+        private bool CanFlyTowards(Vector3 destination) =>
+            !IsFlightBlocked(destination) || !IsMovementStepBlocked(
+                new Vector3(destination.x, transform.position.y, destination.z), MinimumFlightHeight);
+
         private void RecoverFromBlockedNavigation()
         {
+            Vector3 blockedDirection = _navigation.IsUsable
+                ? _agent.steeringTarget - transform.position : transform.forward;
+            EndGroundDetour();
             _navigation.Stop();
             if (State == CreepMinionState.Flee)
             {
@@ -1366,7 +1393,65 @@ namespace EchoProtocol.AI.Minions
             if (_seekingPlayer) CancelForcedPlayerSeek();
             StateValue = (int)CreepMinionState.Roam;
             _nextRoamRetargetAt = 0f;
+            if (TryStartGroundDetour(blockedDirection)) return;
             Roam();
+        }
+
+        private const float GroundStoppingDistance = 1.8f;
+
+        private bool TryStartGroundDetour(Vector3 blockedDirection)
+        {
+            if (!IsDisruptor || IsCatfish || !_navigation.IsUsable
+                || !TryFindGroundDetour(blockedDirection, out var destination)
+                || !_navigation.TrySetDestination(destination)) return false;
+
+            _agent.stoppingDistance = .15f;
+            _groundDetourUntil = Time.time + 3f;
+            return true;
+        }
+
+        private bool TryFindGroundDetour(Vector3 blockedDirection, out Vector3 destination)
+        {
+            destination = default;
+            var origin = transform.position;
+            var retreat = Vector3.ProjectOnPlane(-blockedDirection, Vector3.up).normalized;
+            if (retreat == Vector3.zero) retreat = -transform.forward;
+            var filter = new NavMeshQueryFilter { agentTypeID = _agent.agentTypeID, areaMask = _agent.areaMask };
+            for (int distanceIndex = 0; distanceIndex < 2; distanceIndex++)
+            {
+                float distance = distanceIndex == 0 ? 1.75f : .85f;
+                for (int attempt = 0; attempt < 8; attempt++)
+                {
+                    int signedStep = (attempt + 1) / 2 * (attempt % 2 == 0 ? -1 : 1);
+                    var direction = Quaternion.AngleAxis(signedStep * 45f, Vector3.up) * retreat;
+                    if (!NavMesh.SamplePosition(origin + direction * distance, out var hit, .3f, filter)
+                        || Mathf.Abs(hit.position.y - origin.y) > .4f
+                        || Vector3.Dot(hit.position - origin, direction) < distance * .6f
+                        || NavMesh.Raycast(origin, hit.position, out _, filter)
+                        || IsMovementStepBlocked(hit.position)
+                        || IsBodyPlacementBlocked(hit.position, 0f)) continue;
+
+                    destination = hit.position;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private bool ContinueGroundDetour()
+        {
+            if (_groundDetourUntil <= 0f) return false;
+            if (Time.time < _groundDetourUntil && !_navigation.HasArrived()) return true;
+            EndGroundDetour();
+            return false;
+        }
+
+        private void EndGroundDetour()
+        {
+            if (_groundDetourUntil <= 0f) return;
+            _groundDetourUntil = 0f;
+            _agent.stoppingDistance = GroundStoppingDistance;
+            _navigation.Stop();
         }
 
         private void TickMap2Flight()
@@ -1387,7 +1472,9 @@ namespace EchoProtocol.AI.Minions
                 return;
             }
 
-            float distance = Mathf.Min(trackSpeed * ResonanceSpeedMultiplier * Runner.DeltaTime, horizontal.magnitude);
+            float moveSpeed = trackSpeed * ResonanceSpeedMultiplier;
+            UpdateFlightHeightAuthoritative(_map2FlightDestination, moveSpeed);
+            float distance = Mathf.Min(moveSpeed * Runner.DeltaTime, horizontal.magnitude);
             Vector3 direction = horizontal.normalized;
             if (IsFlightBlocked(transform.position + direction * (distance + 0.2f)))
             {
@@ -1452,7 +1539,7 @@ namespace EchoProtocol.AI.Minions
                 return;
             }
 
-            if (TrySetLongRangeRoamDestination())
+            if (TrySetLongRangeRoamDestination() || TryStartGroundDetour(-transform.forward))
             {
                 return;
             }
@@ -1492,7 +1579,7 @@ namespace EchoProtocol.AI.Minions
 
                 if (CrossesMap2Water(hit.position))
                 {
-                    if (IsMap2Flyer && !IsFlightBlocked(hit.position))
+                    if (IsMap2Flyer && CanFlyTowards(hit.position))
                     {
                         _map2FlightDestination = hit.position;
                         _map2FlightEnteredWater = false;
@@ -1530,7 +1617,7 @@ namespace EchoProtocol.AI.Minions
                     continue;
                 }
 
-                _navigation.TrySetDestination(hit.position);
+                if (!_navigation.TrySetDestination(hit.position)) continue;
 
 #if false
                 // Debug.Log(
@@ -1632,6 +1719,7 @@ namespace EchoProtocol.AI.Minions
             lobby = null;
             life = null;
             return player.IsRealPlayer && Runner.TryGetPlayerObject(player, out obj) && obj != null && obj.IsValid
+                && !EchoProtocol.AI.AED.AEDV02SafeRoomMarker.ContainsExpeditionStartRoom(obj.transform.position)
                 && !EchoProtocol.Salvage.SalvageRunState.ProtectedFromEnemies(obj.gameObject)
                 && obj.TryGetComponent(out lobby) && lobby.IsGameplayPlayer
                 && obj.TryGetComponent(out life) && life.Status == NetworkPlayerLifeStatus.Alive
@@ -2481,23 +2569,35 @@ namespace EchoProtocol.AI.Minions
         }
 
         private const float FlightHeightChangeSpeed = 12f;
+        private const float FlightAscentSpeed = 2.5f;
+        private const float IndoorFlightHeight = 5f;
+        private const float MinimumFlightHeight = .3f;
 
-        private void UpdateFlightHeightAuthoritative()
+        private void UpdateFlightHeightAuthoritative(Vector3 destination, float moveSpeed)
         {
             if (Time.time < _nextCeilingProbeAt)
                 return;
 
             _nextCeilingProbeAt = Time.time + 0.05f;
-            Vector3 toCorner = Vector3.ProjectOnPlane(_agent.steeringTarget - transform.position, Vector3.up);
-            float lookAhead = flightHeight * _agent.speed / FlightHeightChangeSpeed + _agent.radius + ceilingClearance;
-            Vector3 next = transform.position + toCorner.normalized * Mathf.Min(lookAhead, toCorner.magnitude);
-            FlightHeightValue = Mathf.MoveTowards(FlightHeightValue, ResolveFlightHeight(next), FlightHeightChangeSpeed * 0.05f);
+            float desiredHeight = ResolveFlightHeightAhead(destination, moveSpeed);
+            float speed = desiredHeight > FlightHeightValue ? FlightAscentSpeed : FlightHeightChangeSpeed;
+            FlightHeightValue = Mathf.MoveTowards(FlightHeightValue, desiredHeight, speed * 0.05f);
+        }
+
+        private float ResolveFlightHeightAhead(Vector3 destination, float moveSpeed)
+        {
+            Vector3 toDestination = Vector3.ProjectOnPlane(destination - transform.position, Vector3.up);
+            float lookAhead = flightHeight * moveSpeed / FlightHeightChangeSpeed + _agent.radius + ceilingClearance;
+            Vector3 next = transform.position + toDestination.normalized * Mathf.Min(lookAhead, toDestination.magnitude);
+            return ResolveFlightHeight(next);
         }
 
         private float ResolveFlightHeight(Vector3 lookAheadPosition)
         {
             float visualTopOffset = _visualTopOffset;
-            float height = Mathf.Max(flightHeight, 0.3f);
+            float height = Mathf.Max(flightHeight, MinimumFlightHeight);
+            if (EchoProtocol.Salvage.SalvageSite.IsActive || Zone3MissionDirector.IsSciFiSceneLoaded)
+                height = Mathf.Min(height, IndoorFlightHeight);
 
             if (_visualRoot != null
                 && TryGetVisualBounds(out var visualBounds))
@@ -2507,38 +2607,31 @@ namespace EchoProtocol.AI.Minions
                     visualBounds.max.y - _visualRoot.position.y);
             }
 
-            var hits = Physics.RaycastAll(
-                transform.position + Vector3.up * 0.1f,
-                Vector3.up,
-                ceilingProbeDistance,
-                ~0,
-                QueryTriggerInteraction.Ignore);
-
-            Array.Sort(
-                hits,
-                (left, right) =>
-                    left.distance.CompareTo(right.distance));
-            foreach (var hit in hits)
-            {
-                if (hit.collider == null
-                    || hit.collider.transform.IsChildOf(transform))
-                {
-                    continue;
-                }
-
-                height = Mathf.Max(
-                    0.3f,
-                    0.1f
-                    + hit.distance
-                    - ceilingClearance
-                    - visualTopOffset
-                    - flightBobAmplitude);
-                break;
-            }
+            float bodyTopOffset = _bodyCollider is CapsuleCollider capsule
+                ? transform.TransformVector(_bodyColliderBaseCenter).y + capsule.height * Mathf.Abs(transform.lossyScale.y) * .5f
+                : 0f;
+            float headroom = Mathf.Max(bodyTopOffset, visualTopOffset + flightBobAmplitude);
+            height = ResolveCeilingLimit(transform.position, height, headroom);
+            if ((lookAheadPosition - transform.position).sqrMagnitude > .01f)
+                height = ResolveCeilingLimit(lookAheadPosition, height, headroom);
 
             // Descend before the doorway rather than flying through the wall above it.
-            if (IsMovementStepBlocked(lookAheadPosition, height) && !IsMovementStepBlocked(lookAheadPosition, 0.3f))
-                return 0.3f;
+            if (IsMovementStepBlocked(lookAheadPosition, height) && !IsMovementStepBlocked(lookAheadPosition, MinimumFlightHeight))
+                return MinimumFlightHeight;
+            return height;
+        }
+
+        private float ResolveCeilingLimit(Vector3 position, float height, float headroom)
+        {
+            foreach (var hit in Physics.RaycastAll(position + Vector3.up * .1f, Vector3.up,
+                         ceilingProbeDistance, Physics.DefaultRaycastLayers & ~(1 << 4), QueryTriggerInteraction.Ignore))
+            {
+                if (!GameplayEnvironmentPhysics.IsEnvironment(hit.collider)
+                    || hit.collider.GetComponentInParent<CreepMinionRuntime>() != null) continue;
+
+                float clearance = .1f + hit.distance - ceilingClearance - headroom;
+                height = Mathf.Min(height, IndoorFlightHeight, Mathf.Max(MinimumFlightHeight, clearance));
+            }
             return height;
         }
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using EchoProtocol.AI.AED;
 using EchoProtocol.AI.Common;
 using EchoProtocol.Networking;
 using EchoProtocol.Player;
@@ -94,12 +95,13 @@ namespace EchoProtocol.AI.Stalker.Networking
                     lifeState != null
                     && lifeState.IsEliminated;
 
-                var isStabilizerProtected =
+                var isProtected =
                     lobbyState != null
                     && lobbyState.IsStabilizerBuffed
-                    || EchoProtocol.Salvage.SalvageRunState.ProtectedFromEnemies(identity.gameObject);
+                    || EchoProtocol.Salvage.SalvageRunState.ProtectedFromEnemies(identity.EntityRoot.gameObject)
+                    || AEDV02SafeRoomMarker.ContainsExpeditionStartRoom(identity.EntityRoot.position);
 
-                if (isStabilizerProtected)
+                if (isProtected)
                 {
                     var protectedSnapshot =
                         new StalkerTargetEligibilitySnapshot(

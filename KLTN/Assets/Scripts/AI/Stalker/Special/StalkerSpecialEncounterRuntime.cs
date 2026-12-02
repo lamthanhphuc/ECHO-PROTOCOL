@@ -584,6 +584,7 @@ namespace EchoProtocol.AI.Stalker.Special
                         out var identity)
                     || identity == null
                     || identity.EntityRoot == null
+                    || EchoProtocol.AI.AED.AEDV02SafeRoomMarker.ContainsExpeditionStartRoom(identity.EntityRoot.position)
                     || !identity.TryGetComponent<
                         NetworkPlayerLifeState>(
                             out var lifeState)

@@ -71,6 +71,28 @@ namespace EchoProtocol.AI.Stalker.Tests
         }
 
         [UnityTest]
+        public IEnumerator STK_SciFiStartRoom_RejectsPlayerUntilTheyLeaveTheMarkedRoom()
+        {
+            var markerType = ResolveType("EchoProtocol.AI.AED.AEDV02SafeRoomMarker");
+            var marker = (Component)UnityEngine.Object.FindAnyObjectByType(markerType);
+            Assert.That(marker, Is.Not.Null);
+            var bounds = new object[] { Vector3.zero, Vector3.zero };
+            Assert.That(markerType.GetMethod("TryGetWorldBounds").Invoke(marker, bounds), Is.True);
+            var inside = ((Vector3)bounds[0] + (Vector3)bounds[1]) * .5f;
+            var outside = new Vector3(((Vector3)bounds[1]).x + 2f, inside.y, inside.z);
+            var contains = markerType.GetMethod("ContainsExpeditionStartRoom");
+            var sensor = CreateSensorObject(outside + Vector3.right * 3f, Vector3.left, out _);
+            SetPrivateField(sensor, "losBlockerMask", (LayerMask)0);
+            var target = CreateTarget(inside);
+            Assert.That(contains.Invoke(null, new object[] { target.transform.position }), Is.True);
+            Assert.That(TryEvaluateCandidate(sensor, target.transform), Is.False);
+            target.transform.position = outside;
+            Assert.That(contains.Invoke(null, new object[] { target.transform.position }), Is.False);
+            Assert.That(TryEvaluateCandidate(sensor, target.transform), Is.True);
+            yield return null;
+        }
+
+        [UnityTest]
         public IEnumerator STK_SciFiVisionSensor_UnobstructedControl_IsVisible()
         {
             var blocker = FindRealBlockingColliderWithClearControl("Shelf Variation");
