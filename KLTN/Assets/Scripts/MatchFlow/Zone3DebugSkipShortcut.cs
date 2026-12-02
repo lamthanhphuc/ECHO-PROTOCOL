@@ -1,3 +1,4 @@
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
 using EchoProtocol.Networking;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -46,3 +47,4 @@ public sealed class Zone3DebugSkipShortcut : MonoBehaviour
         Debug.Log("[Zone3DebugSkip] Skipped offline match flow to Zone 3.");
     }
 }
+#endif

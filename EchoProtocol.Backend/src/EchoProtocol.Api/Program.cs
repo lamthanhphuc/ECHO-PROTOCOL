@@ -329,11 +329,6 @@ if (app.Environment.IsDevelopment())
     {
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await db.Database.MigrateAsync();
-        if (scope.ServiceProvider.GetRequiredService<IOptions<AEDV02PilotSettings>>().Value.Enabled)
-            await AEDV02SceneRegistry.RegisterPilotAsync(db,
-                await File.ReadAllTextAsync(Path.Combine(app.Environment.ContentRootPath, "Content/AEDV02/Rev02SceneManifest.json")),
-                scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime);
-
         await DbInitializer.InitializeAsync(
             db,
             scope.ServiceProvider.GetRequiredService<IOptions<AdminSeedSettings>>(),
@@ -398,6 +393,13 @@ if (app.Environment.IsProduction())
                     .CreateLogger("DbInitializer"));
         }
     }
+}
+if (app.Services.GetRequiredService<IOptions<AEDV02PilotSettings>>().Value.Enabled)
+{
+    using var registryScope = app.Services.CreateScope();
+    await AEDV02SceneRegistry.RegisterPilotAsync(registryScope.ServiceProvider.GetRequiredService<AppDbContext>(),
+        await File.ReadAllTextAsync(Path.Combine(app.Environment.ContentRootPath, "Content/AEDV02/Rev02SceneManifest.json")),
+        registryScope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime);
 }
 if (app.Environment.IsProduction())
 {

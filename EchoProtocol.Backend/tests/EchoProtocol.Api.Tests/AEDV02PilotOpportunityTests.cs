@@ -13,6 +13,35 @@ namespace EchoProtocol.Api.Tests;
 public sealed partial class ScenarioServiceTests
 {
     [Fact, Trait("Category", "AEDV02")]
+    public async Task V02_AbortPreservesHoldAndAppliedDecisions()
+    {
+        await using var f = await ValidV02Fixture();
+        var scenario = (await f.Service.ResolvePreMatchAsync(f.HostId, f.MatchId, AdaptiveRequest())).Data!;
+        var (events, source) = await V02WorldEvidence(f, geometry: true);
+        var repository = new AcceptedEvidenceRepository(events);
+        var service = new AEDV02DecisionService(f.Db, new AEDV02SourceVerifier(f.Db, repository, new FixedClock(Now)),
+            repository, new FixedClock(Now), Options.Create(new AEDV02PilotSettings { Enabled = true }));
+        f.Db.MatchAuthorityBindings.Single().Status = MatchAuthorityStatus.Lobby;
+        await f.Db.SaveChangesAsync();
+        var decision = await service.SubmitAsync(f.HostId, f.MatchId,
+            V02Request(f, scenario, source.SceneManifestFingerprint, AEDV02Plan.Normal(), 0, null, 0));
+        Assert.True(decision.IsSuccess, decision.Message);
+        var row = f.Db.AEDV02Decisions.Single();
+        row.ApprovalStatus = "HOLD"; row.ApplyStatus = "NOT_APPLICABLE";
+        row.ReasonCode = "HOLD_INSUFFICIENT_EVIDENCE"; await f.Db.SaveChangesAsync();
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            Assert.False((await service.AbortAsync(f.HostId, f.MatchId, row.DecisionId)).IsSuccess);
+            f.Db.ChangeTracker.Clear(); row = f.Db.AEDV02Decisions.Single();
+            Assert.Equal("HOLD", row.ApprovalStatus); Assert.Equal("NOT_APPLICABLE", row.ApplyStatus);
+            Assert.Equal("HOLD_INSUFFICIENT_EVIDENCE", row.ReasonCode); Assert.Null(row.ReceiptId);
+        }
+        row.ApprovalStatus = "APPROVED"; row.ApplyStatus = "APPLIED"; await f.Db.SaveChangesAsync();
+        Assert.Equal("AED_V02_APPLIED_CANNOT_ABORT", (await service.AbortAsync(f.HostId, f.MatchId, row.DecisionId)).Message);
+        f.Db.ChangeTracker.Clear(); Assert.Equal("APPLIED", f.Db.AEDV02Decisions.Single().ApplyStatus);
+    }
+
+    [Fact, Trait("Category", "AEDV02")]
     public async Task V02_CancelBeforeApprovalIsIdempotentAndPreventsDelayedSubmission()
     {
         await using var f = await ValidV02Fixture();
@@ -55,6 +84,13 @@ public sealed partial class ScenarioServiceTests
         Assert.True(result.IsSuccess, result.Message);
         Assert.Equal("HOLD_HOST_COMMIT_NOT_ACCEPTED", (await service.AbortAsync(f.HostId, f.MatchId, result.Data!.DecisionId, mayHaveCommitted: true)).Message);
         Assert.Equal("PENDING", f.Db.AEDV02Decisions.Single().ApplyStatus);
+        if (committed)
+        {
+            // The accepted commit can arrive after an otherwise valid abort.
+            var aborted = await service.AbortAsync(f.HostId, f.MatchId, result.Data.DecisionId);
+            Assert.True(aborted.IsSuccess, aborted.Message);
+            Assert.Equal("ABORTED", aborted.Data!.ApplyStatus);
+        }
         if (committed) events.Add(V02Effect(f, events, result.Data!, "AEDPolicyEnvelope", AEDV02Key.CabinetAmbushEnabled, 2400, events.Count + 1, Now));
         var binding = f.Db.MatchAuthorityBindings.Single(); binding.Status = MatchAuthorityStatus.Ended; binding.LeaseExpiresAtUtc = Now.AddSeconds(-1);
         await f.Db.SaveChangesAsync();

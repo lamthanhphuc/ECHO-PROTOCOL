@@ -832,6 +832,7 @@ namespace EchoProtocol.Networking
             return Runner == null ? 0f : Mathf.Max(0f, timer.RemainingTime(Runner) ?? 0f);
         }
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
         public void RequestDebugTeamTool(
             int toolId)
         {
@@ -989,6 +990,8 @@ namespace EchoProtocol.Networking
             Debug.Log(
                 $"[DebugGodMode] Player={Object.InputAuthority}, Enabled={DebugGodMode}.");
         }
+
+#endif
 
         private void CommitStatus(NetworkPlayerLifeStatus status, NetworkPlayerLifeTransitionCause cause)
         {

@@ -49,6 +49,7 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_URLS: http://+:5042
+      AEDV02Pilot__Enabled: ${AEDV02Pilot__Enabled:-false}
       ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=${POSTGRES_DB:-echo_protocol};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env or the shell environment}
       ConnectionStrings__MongoDb: mongodb://${MONGO_ROOT_USERNAME:-echo_root}:${MONGO_ROOT_PASSWORD:?Set MONGO_ROOT_PASSWORD in .env or the shell environment}@mongodb:27017/?authSource=admin
       JwtSettings__SecretKey: ${JwtSettings__SecretKey:?Set JwtSettings__SecretKey in .env or the shell environment}

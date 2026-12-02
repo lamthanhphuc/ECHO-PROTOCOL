@@ -1,3 +1,4 @@
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
 using EchoProtocol.Networking;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -163,3 +164,4 @@ public sealed class PlayerGodModeDebugShortcut : MonoBehaviour
         return null;
     }
 }
+#endif

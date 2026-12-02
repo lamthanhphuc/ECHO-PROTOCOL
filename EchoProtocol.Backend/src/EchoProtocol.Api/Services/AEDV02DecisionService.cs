@@ -534,6 +534,8 @@ public sealed partial class AEDV02DecisionService(AppDbContext db, AEDV02SourceV
                 ApprovalStatus = "CANCELLED", ApplyStatus = "ABORTED", ReasonCode = "CANCELLED_BEFORE_APPROVAL", PlanValuesJson = "[]" }, cancelledReplay));
         }
         if (row.ApplyStatus == "APPLIED") return Fail("AED_V02_APPLIED_CANNOT_ABORT");
+        if (row.ApprovalStatus != "APPROVED" || row.ApplyStatus == "NOT_APPLICABLE")
+            return Fail(row.ReasonCode);
         bool replay = row.ApplyStatus is "ABORTED" or "FAILED_EFFECT";
         var events = await telemetry.LoadAcceptedMatchEventsAsync(matchId, ct);
         if (binding.Status == MatchAuthorityStatus.Ended && events.Count(x => x.MatchId == matchId && x.EventType == "MATCH_ENDED" && x.SchemaVersion == "1.1") != 1)

@@ -74,6 +74,7 @@ namespace EchoProtocol.Networking
                     EchoProtocol.Networking.Authority.MatchAuthorityRuntime.Instance?.RecordObjectiveContribution(actor);
             }
         }
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
         public void RequestDebugHuntItem(HuntKind kind)
         {
             if (!HasValidNetworkObject() || (kind != HuntKind.Meat && kind != HuntKind.Jerrycan)) return;
@@ -130,6 +131,8 @@ namespace EchoProtocol.Networking
 
             AlienHuntMission.Instance?.DebugCompleteNextFurnace(count);
         }
+
+#endif
 
         public void RecordHuntBurn(Vector3? ritualPosition = null)
         {

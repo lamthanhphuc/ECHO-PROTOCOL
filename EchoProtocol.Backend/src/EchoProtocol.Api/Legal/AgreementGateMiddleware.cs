@@ -10,10 +10,17 @@ public sealed class AgreementGateMiddleware(RequestDelegate next)
     public static bool RequiresAcceptance(string path, string method)
     {
         path = path.TrimEnd('/').ToLowerInvariant();
-        if (path.StartsWith("/api/match-authority") || path.StartsWith("/api/matches")
-            || path.StartsWith("/api/telemetry") || path.StartsWith("/api/scenarios")) return true;
-        return method != "GET" && method != "HEAD" && (path.StartsWith("/api/payments/orders")
-            || path.StartsWith("/api/inventory") || path == "/api/shop/purchase");
+        // Match complete route segments; bootstrap, consent, public catalogues,
+        // provider callbacks and independently authorized admin routes stay outside this policy.
+        return Under("/api/match-authority") || Under("/api/matches")
+            || Under("/api/rooms") || Under("/api/telemetry") || Under("/api/scenarios")
+            || Under("/api/inventory") || Under("/api/payments/orders")
+            || Under("/api/salvage/checkpoints") || path == "/api/profiles/ai/me"
+            || path == "/api/leaderboards"
+            || Under("/api/player/me") || path is "/api/player/cosmetics/reconcile"
+                or "/api/player/cosmetics/equip" or "/api/shop/purchase" or "/api/shop/purchases";
+
+        bool Under(string route) => path == route || path.StartsWith(route + "/", StringComparison.Ordinal);
     }
 
     public async Task InvokeAsync(HttpContext context, AppDbContext db)

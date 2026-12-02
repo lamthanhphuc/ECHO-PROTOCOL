@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { requireSession } from "@/lib/auth/session";
 import { PortalShell } from "@/components/layout/portal-shell";
+import { requireCurrentAgreement } from "@/lib/auth/agreements";
 
 const items = [
   { href: "/dashboard", label: "Tổng quan", group: "Tài khoản" },
@@ -12,5 +13,6 @@ const items = [
 
 export default async function PlayerLayout({ children }: { children: ReactNode }) {
   const session = await requireSession("PLAYER");
+  await requireCurrentAgreement();
   return <PortalShell session={session} items={items} mode="PLAYER">{children}</PortalShell>;
 }

@@ -1934,6 +1934,7 @@ namespace EchoProtocol.Networking
             else RpcZone3ConvoyRefuel();
         }
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
         public bool DebugSkipToZone3()
         {
             if (!HasValidNetworkObject() || !Object.HasStateAuthority || IsEnded) return false;
@@ -2048,6 +2049,8 @@ namespace EchoProtocol.Networking
         {
             DebugSkipToZone3();
         }
+
+#endif
 
         [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
         private void RpcZone3Push(bool active, RpcInfo info = default) =>

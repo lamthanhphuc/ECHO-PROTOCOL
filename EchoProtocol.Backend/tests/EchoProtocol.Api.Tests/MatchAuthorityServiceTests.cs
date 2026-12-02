@@ -1,3 +1,4 @@
+using EchoProtocol.Api.Common;
 using EchoProtocol.Api.Configurations;
 using EchoProtocol.Api.Data;
 using EchoProtocol.Api.DTOs.MatchAuthority;
@@ -344,6 +345,55 @@ public sealed class MatchAuthorityServiceTests
         Assert.True(retry.IsSuccess, retry.Message);
         Assert.Equal(expectedSource, retry.Data!.BalanceSource);
         Assert.Equal(result.Data.BalanceHash, retry.Data.BalanceHash);
+    }
+
+    [Theory]
+    [InlineData(true, true, true, "SciFi", "NORMAL", true, true, "ADAPTIVE")]
+    [InlineData(false, true, true, "SciFi", "NORMAL", true, true, "FIXED")]
+    [InlineData(true, null, true, "SciFi", "NORMAL", true, true, "FIXED")]
+    [InlineData(true, false, true, "SciFi", "NORMAL", true, true, "FIXED")]
+    [InlineData(true, true, false, "SciFi", "NORMAL", true, true, "FIXED")]
+    [InlineData(true, true, true, "SciFi", "HARD", true, true, "FIXED")]
+    [InlineData(true, true, true, "Scene_A", "NORMAL", true, true, "FIXED")]
+    [InlineData(true, true, true, "SciFi", "NORMAL", false, true, "FIXED")]
+    [InlineData(true, true, true, "SciFi", "NORMAL", true, false, null)]
+    public async Task ReleaseAutomaticBalanceRequiresPilotCapabilityScopeAndCompatiblePolicy(
+        bool pilotEnabled, bool? publishedEnabled, bool capable, string map, string difficulty,
+        bool compatiblePolicy, bool supportedClient, string? expectedMode)
+    {
+        const string version = MatchAuthoritySettings.CurrentGameVersion;
+        const string policyVersion = "AED_RELEASE_TEST";
+        await using var db = CreateDb();
+        var service = CreateService(db, pilot: new AEDV02PilotSettings { Enabled = pilotEnabled });
+        if (publishedEnabled.HasValue)
+        {
+            db.AdaptiveConfigurationVersions.Add(new AdaptiveConfigurationVersion
+            {
+                Version = policyVersion, Compatibility = compatiblePolicy ? version : "0.1.0", Revision = 1,
+                ConfigurationJson = publishedEnabled.Value ? """{"Enabled":true}""" : """{"Enabled":false}"""
+            });
+            await db.SaveChangesAsync();
+        }
+        var host = Guid.NewGuid();
+        var matchId = await CreateBoundHostMatch(service, host, "release-automatic");
+        var request = V2Request("AUTO", map: map, difficulty: difficulty);
+        request.GameVersion = supportedClient ? version : "unsupported";
+        request.PrepareBalance = true;
+        request.SupportsRelativeAdaptiveV02 = capable;
+        var result = await service.StartV2Async(host, matchId, request, CancellationToken.None);
+        var binding = await db.MatchAuthorityBindings.SingleAsync(x => x.MatchId == matchId);
+        if (expectedMode is null)
+        {
+            Assert.False(result.IsSuccess);
+            Assert.Equal(ErrorCodes.BalanceSnapshotInvalid, result.ErrorCode);
+            Assert.Null(binding.BalanceBuildVersion);
+            return;
+        }
+        Assert.True(result.IsSuccess, result.Message);
+        Assert.Equal(MatchAuthorityStatus.Lobby, result.Data!.Status);
+        Assert.Equal(expectedMode, result.Data.ResolutionMode);
+        Assert.Equal(version, binding.BalanceBuildVersion);
+        Assert.Equal(expectedMode == "ADAPTIVE" ? policyVersion : null, binding.AdaptivePolicyConfigVersion);
     }
 
     [Fact]
