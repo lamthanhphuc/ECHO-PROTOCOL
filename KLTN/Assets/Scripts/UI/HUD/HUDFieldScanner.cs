@@ -255,14 +255,13 @@ namespace EchoProtocol.UI.HUD
         private void RenderScannerState()
         {
             bool salvage = EchoProtocol.Salvage.SalvageSite.IsActive;
-            string SalvageLabel(string vietnamese, string english) => salvage ? GameLanguage.Choose(vietnamese, english) : vietnamese;
             bool connected = _boundScanner != null;
             bool motion = connected
                 && !_boundScanner.IsAlienHuntMode
                 && _boundScanner.CurrentMode == FieldScannerMode.Motion;
             string coreTargetLabel = connected
                 ? _boundScanner.CoreTargetLabel
-                : "LÕI NĂNG LƯỢNG";
+                : GameLanguage.Choose("LÕI NĂNG LƯỢNG", "ENERGY CORE");
             bool active = connected && _boundScanner.IsScanActive;
             bool hasResult = active && _boundScanner.HasActiveResult;
             float cooldown = connected ? _boundScanner.LocalCooldownRemaining : 0f;
@@ -283,8 +282,8 @@ namespace EchoProtocol.UI.HUD
             else
             {
                 SetText(titleText, motion ? "STALKER" : coreTargetLabel);
-                SetText(modeBadgeText, "[Chuột phải] Đổi chế độ");
-                SetText(detectedText, motion ? $"<size=18>{count}</size>\nPHÁT HIỆN" : $"<size=18>{count}</size>  {coreTargetLabel}");
+                SetText(modeBadgeText, GameLanguage.Choose("[Chuột phải] Đổi chế độ", "[Right click] Switch mode"));
+                SetText(detectedText, motion ? $"<size=18>{count}</size>\n{GameLanguage.Choose("PHÁT HIỆN", "DETECTED")}" : $"<size=18>{count}</size>  {coreTargetLabel}");
             }
             SetText(controlsText, "");
             SetText(signalDetailText, "<size=12>" + EchoProtocol.Settings.GameLanguage.Choose("MỤC TIÊU GẦN NHẤT", "NEAREST TARGET")
@@ -296,35 +295,35 @@ namespace EchoProtocol.UI.HUD
                 string signal = "";
                 const string glyphs = "▂▄▆█";
                 for (int i = 0; i < 4; i++) signal += (i < intensity ? glyphs[i].ToString() : $"<color=#503E3A>{glyphs[i]}</color>") + " ";
-                SetText(signalBarsText, SalvageLabel("CƯỜNG ĐỘ", "INTENSITY") + "\n<size=16>" + (count > 0 ? signal : "—") + "</size>");
+                SetText(signalBarsText, GameLanguage.Choose("CƯỜNG ĐỘ", "INTENSITY") + "\n<size=16>" + (count > 0 ? signal : "—") + "</size>");
             }
             else
             {
                 string signal = "";
                 const string glyphs = "▂▄▆█";
                 for (int i = 0; i < 4; i++) signal += (i < bars ? glyphs[i].ToString() : $"<color=#3E5050>{glyphs[i]}</color>") + " ";
-                SetText(signalBarsText, SalvageLabel("TÍN HIỆU", "SIGNAL") + "\n<size=16>" + signal + "</size>");
+                SetText(signalBarsText, GameLanguage.Choose("TÍN HIỆU", "SIGNAL") + "\n<size=16>" + signal + "</size>");
             }
 
             if (!active || !hasResult || count > 0) _emptySince = -1f;
             else if (_emptySince < 0f) _emptySince = Time.unscaledTime;
             if (scanTimerText != null)
             {
-                if (!connected) SetText(scanTimerText, SalvageLabel("MẤT KẾT NỐI", "DISCONNECTED"));
+                if (!connected) SetText(scanTimerText, GameLanguage.Choose("MẤT KẾT NỐI", "DISCONNECTED"));
                 else if (active) SetText(scanTimerText, EchoProtocol.Settings.GameLanguage.Choose("ĐANG QUÉT", "SCANNING") + $"   <size=28>{Mathf.Max(1, Mathf.CeilToInt(activeRemaining)):00}s</size>");
                 else if (cooldown > 0.05f) SetText(scanTimerText, EchoProtocol.Settings.GameLanguage.Choose("HỒI CHIÊU", "COOLDOWN") + $"   <size=28>{Mathf.CeilToInt(cooldown):00}s</size>");
                 else SetText(scanTimerText, EchoProtocol.Settings.GameLanguage.Choose("SẴN SÀNG  ·  [Chuột trái] Quét", "READY  ·  [Left click] Scan"));
                 scanTimerText.color = active ? IndustrialUiStyle.Accent : IndustrialUiStyle.Text;
             }
 
-            string status = !connected ? SalvageLabel("ĐANG CHỜ KẾT NỐI", "WAITING FOR CONNECTION") : active
-                ? count > 0 ? SalvageLabel("PHÁT HIỆN TÍN HIỆU", "SIGNAL DETECTED")
+            string status = !connected ? GameLanguage.Choose("ĐANG CHỜ KẾT NỐI", "WAITING FOR CONNECTION") : active
+                ? count > 0 ? GameLanguage.Choose("PHÁT HIỆN TÍN HIỆU", "SIGNAL DETECTED")
                     : _emptySince >= 0f && Time.unscaledTime - _emptySince < 1.2f
-                        ? SalvageLabel("KHÔNG CÓ TÍN HIỆU", "NO SIGNAL") : SalvageLabel("ĐANG QUÉT...", "SCANNING...")
-                : cooldown > 0.05f ? SalvageLabel("MÁY QUÉT ĐANG HỒI", "SCANNER COOLDOWN")
+                        ? GameLanguage.Choose("KHÔNG CÓ TÍN HIỆU", "NO SIGNAL") : GameLanguage.Choose("ĐANG QUÉT...", "SCANNING...")
+                : cooldown > 0.05f ? GameLanguage.Choose("MÁY QUÉT ĐANG HỒI", "SCANNER COOLDOWN")
                 : Time.unscaledTime < _modeHintUntil
-                    ? SalvageLabel("[Chuột trái] Quét · [Chuột phải] Đổi chế độ", "[Left click] Scan · [Right click] Switch mode")
-                    : SalvageLabel("[Chuột trái] Quét", "[Left click] Scan");
+                    ? GameLanguage.Choose("[Chuột trái] Quét · [Chuột phải] Đổi chế độ", "[Left click] Scan · [Right click] Switch mode")
+                    : GameLanguage.Choose("[Chuột trái] Quét", "[Left click] Scan");
             SetText(statusText, status);
             if (titleText != null) titleText.color = IndustrialUiStyle.Accent;
             if (detectedText != null) detectedText.color = accent;

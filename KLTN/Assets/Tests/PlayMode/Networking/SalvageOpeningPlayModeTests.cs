@@ -88,6 +88,55 @@ public sealed class SalvageOpeningPlayModeTests
         Assert.That(gameplayCamera.GetComponent<Camera>().enabled, Is.True);
         Assert.That(Read(fresh, "OpeningState").ToString(), Is.EqualTo("Completed"));
         Assert.That(((TickTimer)Read(fresh, "DayTimer")).IsRunning, Is.False);
+        var scannerGate = runType.GetMethod("CanUseScanner");
+        var basePosition = player.transform.position;
+        var outsidePosition = basePosition + Vector3.forward * 1000f;
+        Assert.That(scannerGate.Invoke(fresh, new object[] { basePosition }), Is.False);
+        Assert.That(scannerGate.Invoke(fresh, new object[] { outsidePosition }), Is.False,
+            "A position outside the base must not unlock the scanner before departure.");
+        var phaseCode = runType.GetProperty("PhaseCode");
+        var originalPhase = phaseCode.GetValue(fresh);
+        try
+        {
+            var phaseType = runType.GetProperty("Phase").PropertyType;
+            phaseCode.SetValue(fresh, Convert.ToInt32(Enum.Parse(phaseType, "InDay")));
+            Assert.That(scannerGate.Invoke(fresh, new object[] { basePosition }), Is.False,
+                "The scanner must remain closed inside the base even during a recovery day.");
+            Assert.That(scannerGate.Invoke(fresh, new object[] { outsidePosition }), Is.True);
+        }
+        finally { phaseCode.SetValue(fresh, originalPhase); }
+
+        var select = Enum.Parse(GameType("EchoProtocol.Salvage.SalvageCommand"), "Select");
+        var request = runType.GetMethod("Request");
+        var equipmentSelected = runType.GetMethod("IsEquipmentSelected");
+        bool EquipmentSelected() => (bool)equipmentSelected.Invoke(null, new object[] { player.gameObject });
+        for (int cargoSlot = 0; cargoSlot < 4; cargoSlot++)
+        {
+            request.Invoke(fresh, new object[] { select, 4, 0 });
+            yield return WaitUntil(EquipmentSelected, "Selecting slot 5 must draw the equipment.");
+            request.Invoke(fresh, new object[] { select, cargoSlot, 0 });
+            yield return WaitUntil(() => !EquipmentSelected(), "Selecting a cargo slot must stow the equipment.");
+        }
+
+        request.Invoke(fresh, new object[] { select, 4, 0 });
+        yield return WaitUntil(EquipmentSelected, "The medkit slot must be selected for revival.");
+        var interactor = player.GetComponent(GameType("EchoProtocol.Networking.NetworkPlayerInteractor"));
+        var consumeAid = interactor.GetType().GetMethod("ConsumeFirstAidReviveAuthoritative");
+        var equip = playerState.GetType().GetMethod("SetGameplayToolId", new[] { typeof(int), typeof(int) });
+        try
+        {
+            phaseCode.SetValue(fresh, Convert.ToInt32(Enum.Parse(runType.GetProperty("Phase").PropertyType, "InDay")));
+            foreach (int size in new[] { 1, 2 })
+            {
+                equip.Invoke(playerState, new object[] { 3, size });
+                Assert.That(consumeAid.Invoke(interactor, new object[] { playerState }), Is.True);
+                Assert.That(Read(playerState, "ToolId"), Is.Zero);
+                Assert.That(Read(playerState, "TeamToolUsesRemaining"), Is.Zero);
+                Assert.That(consumeAid.Invoke(interactor, new object[] { playerState }), Is.False);
+            }
+        }
+        finally { phaseCode.SetValue(fresh, originalPhase); }
+
         int seed = (int)Read(fresh, "RunSeed");
         runType.GetMethod("SaveCheckpoint", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(fresh, new object[] { true });
         Assert.That(File.Exists(_checkpointPath), Is.True, "The isolated checkpoint was not written.");

@@ -79,7 +79,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 1
     m_VerticalOverflow: 1
     m_LineSpacing: 1
-  m_Text: "V\u1EACT PH\u1EA8M \xB7 Chu\u1ED9t ph\u1EA3i"
+  m_Text: "[Chu\u1ED9t ph\u1EA3i] \u0110\u1ED5i ch\u1EBF \u0111\u1ED9"
 --- !u!1 &1521128328574475026
 GameObject:
   m_ObjectHideFlags: 0
@@ -175,7 +175,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &4403543871389436867
 RectTransform:
   m_ObjectHideFlags: 0
@@ -288,7 +288,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 1
     m_VerticalOverflow: 1
     m_LineSpacing: 1
-  m_Text: "B\u1EA2N \u0110\u1ED2 THU H\u1ED2I"
+  m_Text: "L\xD5I N\u0102NG L\u01AF\u1EE2NG"
 --- !u!1 &2076760525182354232
 GameObject:
   m_ObjectHideFlags: 0
@@ -668,7 +668,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 1
     m_VerticalOverflow: 1
     m_LineSpacing: 1
-  m_Text: "<size=18>0</size>  V\u1EACT PH\u1EA8M"
+  m_Text: "<size=18>0</size>  L\xD5I N\u0102NG L\u01AF\u1EE2NG"
 --- !u!1 &3769724576849439566
 GameObject:
   m_ObjectHideFlags: 0
@@ -854,7 +854,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 4279322449850984649}
-  m_Enabled: 0
+  m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: c34d7e451be6a2540986e0aa5058ddb0, type: 3}
   m_Name: 

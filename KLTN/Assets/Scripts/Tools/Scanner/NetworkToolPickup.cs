@@ -266,7 +266,7 @@ namespace EchoProtocol.Tools.Scanner
 
         protected override InteractionValidationResult ValidateCurrentState(in InteractionContext context)
         {
-            if (IsPickedUp)
+            if (IsPickedUp || EchoProtocol.Salvage.SalvageRunState.IsIntegratedScannerTool(_toolId))
             {
                 return InteractionValidationResult.InvalidTargetState;
             }
@@ -381,7 +381,7 @@ namespace EchoProtocol.Tools.Scanner
 
         public bool CanInteract(GameObject interactor)
         {
-            if (IsPickedUp) return false;
+            if (IsPickedUp || EchoProtocol.Salvage.SalvageRunState.IsIntegratedScannerTool(_toolId)) return false;
             if (interactor == null || EchoProtocol.Networking.AlienHuntMission.IsCarrying(interactor)) return false;
 
             var carrier = interactor.GetComponentInParent<PlayerEnergyCoreCarrier>();

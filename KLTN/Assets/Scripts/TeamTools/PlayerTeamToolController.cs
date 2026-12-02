@@ -45,16 +45,19 @@ public sealed class PlayerTeamToolController : MonoBehaviour
 
     private void Update()
     {
+        if (EchoProtocol.Salvage.SalvageSite.IsActive && equippedDefinition != null
+            && EchoProtocol.Salvage.SalvageRunState.IsIntegratedScannerTool(PlayerInventory.ResolveToolId(equippedDefinition)))
+            ClearEquippedTool();
         if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == "Lobby")
         {
             if (equippedObject != null) ClearEquippedTool();
             return;
         }
-        bool pushing = IsPushing() || (EchoProtocol.MatchFlow.Zone3FuelCell.FindCarried(gameObject) != null || EchoProtocol.Networking.AlienHuntMission.IsCarrying(gameObject));
-        if (pushing != _wasPushing)
+        bool pushing = IsHandsOccupied();
+        if (pushing != _wasPushing || EchoProtocol.Salvage.SalvageSite.IsActive)
         {
             _wasPushing = pushing;
-            ApplyPushVisibility();
+            ApplyPushVisibility(pushing);
         }
 
         if (PlayerInteractionControlLock.IsGameplayInputBlocked(gameObject)) return;
@@ -69,6 +72,7 @@ public sealed class PlayerTeamToolController : MonoBehaviour
         if (NetworkPlayerFlashlight.IsResonating(gameObject)) return false;
         return inventory != null
             && !inventory.IsTeamToolLocked
+            && EchoProtocol.Salvage.SalvageRunState.AllowsToolUse(gameObject)
             && !IsPushing()
             && (EchoProtocol.MatchFlow.Zone3FuelCell.FindCarried(gameObject) == null && !EchoProtocol.Networking.AlienHuntMission.IsCarrying(gameObject))
             && equippedTool != null
@@ -86,7 +90,8 @@ public sealed class PlayerTeamToolController : MonoBehaviour
         if (definition == equippedDefinition && equippedObject != null) return;
         ClearEquippedTool();
 
-        if (definition == null || definition.TeamToolGameplayPrefab == null) return;
+        if (definition == null || definition.TeamToolGameplayPrefab == null
+            || EchoProtocol.Salvage.SalvageRunState.IsIntegratedScannerTool(PlayerInventory.ResolveToolId(definition))) return;
         equippedDefinition = definition;
         PlayerHeldItemAnchor anchor = GetComponent<PlayerHeldItemAnchor>();
         Transform socket = definition.ItemId == "core_stabilizer" && anchor != null
@@ -101,7 +106,7 @@ public sealed class PlayerTeamToolController : MonoBehaviour
             GetComponent<PlayerCharacterPresenter>()?.PlaceMercenaryCoreStabilizer(equippedObject.transform);
         equippedTool = FindGameplay(equippedObject);
         equippedTool?.Equip(gameObject, aimOrigin != null ? aimOrigin : transform);
-        ApplyPushVisibility();
+        ApplyPushVisibility(IsHandsOccupied());
     }
 
     private void ClearEquippedTool()
@@ -113,13 +118,18 @@ public sealed class PlayerTeamToolController : MonoBehaviour
         equippedDefinition = null;
     }
 
-    private void ApplyPushVisibility()
+    private void ApplyPushVisibility(bool handsOccupied)
     {
         if (equippedObject != null)
         {
-            equippedObject.SetActive(!IsPushing() && (EchoProtocol.MatchFlow.Zone3FuelCell.FindCarried(gameObject) == null && !EchoProtocol.Networking.AlienHuntMission.IsCarrying(gameObject)));
+            bool visible = !handsOccupied && EchoProtocol.Salvage.SalvageRunState.IsEquipmentSelected(gameObject);
+            if (equippedObject.activeSelf != visible) equippedObject.SetActive(visible);
         }
     }
+
+    private bool IsHandsOccupied() =>
+        IsPushing() || EchoProtocol.MatchFlow.Zone3FuelCell.FindCarried(gameObject) != null
+        || EchoProtocol.Networking.AlienHuntMission.IsCarrying(gameObject);
 
     private bool IsPushing()
     {

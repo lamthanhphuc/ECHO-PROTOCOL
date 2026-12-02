@@ -1,4 +1,5 @@
 using EchoProtocol.Settings;
+using static EchoProtocol.Settings.GameLanguage;
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
@@ -168,7 +169,6 @@ namespace EchoProtocol.UI.HUD
 
             if (interactable is SecurityTerminalDownload terminal)
             {
-                isHold = true;
                 progress01 = terminal.Progress01;
             }
             else if (interactable is EchoProtocol.Networking.Zone3ChargeStation charge)
@@ -228,7 +228,7 @@ namespace EchoProtocol.UI.HUD
                 : null;
             if (reviveTarget != null && reviveTarget.IsDowned)
             {
-                prompt = "cứu đồng đội";
+                prompt = Choose("cứu đồng đội", "revive teammate");
                 isHold = true;
                 progress01 = reviveTarget.ReviveProgress01;
                 return true;
@@ -251,8 +251,10 @@ namespace EchoProtocol.UI.HUD
             {
                 if (scrap.CanGrip)
                 {
-                    showInteractKey = false;
-                    prompt = EchoProtocol.Settings.GameLanguage.Choose("[Giữ chuột trái]  ", "[Hold LMB]  ") + scrap.InteractionPrompt;
+                    showInteractKey = scrap.CanPocket;
+                    var gripHint = EchoProtocol.Settings.GameLanguage.Choose("[Giữ chuột trái]", "[Hold LMB]");
+                    prompt = showInteractKey ? scrap.InteractionPrompt + " · " + gripHint
+                        : gripHint + "  " + scrap.InteractionPrompt;
                     return true;
                 }
                 if (!scrap.CanPocket) return false;
@@ -294,6 +296,7 @@ namespace EchoProtocol.UI.HUD
             bool isSpacefrigateRouteChoice = cleanPrompt.StartsWith("SPACEFRIGATE:", System.StringComparison.Ordinal);
             if (isSpacefrigateRouteChoice)
                 cleanPrompt = cleanPrompt.Replace("SPACEFRIGATE:", EchoProtocol.Settings.GameLanguage.Choose("Tàu:", "Ship:"));
+            if (!isSpacefrigateRouteChoice) cleanPrompt = Translate(cleanPrompt);
             bool badgeVisible = showInteractKey && !isSpacefrigateRouteChoice;
             if (_keyBadge != null) _keyBadge.SetActive(badgeVisible);
             if (_keyText != null) _keyText.text = keyLabel;
@@ -322,7 +325,7 @@ namespace EchoProtocol.UI.HUD
 
             if (!showInteractKey || isSpacefrigateRouteChoice)
             {
-                formattedText = isSpacefrigateRouteChoice ? cleanPrompt : prompt;
+                formattedText = isSpacefrigateRouteChoice ? cleanPrompt : Translate(prompt);
             }
 
             SetText(promptTmp, promptText, formattedText);

@@ -354,13 +354,10 @@ namespace EchoProtocol.Networking
                             inventory.TeamToolSlot)
                         : 0;
 
-            bool hasDoorJammer =
-                equippedToolId
-                == LobbyPlayerState.DoorJammerToolId;
+            bool toolSelected = EchoProtocol.Salvage.SalvageRunState.IsEquipmentSelected(gameObject);
+            bool hasDoorJammer = toolSelected && equippedToolId == LobbyPlayerState.DoorJammerToolId;
 
-            bool hasNoiseMaker =
-                equippedToolId
-                == LobbyPlayerState.NoiseMakerToolId;
+            bool hasNoiseMaker = toolSelected && equippedToolId == LobbyPlayerState.NoiseMakerToolId;
 
             if (!hasDoorJammer)
             {
@@ -509,15 +506,17 @@ namespace EchoProtocol.Networking
 
         public bool RequestDropCarriedItem()
         {
+            if (Object == null || !Object.IsValid || !Object.HasInputAuthority) return false;
             var salvage = EchoProtocol.Salvage.SalvageRunState.Instance;
-            if (EchoProtocol.Salvage.SalvageSite.IsActive && salvage != null)
+            if (EchoProtocol.Salvage.SalvageSite.IsActive)
             {
+                if (EchoProtocol.Salvage.SalvageRunState.IsScannerOpenFor(GetComponent<LobbyPlayerState>())) return true;
+                if (salvage == null || salvage.Object == null || !salvage.Object.IsValid) return false;
                 int seat = salvage.Seat(Runner.LocalPlayer);
                 if (seat >= 0 && (salvage.PhysicsHeldIndex(seat)>=0 || salvage.HeldIndex(seat, salvage.Crew[seat].Selected) >= 0))
                 { salvage.Request(EchoProtocol.Salvage.SalvageCommand.Drop); return true; }
                 if (!EchoProtocol.Salvage.SalvageRunState.IsEquipmentSelected(gameObject)) return false;
             }
-            if (!Object.HasInputAuthority) return false;
             var hunt = AlienHuntMission.Instance;
             if (hunt != null && hunt.TryDropLocal(gameObject)) return true;
 
@@ -549,6 +548,7 @@ namespace EchoProtocol.Networking
             var playerState = GetComponent<LobbyPlayerState>();
             if (playerState == null
                 || playerState.CarriedCoreId.IsValid
+                || EchoProtocol.Salvage.SalvageRunState.IsIntegratedScannerTool(playerState.ToolId)
                 || playerState.ToolId < 1
                 || playerState.ToolId > 6)
             {
@@ -673,6 +673,10 @@ namespace EchoProtocol.Networking
                 return false;
             }
 
+            if (EchoProtocol.Salvage.SalvageSite.IsActive
+                && (state.TeamToolUsesRemaining <= 0 || !EchoProtocol.Salvage.SalvageRunState.AllowsToolUse(gameObject)))
+                return false;
+
             var lifeState = GetComponent<NetworkPlayerLifeState>();
             return lifeState != null
                 && NetworkPlayerLifeStateRules.CanInitiateAction(lifeState.Status);
@@ -685,8 +689,8 @@ namespace EchoProtocol.Networking
                 return false;
             }
 
+            if (!ConsumeGameplayTeamTool(state)) return false;
             FirstAidRevivesUsedThisMatch++;
-            ConsumeGameplayTeamTool(state);
             return true;
         }
 
@@ -1297,7 +1301,7 @@ namespace EchoProtocol.Networking
         {
             pickupId = default;
             var prefab = TeamToolPickupPrefabFor(toolId);
-            if (prefab == null || Runner == null)
+            if (prefab == null || Runner == null || EchoProtocol.Salvage.SalvageRunState.IsIntegratedScannerTool(toolId))
             {
                 return false;
             }
@@ -2148,22 +2152,23 @@ namespace EchoProtocol.Networking
             return candidate.transform == transform || candidate.transform.IsChildOf(transform);
         }
 
-        private void ConsumeGameplayTeamTool(LobbyPlayerState state)
+        private bool ConsumeGameplayTeamTool(LobbyPlayerState state)
         {
             if (state == null)
             {
-                return;
+                return false;
             }
 
-            if (IsDebugGodModeActive)
+            if (IsDebugGodModeActive && (state.ToolId != LobbyPlayerState.FirstAidKitToolId
+                || !EchoProtocol.Salvage.SalvageSite.IsActive))
             {
-                return;
+                return true;
             }
 
             int consumedToolId = state.ToolId;
             if (!state.ConsumeTeamToolUseAuthoritative())
             {
-                return;
+                return false;
             }
 
             bool fullyConsumed = state.ToolId == 0;
@@ -2176,7 +2181,7 @@ namespace EchoProtocol.Networking
 
             if (!fullyConsumed)
             {
-                return;
+                return true;
             }
 
             ResetTeamToolRuntimeAuthoritative();
@@ -2188,6 +2193,7 @@ namespace EchoProtocol.Networking
                 inv.TryRemove(
                     inv.TeamToolSlot);
             }
+            return true;
         }
 
         [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]

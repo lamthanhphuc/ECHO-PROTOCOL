@@ -174,7 +174,8 @@ namespace EchoProtocol.Networking
         protected override InteractionValidationResult ValidateCurrentState(
             in InteractionContext context)
         {
-            if (IsConsumed || _toolId < 1 || _toolId > 6)
+            if (IsConsumed || _toolId < 1 || _toolId > 6
+                || EchoProtocol.Salvage.SalvageRunState.IsIntegratedScannerTool(_toolId))
             {
                 return InteractionValidationResult.InvalidTargetState;
             }

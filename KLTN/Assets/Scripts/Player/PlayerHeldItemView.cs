@@ -84,6 +84,8 @@ public sealed class PlayerHeldItemView : MonoBehaviour
     private Vector3 _heldVisualBaseScale;
     private Vector3 _heldVisualBasePosition;
     private bool _wasCarryingFuel;
+    private bool _wasEquipmentSelected;
+    private InventoryItemDefinition _salvageScannerDefinition;
     private void LateUpdate()
     {
         if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == "Lobby")
@@ -92,9 +94,13 @@ public sealed class PlayerHeldItemView : MonoBehaviour
             return;
         }
         bool carryingFuel = (EchoProtocol.MatchFlow.Zone3FuelCell.FindCarried(gameObject) != null || EchoProtocol.Networking.AlienHuntMission.IsCarrying(gameObject));
-        if (carryingFuel != _wasCarryingFuel)
+        bool scannerChanged = EchoProtocol.Salvage.SalvageSite.IsActive
+            && EchoProtocol.Salvage.SalvageRunState.IsScannerOpenFor(lobbyState) != (CurrentVisualToolId == 1);
+        bool equipmentSelected = EchoProtocol.Salvage.SalvageRunState.IsEquipmentSelected(gameObject);
+        if (carryingFuel != _wasCarryingFuel || scannerChanged || equipmentSelected != _wasEquipmentSelected)
         {
             _wasCarryingFuel = carryingFuel;
+            _wasEquipmentSelected = equipmentSelected;
             RefreshVisual();
         }
         if (_currentVisual == null) RefreshVisual();
@@ -168,6 +174,7 @@ public sealed class PlayerHeldItemView : MonoBehaviour
         // If PlayerTeamToolController is present, it renders them; otherwise PlayerHeldItemView renders them.
         if (_currentItem.ItemType == InventoryItemType.TeamTool
             && _currentItem.TeamToolGameplayPrefab != null
+            && !EchoProtocol.Salvage.SalvageRunState.IsIntegratedScannerTool(CurrentVisualToolId)
             && GetComponentInParent<PlayerTeamToolController>() != null)
         {
             return;
@@ -247,13 +254,8 @@ public sealed class PlayerHeldItemView : MonoBehaviour
 
     private InventoryItemDefinition ResolveDesiredHeldItem()
     {
-        var salvage = EchoProtocol.Salvage.SalvageRunState.Instance;
-        if(EchoProtocol.Salvage.SalvageSite.IsActive && salvage!=null && salvage.Object!=null && salvage.Object.IsValid && lobbyState!=null && lobbyState.Object!=null && lobbyState.Object.IsValid)
-        {
-            int seat=salvage.Seat(lobbyState.Object.InputAuthority);
-            if(seat>=0 && salvage.Crew[seat].ScannerOpen && (!lobbyState.TryGetComponent<NetworkPlayerMovement>(out var scannerMovement)||!scannerMovement.IsHidden))
-                return Resources.Load<InventoryItemDefinition>("SO_FieldScanner_ItemDefinition");
-        }
+        if (EchoProtocol.Salvage.SalvageRunState.IsScannerOpenFor(lobbyState))
+            return _salvageScannerDefinition ??= Resources.Load<InventoryItemDefinition>("SO_FieldScanner_ItemDefinition");
         if (EchoProtocol.Salvage.SalvageRunState.HasSelectedCargo(gameObject)) return null;
         if (!EchoProtocol.Salvage.SalvageRunState.IsEquipmentSelected(gameObject)) return null;
         if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == "Lobby") return null;
@@ -276,7 +278,9 @@ public sealed class PlayerHeldItemView : MonoBehaviour
             return coreCarrier.CarriedCoreItem;
         }
 
-        return inventory != null ? inventory.TeamToolSlot : null;
+        var equipped = inventory != null ? inventory.TeamToolSlot : null;
+        return EchoProtocol.Salvage.SalvageRunState.IsIntegratedScannerTool(PlayerInventory.ResolveToolId(equipped))
+            ? null : equipped;
     }
 
     private bool IsPushing()

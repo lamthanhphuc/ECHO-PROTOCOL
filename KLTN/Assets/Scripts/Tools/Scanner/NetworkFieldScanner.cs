@@ -1,4 +1,5 @@
 using System;
+using static EchoProtocol.Settings.GameLanguage;
 using System.Collections.Generic;
 using System.Linq;
 using EchoProtocol.AI.Common.AED;
@@ -140,8 +141,8 @@ namespace EchoProtocol.Tools.Scanner
                 if (IsAlienHuntMode)
                 {
                     return CurrentMode == FieldScannerMode.Core
-                        ? "JERRYCAN"
-                        : "MEAT";
+                        ? Choose("CAN NHIÊN LIỆU", "JERRYCAN")
+                        : Choose("THỊT MỒI", "BAIT");
                 }
 
                 var match = NetworkMatchState.Instance;
@@ -156,17 +157,17 @@ namespace EchoProtocol.Tools.Scanner
                         return zone2 != null
                                && zone2.CurrentStage == Zone2MissionStage.RepairRelays
                             ? "RELAY"
-                            : "SECURITY";
+                            : Choose("AN NINH", "SECURITY");
                     }
 
                     if (match.CurrentPhase == NetworkMatchPhase.Zone3FindFrigate)
                     {
-                        return "TÀU";
+                        return Choose("TÀU", "SHIP");
                     }
 
                     if (match.CurrentPhase == NetworkMatchPhase.Zone3PushFrigate)
                     {
-                        return "NHIÊN LIỆU";
+                        return Choose("NHIÊN LIỆU", "FUEL");
                     }
                 }
 
@@ -181,21 +182,21 @@ namespace EchoProtocol.Tools.Scanner
                         return zone2 != null
                                && zone2.CurrentStage == Zone2MissionStage.RepairRelays
                             ? "RELAY"
-                            : "SECURITY";
+                            : Choose("AN NINH", "SECURITY");
                     }
 
                     if (flow.Phase == MatchPhase.Zone3FindFrigate)
                     {
-                        return "TÀU";
+                        return Choose("TÀU", "SHIP");
                     }
 
                     if (flow.Phase == MatchPhase.Zone3PushFrigate)
                     {
-                        return "NHIÊN LIỆU";
+                        return Choose("NHIÊN LIỆU", "FUEL");
                     }
                 }
 
-                return "LÕI NĂNG LƯỢNG";
+                return Choose("LÕI NĂNG LƯỢNG", "ENERGY CORE");
             }
         }
 
@@ -496,13 +497,7 @@ namespace EchoProtocol.Tools.Scanner
         public bool IsScannerEquipped()
         {
             if (EchoProtocol.Salvage.SalvageSite.IsActive)
-            {
-                var run = EchoProtocol.Salvage.SalvageRunState.Instance;
-                var state = GetComponent<LobbyPlayerState>();
-                if (run == null || state == null || state.Object == null || !state.Object.IsValid) return false;
-                int seat = run.Seat(state.Object.InputAuthority);
-                return seat >= 0 && run.Crew[seat].ScannerOpen;
-            }
+                return EchoProtocol.Salvage.SalvageRunState.IsScannerOpenFor(GetComponent<LobbyPlayerState>());
             var lobbyState = GetComponent<LobbyPlayerState>();
             if (lobbyState != null && lobbyState.Object != null && lobbyState.Object.IsValid && lobbyState.ToolId == 1)
             {

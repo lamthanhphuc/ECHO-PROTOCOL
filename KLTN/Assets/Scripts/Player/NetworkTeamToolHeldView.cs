@@ -55,6 +55,7 @@ public sealed class NetworkTeamToolHeldView : MonoBehaviour
     private PlayerInventory _localInventory;
     private PlayerHeldItemView _localHeldItemView;
     private bool _wasPushing;
+    private bool _wasEquipmentSelected;
     private static readonly int IsPushingHash = Animator.StringToHash("IsPushing");
 
     private void Awake()
@@ -110,8 +111,14 @@ public sealed class NetworkTeamToolHeldView : MonoBehaviour
             if (_visual != null) Clear();
             return;
         }
+        bool scannerChanged = EchoProtocol.Salvage.SalvageSite.IsActive
+            && (EchoProtocol.Salvage.SalvageRunState.IsScannerOpenFor(lobbyState) && !ShouldSuppressLocalNetworkToolView(1))
+                != (_shownToolId == 1);
+        bool equipmentSelected = EchoProtocol.Salvage.SalvageRunState.IsEquipmentSelected(gameObject);
+        bool equipmentChanged = equipmentSelected != _wasEquipmentSelected;
+        _wasEquipmentSelected = equipmentSelected;
         if (lobbyState != null && lobbyState.Object != null && lobbyState.Object.IsValid
-            && (_shownToolId != lobbyState.ToolId || lobbyState.ToolId > 0 && _visual == null))
+            && (equipmentChanged || scannerChanged || _shownToolId != lobbyState.ToolId || lobbyState.ToolId > 0 && _visual == null))
             Refresh();
         if (_visual != null) _visual.transform.localScale = ResolveToolScale(_shownToolId) * (GetComponentInParent<PlayerCharacterPresenter>()?.ToolHeldScale(_shownToolId) ?? 1f);
         bool pushing = IsPushing();
@@ -150,12 +157,9 @@ public sealed class NetworkTeamToolHeldView : MonoBehaviour
         {
             toolId = 0;
         }
-        var salvage=EchoProtocol.Salvage.SalvageRunState.Instance;
-        if(EchoProtocol.Salvage.SalvageSite.IsActive&&salvage!=null&&salvage.Object!=null&&salvage.Object.IsValid)
-        {
-            int seat=salvage.Seat(lobbyState.Object.InputAuthority);
-            if(seat>=0&&salvage.Crew[seat].ScannerOpen&&(!lobbyState.TryGetComponent<NetworkPlayerMovement>(out var scannerMovement)||!scannerMovement.IsHidden)&&!ShouldSuppressLocalNetworkToolView(1))toolId=1;
-        }
+        if (EchoProtocol.Salvage.SalvageRunState.IsIntegratedScannerTool(toolId)) toolId = 0;
+        if (EchoProtocol.Salvage.SalvageRunState.IsScannerOpenFor(lobbyState) && !ShouldSuppressLocalNetworkToolView(1))
+            toolId = 1;
         if (toolId == _shownToolId && (toolId == 0 || _visual != null))
         {
             return;
