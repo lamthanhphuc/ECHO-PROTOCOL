@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { difficultyLabel, mapLabel } from "@/lib/utils/game-labels";
 import { SalvageRulesPanel } from "@/components/admin/salvage-rules-panel";
-import { SalvageRulesForm } from "@/components/admin/salvage-rules-form";
 import { RemoteFixedCreateForm } from "@/components/admin/remote-fixed-create-form";
 import { RemoteFixedActivation } from "@/components/admin/remote-fixed-activation";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -18,25 +17,24 @@ export default async function RemoteFixedPage({ searchParams }: { searchParams: 
   const page = Math.max(1, Number(param(raw.page)) || 1);
   const isSalvage = mapId === "Salvage_SciFi";
   const creating = param(raw.create) === "1";
-  const [status, content] = await Promise.all([adminApi.remoteFixedStatus(), adminApi.matchContent()]);
-  if (isSalvage && creating) {
-    const rules = await adminApi.salvageDefaultRules();
+  if (creating) {
+    const copyVersion = param(raw.copy);
+    const [gameplayFields, content, salvageDefaults, copy] = await Promise.all([
+      adminApi.remoteGameplayFields(),
+      adminApi.matchContent(),
+      adminApi.salvageDefaultRules(),
+      copyVersion ? adminApi.remoteFixedVersion(copyVersion) : null,
+    ]);
     return <>
-      <Link href="/admin/remote-fixed?mapId=Salvage_SciFi" className="mb-4 inline-block text-sm text-red-300">← Danh sách cấu hình</Link>
+      <Link href={`/admin/remote-fixed${queryString({ mapId, difficulty, gameVersion })}`} className="mb-4 inline-block text-sm text-red-300">← Danh sách cấu hình</Link>
       <PageHeader title="Tạo cấu hình trận" />
-      <Panel>
-        <form className="mb-5 flex flex-wrap items-end gap-3" action="/admin/remote-fixed">
-          <input type="hidden" name="create" value="1" />
-          <label className="admin-field">Bản đồ<select className="input" name="mapId" defaultValue="Salvage_SciFi">
-            {content.entries.map((entry) => <option key={entry.map} value={entry.map}>{mapLabel(entry.map)}</option>)}
-            <option value="Salvage_SciFi">Cơ sở nghiên cứu · Thu hồi</option>
-          </select></label>
-          <button className="button" type="submit">Đổi bản đồ</button>
-        </form>
-        <SalvageRulesForm initial={rules} />
-      </Panel>
+      <Panel><RemoteFixedCreateForm gameplayFields={gameplayFields} content={content} salvageDefaults={salvageDefaults}
+        initialScope={{ mapId: copy?.mapId ?? mapId, difficulty: copy?.difficulty ?? difficulty, gameVersion }}
+        copySnapshot={copy?.snapshotJson} /></Panel>
     </>;
   }
+
+  const [status, content] = await Promise.all([adminApi.remoteFixedStatus(), adminApi.matchContent()]);
   const filters = (
     <Panel className="mt-5">
       <div className="mb-4"><h2 className="admin-section-title">Lọc theo phạm vi</h2></div>
@@ -60,25 +58,14 @@ export default async function RemoteFixedPage({ searchParams }: { searchParams: 
     </section>
   </>;
 
-  const [result, gameplayFields, active, defaults] = await Promise.all([
+  const [result, active, defaults] = await Promise.all([
     adminApi.remoteFixedVersions(queryString({ page, pageSize: 20, mapId, difficulty })),
-    adminApi.remoteGameplayFields(),
     adminApi.remoteFixedVersions(queryString({ page: 1, pageSize: 100, mapId, difficulty, activeOnly: "true" })),
     adminApi.unityBalanceDefaults(),
   ]);
   const defaultProfiles = defaults.available && (!gameVersion || gameVersion === defaults.gameVersion)
     ? (defaults.profiles ?? []).filter((profile) => profile && (!mapId || profile.mapId === mapId) && (!difficulty || profile.difficulty === difficulty))
     : [];
-  const scopeQuery = queryString({ mapId, difficulty, gameVersion });
-  if (creating) {
-    const copyVersion = param(raw.copy);
-    const copy = copyVersion ? await adminApi.remoteFixedVersion(copyVersion) : null;
-    return <>
-    <Link href={`/admin/remote-fixed${scopeQuery}`} className="mb-4 inline-block text-sm text-red-300">← Danh sách cấu hình</Link>
-    <PageHeader title="Tạo cấu hình trận" />
-    <Panel><RemoteFixedCreateForm gameplayFields={gameplayFields} content={content} initialScope={{ mapId: copy?.mapId ?? mapId, difficulty: copy?.difficulty ?? difficulty, gameVersion }} copySnapshot={copy?.snapshotJson} /></Panel>
-    </>;
-  }
   const inspectActive = status.remoteFixedEnabled && (!!gameVersion || !status.gameplayTestEnabled);
   const activeDetails = inspectActive
     ? await Promise.all(active.items.map((item) => adminApi.remoteFixedVersion(item.version)))

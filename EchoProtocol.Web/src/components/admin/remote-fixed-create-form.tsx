@@ -1,10 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { RemoteGameplayField } from "@/lib/types/profile-tuning";
 import type { MatchContent } from "@/lib/types/operations";
+import type { SalvageRules } from "@/lib/types/admin";
 import { MatchContentSummary } from "./match-content-summary";
+import { SalvageRulesForm } from "./salvage-rules-form";
 import { difficultyLabel, gameplayGroupLabel, gameplayLabel, mapLabel, minionAttackDamage } from "@/lib/utils/game-labels";
 
 const initial = {
@@ -18,8 +20,12 @@ const fields = [
   ["roamSpeed", "Tốc độ lang thang", .5, 20], ["trackSpeed", "Tốc độ theo dấu", .5, 25],
 ] as const;
 
-export function RemoteFixedCreateForm({ gameplayFields, content, initialScope, copySnapshot }: { gameplayFields: RemoteGameplayField[]; content: MatchContent; initialScope?: { mapId: string; difficulty: string; gameVersion: string }; copySnapshot?: string }) {
+const salvageMap = "Salvage_SciFi";
+
+export function RemoteFixedCreateForm({ gameplayFields, content, initialScope, copySnapshot, salvageDefaults }: { gameplayFields: RemoteGameplayField[]; content: MatchContent; initialScope?: { mapId: string; difficulty: string; gameVersion: string }; copySnapshot?: string; salvageDefaults: SalvageRules }) {
   const router = useRouter();
+  const formId = useId();
+  const salvageFormId = `${formId}-salvage`;
   const [copy] = useState(() => {
     if (!copySnapshot) return null;
     try {
@@ -36,6 +42,7 @@ export function RemoteFixedCreateForm({ gameplayFields, content, initialScope, c
   });
   const initialBuild = copy?.content?.gameVersion ?? initialScope?.gameVersion;
   const [version, setVersion] = useState("");
+  const [isSalvage, setIsSalvage] = useState(initialScope?.mapId === salvageMap);
   const [variantIndex, setVariantIndex] = useState(Math.max(0, content.entries.findIndex((entry) => entry.map === initialScope?.mapId)));
   const variant = content.entries[variantIndex];
   const mapId = variant?.map;
@@ -88,32 +95,37 @@ export function RemoteFixedCreateForm({ gameplayFields, content, initialScope, c
     finally { setBusy(false); }
   }
 
-  return <form onSubmit={submit} className="grid gap-5" onInvalidCapture={(event) => {
-    const section = event.target instanceof HTMLElement ? event.target.closest("details") : null;
-    if (section) section.open = true;
-  }}>
-    {copy && <p className="muted text-sm">Đã sao chép thông số. Hãy nhập mã mới và xác nhận phạm vi trước khi lưu.</p>}
+  return <div className="grid gap-5">
+    {copy && !isSalvage && <p className="muted text-sm">Đã sao chép thông số. Hãy nhập mã mới và xác nhận phạm vi trước khi lưu.</p>}
     <div className="grid gap-3 md:grid-cols-3">
-      <label className="admin-field">Mã cấu hình<input className="input" required maxLength={80} value={version} onChange={(e) => setVersion(e.target.value)} /></label>
-      <label className="admin-field">Bản đồ<select className="input" value={variantIndex}
+      <label className="admin-field">Mã cấu hình<input className="input" name="version" form={isSalvage ? salvageFormId : formId}
+        required maxLength={80} pattern={isSalvage ? "[A-Za-z0-9][A-Za-z0-9._\\-]*" : undefined} value={version} onChange={(e) => setVersion(e.target.value)} /></label>
+      <label className="admin-field">Bản đồ<select className="input" value={isSalvage ? salvageMap : variantIndex}
         onChange={(e) => {
-          if (e.target.value === "Salvage_SciFi") {
-            router.push("/admin/remote-fixed?mapId=Salvage_SciFi&create=1");
-            return;
+          const next = e.target.value;
+          setIsSalvage(next === salvageMap);
+          if (next !== salvageMap && Number(next) !== variantIndex) {
+            setVariantIndex(Number(next));
+            setOverrides({});
           }
-          setVariantIndex(Number(e.target.value));
-          setOverrides({});
         }}>
         {content.entries.map((entry, index) => <option key={index} value={index}>{mapLabel(entry.map)}</option>)}
-        <option value="Salvage_SciFi">Cơ sở nghiên cứu · Thu hồi</option>
+        <option value={salvageMap}>Cơ sở nghiên cứu · Thu hồi</option>
       </select></label>
-      <label className="admin-field">Độ khó<select className="input" value={difficulty} onChange={(e) => setDifficulty(e.target.value)}>
+      <label className="admin-field">Độ khó<select className="input" disabled={isSalvage} value={isSalvage ? "NORMAL" : difficulty} onChange={(e) => setDifficulty(e.target.value)}>
         {content.difficulties.map((level) => <option key={level} value={level}>{difficultyLabel(level)}</option>)}
       </select></label>
-      <label className="admin-field">Bản game tương thích<select required className="input" value={gameVersion} onChange={(e) => setGameVersion(e.target.value)}>
+      {!isSalvage && <label className="admin-field">Bản game tương thích<select form={formId} required className="input" value={gameVersion} onChange={(e) => setGameVersion(e.target.value)}>
         {content.gameVersions.map((build) => <option key={build}>{build}</option>)}
-      </select></label>
+      </select></label>}
     </div>
+    <div hidden={!isSalvage}>
+      <SalvageRulesForm initial={salvageDefaults} formId={salvageFormId} />
+    </div>
+    <form id={formId} onSubmit={submit} className={isSalvage ? "hidden" : "grid gap-5"} onInvalidCapture={(event) => {
+      const section = event.target instanceof HTMLElement ? event.target.closest("details") : null;
+      if (section) section.open = true;
+    }}>
     {variant && <MatchContentSummary {...variant} gameVersion={gameVersion} difficulty={difficulty} />}
     {[{ title: "Người chơi", start: 0, end: 4 }, { title: "Kẻ săn đuổi", start: 4, end: 6 }, { title: "Quái phụ", start: 6, end: 8 }].map((group) =>
       <fieldset key={group.title} className="rounded border border-[var(--line)] p-4"><legend className="px-2 font-semibold">{group.title}</legend><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -140,5 +152,6 @@ export function RemoteFixedCreateForm({ gameplayFields, content, initialScope, c
       </fieldset>)}
     </details>
     <div><button className="button" disabled={busy || !!relayError}>{busy ? "Đang tạo…" : "Tạo cấu hình"}</button>{message && <p role="status" className="mt-3 text-sm">{message}</p>}</div>
-  </form>;
+    </form>
+  </div>;
 }
