@@ -65,6 +65,7 @@ namespace EchoProtocol.Tests.EditMode.Controls
             try
             {
                 typeof(SalvageHUD).GetMethod("Awake", instanceMethod).Invoke(hud, null);
+                root.transform.Find("SalvageTerminal").gameObject.SetActive(true);
                 typeof(SalvageHUD).GetMethod("Feedback", instanceMethod).Invoke(hud, new object[] { "Cả đội cần ở căn cứ để khởi hành." });
                 var labels = root.GetComponentsInChildren<Text>(true);
                 Assert.That(labels.Select(label => label.text), Does.Contain("NHIỆM VỤ THU HỒI"));

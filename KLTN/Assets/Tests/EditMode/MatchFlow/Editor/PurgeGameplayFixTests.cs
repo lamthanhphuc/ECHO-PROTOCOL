@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using EchoProtocol.Networking;
+using EchoProtocol.Settings;
 using Fusion;
 using NUnit.Framework;
 using Assert = NUnit.Framework.Assert;
@@ -100,7 +101,8 @@ public sealed class PurgeGameplayFixTests
             furnaces[0] = new HuntFurnaceState { Fuel = 1, AlienSlot = 2 };
             entities[1] = new HuntEntityState { Carrier = PlayerRef.None, Stage = (int)AlienStage.OnPan };
             entities[held] = new HuntEntityState { Carrier = player, Stage = 2 };
-            Assert.That(furnace.InteractionPrompt, Does.Contain("CHÂM LỬA"));
+            Assert.That(furnace.InteractionPrompt,
+                Does.Contain(GameLanguage.Choose("Châm lửa đốt Alien", "Ignite the furnace")));
             Assert.That(mission.Act(player, owner.transform, -1, 0), Is.True);
             Assert.That(furnaces[0].BurnRemaining, Is.GreaterThan(0f));
             Assert.That(entities[1].Stage, Is.EqualTo((int)AlienStage.Burning));
