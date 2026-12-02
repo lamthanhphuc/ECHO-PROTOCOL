@@ -1,6 +1,8 @@
 using System;
 using System.IO;
+using System.Reflection;
 using NUnit.Framework;
+using UnityEngine;
 
 namespace EchoProtocol.Networking.Tests
 {
@@ -56,9 +58,36 @@ namespace EchoProtocol.Networking.Tests
             Assert.That(binding, Is.GreaterThanOrEqualTo(0));
             Assert.That(preMatch, Is.GreaterThan(binding));
             StringAssert.Contains("TryStageBackendPreMatch(matchId, decision)", lobby);
-            StringAssert.Contains("StageV02PreMatchAsync(_preMatchCancellation.Token)", lobby);
+            StringAssert.Contains("StageV02PreMatchAsync(selectedScene, _preMatchCancellation.Token)", lobby);
             StringAssert.Contains("ClearStagedV02PreMatch()", lobby);
             StringAssert.Contains("CancelMatchStartGate()", lobby);
+        }
+
+        [TestCase("SciFi", "Normal", "Adaptive", "Adaptive")]
+        [TestCase("SciFi", "Normal", "Fixed", "Fixed")]
+        [TestCase("SciFi", "Hard", "Adaptive", "Fixed")]
+        [TestCase("Scene_A", "Normal", "Adaptive", "Fixed")]
+        [TestCase("Salvage_SciFi", "Normal", "Adaptive", "Fixed")]
+        public void StartResolvesRequestedModeForTheDestination(string scene, string difficulty, string requested, string expected)
+        {
+            var runtime = Type.GetType("EchoProtocol.Networking.Authority.MatchAuthorityRuntime, Assembly-CSharp", true);
+            var instance = new GameObject("AED destination scene test");
+            instance.SetActive(false);
+            try
+            {
+                var authority = instance.AddComponent(runtime);
+                var setMode = runtime.GetMethod("RequestScenarioResolutionMode");
+                var setDifficulty = runtime.GetMethod("RequestDifficulty");
+                setMode.Invoke(authority, new[] { Enum.Parse(setMode.GetParameters()[0].ParameterType, requested), null, null });
+                setDifficulty.Invoke(authority, new[] { Enum.Parse(setDifficulty.GetParameters()[0].ParameterType, difficulty) });
+                var resolve = runtime.GetMethod("RequestedScenarioResolutionModeForScene", BindingFlags.Instance | BindingFlags.NonPublic);
+                Assert.That(resolve.Invoke(authority, new object[] { "Lobby" }).ToString(), Is.EqualTo("Fixed"));
+                Assert.That(resolve.Invoke(authority, new object[] { scene }).ToString(), Is.EqualTo(expected));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(instance);
+            }
         }
 
         [Test]

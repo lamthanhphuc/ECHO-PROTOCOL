@@ -366,7 +366,7 @@ namespace EchoProtocol.Networking
                 if (salvage) authority.RequestScenarioResolutionMode(ScenarioResolutionMode.Fixed);
                 // Adaptive QA must pin the same policy and data isolation as release matches.
                 bool automaticMode = RequiresAutomaticBalance(Debug.isDebugBuild, salvage,
-                    authority.RequestedScenarioResolutionMode);
+                    authority.RequestedScenarioResolutionModeForScene(selectedScene));
                 if (automaticMode)
                 {
                     var prepared = await authority.PrepareAutomaticBalanceAsync(selectedScene);
@@ -381,7 +381,7 @@ namespace EchoProtocol.Networking
                     settings?.ConfigureAutomaticAdaptive(adaptive);
                 }
                 var needsSnapshot =
-                    authority.RequestedScenarioResolutionMode ==
+                    authority.RequestedScenarioResolutionModeForScene(selectedScene) ==
                         ScenarioResolutionMode.Adaptive;
                 if (needsSnapshot)
                 {
@@ -497,7 +497,7 @@ namespace EchoProtocol.Networking
                             $"version={decision.config.scenarioConfigVersion} " +
                             $"budget={decision.config.supportItemBudget}");
                     }
-                    await authority.StageV02PreMatchAsync(_preMatchCancellation.Token);
+                    await authority.StageV02PreMatchAsync(selectedScene, _preMatchCancellation.Token);
                     if (decision.IsManaged && !decision.usedFixedFallback && !authority.HasStagedV02PreMatch &&
                         (settings.PacingV02GameplayEnabled || decision.preMatchRule == "AED-PRE-030-BOTH-HIGH-INCREASE"))
                     {
@@ -535,7 +535,7 @@ namespace EchoProtocol.Networking
                 {
                     var session = runner.SessionInfo;
                     var key = MatchAuthorityRuntime.ScenarioResolutionModeSessionProperty;
-                    var selectedMode = authority.RequestedScenarioResolutionMode == ScenarioResolutionMode.Adaptive
+                    var selectedMode = authority.RequestedScenarioResolutionModeForScene(selectedScene) == ScenarioResolutionMode.Adaptive
                         ? "ADAPTIVE" : "FIXED";
                     bool alreadyPublished = session.IsValid && session.Properties != null &&
                         session.Properties.TryGetValue(key, out var currentMode) &&
@@ -583,7 +583,7 @@ namespace EchoProtocol.Networking
                     return;
                 }
                 bool useRemoteFixed =
-                    authority.RequestedScenarioResolutionMode == ScenarioResolutionMode.Fixed
+                    authority.RequestedScenarioResolutionModeForScene(selectedScene) == ScenarioResolutionMode.Fixed
                     && (selectedScene == GameSceneName
                         || selectedScene == LobbyMapCatalog.ExplorationScene
                         || (_useRemoteFixedBalanceTest && selectedScene == AlienHuntMission.SceneName));

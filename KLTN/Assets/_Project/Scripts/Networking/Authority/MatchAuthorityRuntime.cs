@@ -764,8 +764,10 @@ namespace EchoProtocol.Networking.Authority
         public bool HasLocalReward => LastLocalReward != null;
         public event Action<RewardMeResponseDto> LocalRewardUpdated;
         public ScenarioResolutionMode RequestedScenarioResolutionMode =>
-            AllowsAdaptiveScenario(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name, Difficulty)
-                ? requestedScenarioResolutionMode : ScenarioResolutionMode.Fixed;
+            RequestedScenarioResolutionModeForScene(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name);
+
+        internal ScenarioResolutionMode RequestedScenarioResolutionModeForScene(string scene) =>
+            AllowsAdaptiveScenario(scene, Difficulty) ? requestedScenarioResolutionMode : ScenarioResolutionMode.Fixed;
 
         public static bool AllowsAdaptiveScenario(string scene, MatchDifficulty difficulty) =>
             scene == LobbyManager.GameSceneName && difficulty == MatchDifficulty.Normal;
@@ -2540,8 +2542,9 @@ namespace EchoProtocol.Networking.Authority
                 !runner.IsServer || !runner.SessionInfo.IsValid)
                 return (false, "Authoritative room is unavailable.");
 
-            if (useRemoteFixed &&
-                requestedScenarioResolutionMode != ScenarioResolutionMode.Fixed)
+            var mapId = LobbyMapCatalog.SceneName(LobbyMapCatalog.RoomGameMode(runner), LobbyMapCatalog.Selected(runner));
+            var mode = RequestedScenarioResolutionModeForScene(mapId);
+            if (useRemoteFixed && mode != ScenarioResolutionMode.Fixed)
                 return (false, "Remote Fixed requires FIXED mode.");
 
             var matchId = MatchId;
@@ -2557,10 +2560,9 @@ namespace EchoProtocol.Networking.Authority
                 Debug.LogWarning("[Salvage] Development gameplay test: backend match start skipped; no account results or match telemetry.");
                 return (true, string.Empty);
             }
-            var mapId = LobbyMapCatalog.SceneName(LobbyMapCatalog.RoomGameMode(runner), LobbyMapCatalog.Selected(runner));
             var difficulty = requestedDifficulty.ToString().ToUpperInvariant();
             bool automaticAdaptive = !salvage && AllowsAdaptiveScenario(mapId, requestedDifficulty) &&
-                UseAdaptiveStart(HasAutomaticBalance, Debug.isDebugBuild, requestedScenarioResolutionMode);
+                UseAdaptiveStart(HasAutomaticBalance, Debug.isDebugBuild, mode);
             var result = !salvage && (useRemoteFixed || HasAutomaticBalance || automaticAdaptive)
                 ? await _api.StartV2Async(matchId, mapId, difficulty, automaticAdaptive)
                 : await _api.StartAsync(matchId, mapId, difficulty, supportsSalvageDaily: salvage);

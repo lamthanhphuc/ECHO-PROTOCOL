@@ -55,14 +55,18 @@ namespace EchoProtocol.Networking.Authority
             ? _v02Configuration?.cabinetAmbushEnabled == true
             : ScenarioConfigAuthorityRuntime.Instance?.RuntimeSettings?.CabinetAmbushEnabled == true;
 
-        private bool V02GameplayActive => !V02DecisionsFrozen && IsHostBinding && RequestedScenarioResolutionMode == ScenarioResolutionMode.Adaptive &&
+        private bool V02GameplayActive => CanRunV02Gameplay(RequestedScenarioResolutionMode);
+
+        private bool CanRunV02Gameplay(ScenarioResolutionMode mode) =>
+            !V02DecisionsFrozen && IsHostBinding && mode == ScenarioResolutionMode.Adaptive &&
             Difficulty == MatchDifficulty.Normal && ScenarioConfigAuthorityRuntime.Instance?.RuntimeSettings?.PacingV02GameplayEnabled == true;
 
-        public async Task StageV02PreMatchAsync(CancellationToken cancellation)
+        public async Task StageV02PreMatchAsync(string targetScene, CancellationToken cancellation)
         {
-            if (!V02GameplayActive)
+            var mode = RequestedScenarioResolutionModeForScene(targetScene);
+            if (!CanRunV02Gameplay(mode))
             {
-                V02Log("PREMATCH_HOLD", $"HOLD_GAMEPLAY_INACTIVE host={IsHostBinding} mode={RequestedScenarioResolutionMode} difficulty={Difficulty} enabled={ScenarioConfigAuthorityRuntime.Instance?.RuntimeSettings?.PacingV02GameplayEnabled}");
+                V02Log("PREMATCH_HOLD", $"HOLD_GAMEPLAY_INACTIVE host={IsHostBinding} mode={mode} difficulty={Difficulty} enabled={ScenarioConfigAuthorityRuntime.Instance?.RuntimeSettings?.PacingV02GameplayEnabled}");
                 return;
             }
             if (!AEDV02SceneSource.TryLoad(out _, out var scene))
@@ -131,7 +135,9 @@ namespace EchoProtocol.Networking.Authority
             if (MatchId != match || cancellation.IsCancellationRequested) return;
             var request = BuildV02Request(AEDV02Plan.Normal(), plan, 0, AEDV02DecisionPoint.PRE_MATCH, 0, "CORE_COLLECTION", null, scene);
             var approval = await RequestV02ApprovalAsync(match, request);
-            if (cancellation.IsCancellationRequested || !V02GameplayActive || MatchId != match || request.rosterIdentity != AEDv2RosterIdentity)
+            if (cancellation.IsCancellationRequested ||
+                !CanRunV02Gameplay(RequestedScenarioResolutionModeForScene(targetScene)) ||
+                MatchId != match || request.rosterIdentity != AEDv2RosterIdentity)
             { QueueV02Abort(match, request); return; }
             if (approval?.approvalStatus != "APPROVED") return;
             _v02StagedRequest = request; _v02StagedApproval = approval;
