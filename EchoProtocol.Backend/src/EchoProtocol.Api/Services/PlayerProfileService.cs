@@ -57,6 +57,9 @@ public sealed class PlayerProfileService : IPlayerProfileService
                 })
                 .FirstOrDefaultAsync(cancellationToken);
 
+        int level = Math.Min(profile.Level, ProgressionCurveV3.LevelCap);
+        bool atCap = level == ProgressionCurveV3.LevelCap;
+        bool usesCurveV3 = profile.LevelCurveVersion == ProgressionCurveV3.Version;
         return ServiceResult<PlayerProfileResponse>.Success(new PlayerProfileResponse
         {
             UserId = profile.UserId,
@@ -64,18 +67,16 @@ public sealed class PlayerProfileService : IPlayerProfileService
             TotalMatches = profile.TotalMatches,
             TotalWins = profile.TotalWins,
             ExperiencePoints = profile.ExperiencePoints,
-            Level = profile.Level,
+            Level = level,
             LifetimeExperiencePoints = profile.LifetimeExperiencePoints,
             LevelCurveVersion = profile.LevelCurveVersion,
-            LevelCap = profile.LevelCurveVersion == ProgressionCurveV3.Version ? ProgressionCurveV3.LevelCap : 0,
+            LevelCap = ProgressionCurveV3.LevelCap,
             CosmeticRewards = await ProgressionCosmeticService.ReadAsync(_db, userId, cancellationToken),
-            LevelUnlocks = await LevelUnlockService.ReadAsync(_db, userId, profile.Level,
+            LevelUnlocks = await LevelUnlockService.ReadAsync(_db, userId, level,
                 profile.ExperiencePoints, profile.LevelCurveVersion, cancellationToken),
-            ExperienceInLevel = profile.LevelCurveVersion == ProgressionCurveV3.Version
-                ? (profile.Level >= ProgressionCurveV3.LevelCap ? 0 : profile.ExperiencePoints - ProgressionCurveV3.Threshold(profile.Level))
-                : profile.ExperiencePoints % 500,
-            ExperienceRequiredForNextLevel = profile.LevelCurveVersion == ProgressionCurveV3.Version
-                ? (profile.Level >= ProgressionCurveV3.LevelCap ? 0 : ProgressionCurveV3.RequiredForNextLevel(profile.Level)) : 500,
+            ExperienceInLevel = atCap ? 0 : usesCurveV3
+                ? profile.ExperiencePoints - ProgressionCurveV3.Threshold(level) : profile.ExperiencePoints % 500,
+            ExperienceRequiredForNextLevel = atCap ? 0 : usesCurveV3 ? ProgressionCurveV3.RequiredForNextLevel(level) : 500,
             WalletBalance = profile.WalletBalance,
             RecentMatch = await LatestAsync(activity),
             LatestWin = await LatestAsync(activity.Where(player =>

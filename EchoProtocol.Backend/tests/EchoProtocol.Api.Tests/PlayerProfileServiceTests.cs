@@ -38,6 +38,28 @@ public sealed class PlayerProfileServiceTests
     }
 
     [Fact, Trait("Category", "M4ProfileUnit")]
+    public async Task ProfileAtCapKeepsHistoricalExperienceAndHasNoNextLevel()
+    {
+        await using var harness = await ProfileHarness.CreateAsync();
+        var profile = await harness.Db.PlayerProfiles.SingleAsync(item => item.UserId == harness.FirstUserId);
+        profile.Level = 25;
+        profile.LevelCurveVersion = ProgressionCurveV3.Version;
+        profile.ExperiencePoints = ProgressionCurveV3.Threshold(25);
+        profile.LifetimeExperiencePoints = profile.ExperiencePoints + 500;
+        await harness.Db.SaveChangesAsync();
+
+        var result = await harness.Service.GetCurrentAsync(harness.FirstUserId);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(12, result.Data!.Level);
+        Assert.Equal(12, result.Data.LevelCap);
+        Assert.Equal(profile.ExperiencePoints, result.Data.ExperiencePoints);
+        Assert.Equal(profile.LifetimeExperiencePoints, result.Data.LifetimeExperiencePoints);
+        Assert.Equal(0, result.Data.ExperienceInLevel);
+        Assert.Equal(0, result.Data.ExperienceRequiredForNextLevel);
+    }
+
+    [Fact, Trait("Category", "M4ProfileUnit")]
     public async Task ControllerWithoutUserIdClaimReturnsUnauthorized()
     {
         await using var harness = await ProfileHarness.CreateAsync();

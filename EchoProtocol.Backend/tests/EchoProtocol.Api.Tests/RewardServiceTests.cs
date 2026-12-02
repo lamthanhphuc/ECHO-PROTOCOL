@@ -571,7 +571,7 @@ public sealed class RewardServiceTests
     }
 
     [Fact]
-    public async Task RealRewardGrantsMilestoneCosmeticsButTestOnlyCannotGrantThem()
+    public async Task RewardsDoNotGrantRetiredCosmeticsAndKeepExistingExperience()
     {
         foreach (bool testOnly in new[] { false, true })
         {
@@ -581,7 +581,9 @@ public sealed class RewardServiceTests
             await harness.Db.SaveChangesAsync();
             Assert.True((await harness.Service.ProcessAsync(harness.MatchId)).IsSuccess);
             Assert.True((await harness.Service.ProcessAsync(harness.MatchId)).Data!.IsReplay);
-            Assert.Equal(testOnly ? 0 : 8, await harness.Db.ProgressionCosmeticGrants.CountAsync());
+            Assert.Empty(await harness.Db.ProgressionCosmeticGrants.ToListAsync());
+            Assert.All(await harness.Db.PlayerProfiles.ToListAsync(),
+                profile => Assert.True(profile.ExperiencePoints >= ProgressionCurveV3.Threshold(30)));
         }
     }
 

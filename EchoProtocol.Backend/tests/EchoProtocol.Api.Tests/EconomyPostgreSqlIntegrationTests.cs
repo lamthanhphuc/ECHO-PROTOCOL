@@ -13,7 +13,7 @@ namespace EchoProtocol.Api.Tests;
 public sealed partial class MatchResultPostgreSqlIntegrationTests
 {
     [Fact, Trait("Category", "M4PostgreSqlIntegration")]
-    public async Task ConcurrentCosmeticCatchupAndEquipGrantEveryMilestoneOnceWithoutChargingWallet()
+    public async Task ConcurrentCosmeticEquipPreservesOwnedRewardWithoutGrantingRetiredMilestones()
     {
         await using var scope = await PostgresScope.CreateAsync();
         var seed = await scope.SeedRewardMatchAsync();
@@ -21,6 +21,8 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         {
             var profile = await db.PlayerProfiles.SingleAsync(p => p.UserId == seed.HostId);
             profile.Level = 30; profile.ExperiencePoints = ProgressionCurveV3.Threshold(30);
+            db.ProgressionCosmeticGrants.Add(new ProgressionCosmeticGrant
+                { UserId = seed.HostId, RewardKey = "level15_badge", GrantedAtUtc = Now.UtcDateTime });
             await db.SaveChangesAsync();
         }
         async Task<ServiceResult<ProgressionCosmeticResponse[]>> Grant()
@@ -31,7 +33,7 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         var replies = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Grant()));
         Assert.All(replies, reply => Assert.True(reply.IsSuccess, reply.Message));
         await using var verify = scope.CreateDbContext();
-        Assert.Equal(4, await verify.ProgressionCosmeticGrants.CountAsync());
+        Assert.Equal(1, await verify.ProgressionCosmeticGrants.CountAsync());
         Assert.Single(await verify.ProgressionCosmeticGrants.Where(g => g.Equipped).ToListAsync());
         Assert.Equal(100, (await verify.Wallets.SingleAsync(w => w.UserId == seed.HostId)).Balance);
         Assert.Empty(await verify.WalletTransactions.ToListAsync());

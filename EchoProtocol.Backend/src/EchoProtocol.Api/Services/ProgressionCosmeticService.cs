@@ -20,7 +20,8 @@ public static class ProgressionCosmeticService
     {
         var owned = await db.ProgressionCosmeticGrants.AsNoTracking().Where(g => g.UserId == userId)
             .ToDictionaryAsync(g => g.RewardKey, ct);
-        return Catalog.Select(item => owned.TryGetValue(item.RewardKey, out var grant)
+        return Catalog.Where(item => item.RequiredLevel <= ProgressionCurveV3.LevelCap || owned.ContainsKey(item.RewardKey))
+            .Select(item => owned.TryGetValue(item.RewardKey, out var grant)
             ? item with { Owned = true, Equipped = grant.Equipped, GrantedAtUtc = grant.GrantedAtUtc } : item).ToArray();
     }
 
@@ -31,7 +32,8 @@ public static class ProgressionCosmeticService
         var existing = await db.ProgressionCosmeticGrants.Where(g => g.UserId == userId).ToListAsync(ct);
         var owned = existing.Select(g => g.RewardKey).ToHashSet(StringComparer.Ordinal);
         owned.UnionWith(db.ProgressionCosmeticGrants.Local.Where(g => g.UserId == userId).Select(g => g.RewardKey));
-        var rewards = Catalog.Where(item => item.RequiredLevel <= level && !owned.Contains(item.RewardKey)).ToArray();
+        var rewards = Catalog.Where(item => item.RequiredLevel <= Math.Min(level, ProgressionCurveV3.LevelCap)
+            && !owned.Contains(item.RewardKey)).ToArray();
         foreach (var reward in rewards)
             db.ProgressionCosmeticGrants.Add(new ProgressionCosmeticGrant
                 { UserId = userId, RewardKey = reward.RewardKey, GrantedAtUtc = now });
@@ -53,7 +55,7 @@ public static class ProgressionCosmeticService
         if (profile is null)
             return ServiceResult<ProgressionCosmeticResponse[]>.Failure("Profile not found", ErrorCodes.PlayerProfileNotFound);
         await db.Entry(profile).ReloadAsync(ct);
-        if (equip?.RewardKey is not null && Catalog.Single(c => c.RewardKey == equip.RewardKey).RequiredLevel > profile.Level &&
+        if (equip?.RewardKey is not null && Catalog.Single(c => c.RewardKey == equip.RewardKey).RequiredLevel > Math.Min(profile.Level, ProgressionCurveV3.LevelCap) &&
             !await db.ProgressionCosmeticGrants.AnyAsync(g => g.UserId == userId && g.RewardKey == equip.RewardKey, ct))
             return ServiceResult<ProgressionCosmeticResponse[]>.Failure("Cosmetic level not reached", ErrorCodes.ShopLevelRequired);
         await StageEligibleAsync(db, userId, profile.Level, now, ct);

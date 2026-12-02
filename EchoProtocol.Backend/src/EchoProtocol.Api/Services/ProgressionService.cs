@@ -65,10 +65,12 @@ public sealed class ProgressionService : IProgressionService
                 var totalMatches = checked(profile.TotalMatches + (allocation.CountsAsMatch ? 1 : 0));
                 var totalWins = checked(profile.TotalWins + (allocation.CountsAsWin ? 1 : 0));
                 var experiencePoints = checked(profile.ExperiencePoints + allocation.ExperiencePoints);
-                var level = profile.LevelCurveVersion == ProgressionCurveV3.Version
+                var previousLevel = Math.Min(profile.Level, ProgressionCurveV3.LevelCap);
+                var calculatedLevel = profile.LevelCurveVersion == ProgressionCurveV3.Version
                     ? Math.Max(profile.Level, ProgressionCurveV3.GetLevel(experiencePoints))
                     : _policy.GetLevel(experiencePoints);
-                if (level < profile.Level || level < 1 || totalWins > totalMatches)
+                var level = Math.Min(calculatedLevel, ProgressionCurveV3.LevelCap);
+                if (level < previousLevel || level < 1 || totalWins > totalMatches)
                 {
                     throw new InvalidOperationException(
                         "Progression policy produced an invalid level or win count.");

@@ -37,11 +37,13 @@ public sealed partial class AdminQueryService
         long xp, lifetime;
         try { xp = checked(profile.ExperiencePoints + request.Amount); lifetime = checked(profile.LifetimeExperiencePoints + request.Amount); }
         catch (OverflowException) { return ServiceResult<object>.Failure("XP exceeds supported range", ErrorCodes.ValidationError); }
-        int level = Math.Max(profile.Level, profile.LevelCurveVersion == ProgressionCurveV3.Version
-            ? ProgressionCurveV3.GetLevel(xp) : new ProgressionPolicyV1().GetLevel(xp));
+        int previousLevel = Math.Min(profile.Level, ProgressionCurveV3.LevelCap);
+        int level = Math.Min(ProgressionCurveV3.LevelCap, Math.Max(previousLevel,
+            profile.LevelCurveVersion == ProgressionCurveV3.Version
+                ? ProgressionCurveV3.GetLevel(xp) : new ProgressionPolicyV1().GetLevel(xp)));
         var grant = new AdminExperienceGrant { Id = request.RequestId, UserId = userId, AdminUserId = adminId,
             Amount = request.Amount, ExperienceBefore = profile.ExperiencePoints, ExperienceAfter = xp,
-            LevelBefore = profile.Level, LevelAfter = level, Reason = reason, CreatedAtUtc = DateTime.UtcNow };
+            LevelBefore = previousLevel, LevelAfter = level, Reason = reason, CreatedAtUtc = DateTime.UtcNow };
         profile.ExperiencePoints = xp; profile.LifetimeExperiencePoints = lifetime; profile.Level = level; profile.UpdatedAt = grant.CreatedAtUtc;
         db.AdminExperienceGrants.Add(grant);
         await ProgressionCosmeticService.StageEligibleAsync(db, userId, level, grant.CreatedAtUtc, ct);

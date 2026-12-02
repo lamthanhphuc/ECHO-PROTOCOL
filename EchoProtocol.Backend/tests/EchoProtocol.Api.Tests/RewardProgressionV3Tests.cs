@@ -114,7 +114,8 @@ public sealed class RewardProgressionV3Tests
     [Fact]
     public void EveryLevelBoundaryIsMonotonicAndCapDoesNotOverflow()
     {
-        for (int level = 2; level <= 30; level++)
+        Assert.Equal(12, ProgressionCurveV3.LevelCap);
+        for (int level = 2; level <= ProgressionCurveV3.LevelCap; level++)
         {
             long threshold = ProgressionCurveV3.Threshold(level);
             Assert.Equal(level - 1, ProgressionCurveV3.GetLevel(threshold - 1));
@@ -123,7 +124,7 @@ public sealed class RewardProgressionV3Tests
         }
         Assert.Equal(3850, ProgressionCurveV3.Threshold(10));
         Assert.Equal(40850, ProgressionCurveV3.Threshold(30));
-        Assert.Equal(30, ProgressionCurveV3.GetLevel(long.MaxValue));
+        Assert.Equal(12, ProgressionCurveV3.GetLevel(long.MaxValue));
     }
 
     [Theory]
@@ -131,7 +132,7 @@ public sealed class RewardProgressionV3Tests
     [InlineData(7)]
     [InlineData(30)]
     [InlineData(35)]
-    public void DelayedV2GrantUsesMigratedProfileCurveAndNeverDowngradesLegacyLevel(int level)
+    public void DelayedV2GrantUsesProfileCurveAndCapsLegacyLevelWithoutLosingExperience(int level)
     {
         var match = Match(1, 0);
         var profile = new PlayerProfile { Level = level, LevelCurveVersion = "LEVEL_V3",
@@ -139,7 +140,7 @@ public sealed class RewardProgressionV3Tests
         var result = new ProgressionService(new ProgressionPolicyV2(new RewardConfiguration()))
             .Calculate(match, new Dictionary<Guid, PlayerProfile> { [match.Players[0].UserId] = profile });
         Assert.True(result.IsSuccess, result.Message);
-        Assert.Equal(level, result.Data!.Single().Level);
+        Assert.Equal(Math.Min(level, 12), result.Data!.Single().Level);
         Assert.Equal(91, result.Data!.Single().ExperiencePointsAwarded);
     }
 }

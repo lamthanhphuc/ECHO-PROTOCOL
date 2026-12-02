@@ -11,11 +11,13 @@ namespace EchoProtocol.Api.Tests;
 public sealed partial class ScenarioServiceTests
 {
     [Fact]
-    public async Task CosmeticCatchupIsIdempotentPreservesWalletAndEquippingRequiresTheCorrectMilestone()
+    public async Task RetiredCosmeticsKeepOwnedGrantsAndDoNotIssueNewOnes()
     {
         await using var f = await Fixture.CreateAsync();
         f.Db.PlayerProfiles.Add(new PlayerProfile { Id = Guid.NewGuid(), UserId = f.PlayerId,
             Level = 19, LevelCurveVersion = "LEVEL_V3", ExperiencePoints = ProgressionCurveV3.Threshold(19), CreatedAt = Now, UpdatedAt = Now });
+        f.Db.ProgressionCosmeticGrants.Add(new ProgressionCosmeticGrant
+            { UserId = f.PlayerId, RewardKey = "level15_badge", GrantedAtUtc = Now });
         await f.Db.SaveChangesAsync();
         var first = await ProgressionCosmeticService.ReconcileAsync(f.Db, f.PlayerId, Now, default);
         Assert.True(first.IsSuccess, first.Message);
@@ -33,7 +35,7 @@ public sealed partial class ScenarioServiceTests
         await f.Db.SaveChangesAsync();
         Assert.True((await ProgressionCosmeticService.ReconcileAsync(f.Db, f.PlayerId, Now.AddHours(1), default)).IsSuccess);
         Assert.True((await ProgressionCosmeticService.ReconcileAsync(f.Db, f.PlayerId, Now.AddHours(2), default)).IsSuccess);
-        Assert.Equal(4, await f.Db.ProgressionCosmeticGrants.CountAsync());
+        Assert.Equal(1, await f.Db.ProgressionCosmeticGrants.CountAsync());
         Assert.True((await f.Db.ProgressionCosmeticGrants.SingleAsync(g => g.RewardKey == "level15_badge")).Equipped);
         Assert.Equal(Now, (await f.Db.ProgressionCosmeticGrants.SingleAsync(g => g.RewardKey == "level15_badge")).GrantedAtUtc);
         Assert.Empty(await f.Db.WalletTransactions.ToListAsync());

@@ -252,7 +252,7 @@ public sealed class RewardService : IRewardService
                 var balanceBefore = wallet.Balance;
                 var balanceAfter = balancesAfter[userId];
                 var progression = testOnly ? null : progressionByUser![userId];
-                var levelBefore = profiles[userId].Level;
+                var levelBefore = Math.Min(profiles[userId].Level, ProgressionCurveV3.LevelCap);
                 var levelAfter = progression?.Level ?? levelBefore;
                 var cosmetics = !testOnly ? await ProgressionCosmeticService.StageEligibleAsync(
                     _db, userId, levelAfter, now, cancellationToken) : [];
@@ -405,9 +405,9 @@ public sealed class RewardService : IRewardService
             BalanceAfter = ledger.BalanceAfter,
             ExperiencePointsAwarded = grant.ExperiencePointsAwarded,
             CurrentExperiencePoints = profile.ExperiencePoints,
-            CurrentLevel = profile.Level,
-            LevelBefore = grant.LevelBefore,
-            LevelAfter = grant.LevelAfter,
+            CurrentLevel = Math.Min(profile.Level, ProgressionCurveV3.LevelCap),
+            LevelBefore = grant.LevelBefore is int before ? Math.Min(before, ProgressionCurveV3.LevelCap) : null,
+            LevelAfter = grant.LevelAfter is int after ? Math.Min(after, ProgressionCurveV3.LevelCap) : null,
             UnlockedItems = JsonSerializer.Deserialize<EchoProtocol.Api.DTOs.Player.LevelUnlockResponse[]>(grant.UnlockedItemsJson) ?? [],
             CosmeticRewards = JsonSerializer.Deserialize<EchoProtocol.Api.DTOs.Player.ProgressionCosmeticResponse[]>(grant.CosmeticRewardsJson) ?? [],
             PolicyVersion = grant.PolicyVersion,
