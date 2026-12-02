@@ -2,6 +2,7 @@ namespace EchoProtocol.Profile
 {
   public static class PlayerProfileSession
   {
+    private const int MaximumAccountLevel = 12;
     public static event System.Action ProfileChanged;
     public static ProgressionCosmeticDto[] CosmeticRewards { get; private set; } = System.Array.Empty<ProgressionCosmeticDto>();
     public static void ApplyCosmetics(ProgressionCosmeticDto[] rewards)
@@ -49,10 +50,10 @@ namespace EchoProtocol.Profile
       ExperiencePoints = profile.experiencePoints;
       LifetimeExperiencePoints = string.IsNullOrEmpty(profile.levelCurveVersion)
         ? profile.experiencePoints : profile.lifetimeExperiencePoints;
-      Level = profile.level;
+      Level = System.Math.Min(profile.level, MaximumAccountLevel);
       ExperienceInLevel = profile.experienceInLevel;
       ExperienceRequiredForNextLevel = profile.experienceRequiredForNextLevel;
-      LevelCap = profile.levelCap;
+      LevelCap = profile.levelCap > 0 ? System.Math.Min(profile.levelCap, MaximumAccountLevel) : MaximumAccountLevel;
       LevelUnlocks = profile.levelUnlocks ?? System.Array.Empty<LevelUnlockDto>();
       // Older servers omit the explicit level progress fields.
       if (string.IsNullOrEmpty(profile.levelCurveVersion) && profile.level == profile.experiencePoints / 500 + 1)

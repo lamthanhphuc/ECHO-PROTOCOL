@@ -37,12 +37,14 @@ namespace EchoProtocol.UI.Auth
     [SerializeField] private string mainMenuSceneName = GameConstants.SceneMainMenu;
 
     private AuthDomain.AuthRuntime _runtime;
+    private RectTransform _utilityRow;
     private bool _busy;
     private bool _startupRestoreRunning;
 
     private void Awake()
     {
       EchoProtocol.UI.IndustrialUiStyle.Controls(transform);
+      AddUtilityButtons();
       ConfigureTypography();
       ConfigureInputField(loginUsernameInput);
       ConfigureInputField(loginPasswordInput);
@@ -50,6 +52,16 @@ namespace EchoProtocol.UI.Auth
       ConfigureInputField(registerUsernameInput);
       ConfigureInputField(registerPasswordInput);
       ConfigureInputField(registerConfirmPasswordInput);
+    }
+
+    private void AddUtilityButtons()
+    {
+      var canvas = GetComponentInParent<Canvas>();
+      if (canvas == null) return;
+      _utilityRow = new GameObject("AuthUtilities", typeof(RectTransform)).GetComponent<RectTransform>();
+      _utilityRow.SetParent(canvas.transform, false);
+      UtilityBarStyle.PositionAtSafeTopRight(_utilityRow, 2f * UtilityBarStyle.ButtonSize + UtilityBarStyle.Gap);
+      UtilityBarStyle.AddAccountButtons(_utilityRow, () => !_busy && !FirstTimeAgreementController.IsVisible);
     }
 
     private void Start()
@@ -70,6 +82,7 @@ namespace EchoProtocol.UI.Auth
 
     private void OnDisable()
     {
+      if (_utilityRow != null) _utilityRow.gameObject.SetActive(false);
       if (loginButton != null) loginButton.onClick.RemoveListener(OnLoginClicked);
       if (goToRegisterButton != null) goToRegisterButton.onClick.RemoveListener(ShowRegisterPanel);
       if (quitButton != null) quitButton.onClick.RemoveListener(QuitGame);
@@ -79,12 +92,22 @@ namespace EchoProtocol.UI.Auth
 
     private void LateUpdate()
     {
+      if (_utilityRow != null)
+      {
+        bool visible = !FirstTimeAgreementController.IsVisible;
+        if (_utilityRow.gameObject.activeSelf != visible) _utilityRow.gameObject.SetActive(visible);
+      }
       SanitizeInputSelection(loginUsernameInput);
       SanitizeInputSelection(loginPasswordInput);
       SanitizeInputSelection(registerEmailInput);
       SanitizeInputSelection(registerUsernameInput);
       SanitizeInputSelection(registerPasswordInput);
       SanitizeInputSelection(registerConfirmPasswordInput);
+    }
+
+    private void OnDestroy()
+    {
+      if (_utilityRow != null) Destroy(_utilityRow.gameObject);
     }
 
     private IEnumerator StartupFlow()

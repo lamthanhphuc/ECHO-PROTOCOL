@@ -249,6 +249,25 @@ namespace EchoProtocol.UI
         private static readonly Color IconColor = IndustrialUiStyle.Accent;
         private static readonly Color CreditsColor = IndustrialUiStyle.Accent;
 
+        internal static void AddAccountButtons(Transform row, System.Func<bool> canOpen)
+        {
+            var website = EnsureButton(row, "WebButton", SettingsIcon.Web, 0f);
+            var settings = EnsureButton(row, "SettingsButton", SettingsIcon.Gear, ButtonSize + Gap);
+            EchoProtocol.Audio.GameAudioRuntime.RegisterButton(website);
+            EchoProtocol.Audio.GameAudioRuntime.RegisterButton(settings);
+            website.onClick.AddListener(() =>
+            {
+                if (canOpen()) Application.OpenURL(WebsiteUrl);
+            });
+            settings.onClick.AddListener(() =>
+            {
+                if (!canOpen()) return;
+                EchoProtocol.Voice.VoiceManager.EnsureExists();
+                var panel = EchoProtocol.Voice.VoiceManager.Instance?.GetComponent<EchoProtocol.Voice.VoiceSettingsPanel>();
+                panel?.OpenFromMainMenu();
+            });
+        }
+
         public static void MainMenu(RectTransform root)
         {
             if (root == null) return;

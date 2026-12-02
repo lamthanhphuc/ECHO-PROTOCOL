@@ -921,7 +921,6 @@ namespace EchoProtocol.UI.MainMenu
       image.color = image.sprite != null ? Color.white : new Color(.08f, .09f, .09f);
       image.raycastTarget = false;
       portrait.gameObject.AddComponent<ProfileAvatarEditor>().Initialize(image);
-      _panel.gameObject.AddComponent<EchoProtocol.Profile.ProfileCosmeticRewardsPanel>().Initialize(image, bodyFont);
       _identity = Label("OperatorNameIdentity", 34, 480, 278, 80, 22, bodyFont);
       _identity.supportRichText = false;
       _name = Label("OperatorName", 350, 143, 880, 42, 28, headingFont);

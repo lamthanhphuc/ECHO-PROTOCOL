@@ -7,7 +7,6 @@ using EchoProtocol.Core;
 using EchoProtocol.Settings;
 using UnityEngine;
 using UnityEngine.EventSystems;
-using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.UI;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
@@ -30,9 +29,10 @@ namespace EchoProtocol.UI
     public sealed class FirstTimeAgreementController : MonoBehaviour
     {
         private static FirstTimeAgreementController _instance;
+        internal static bool IsVisible => _instance != null && _instance._overlay != null && _instance._overlay.activeInHierarchy;
         private GameObject _overlay, _reader;
         private RectTransform _window;
-        private Text _heading, _warning, _warningHeading, _agreementLabel, _status, _readText, _readTitle;
+        private Text _heading, _warning, _warningHeading, _documentHeading, _agreementLabel, _status, _readText, _readTitle;
         private Text _acceptLabel, _declineLabel, _languageLabel, _readCloseLabel;
         private Button _accept;
         private Toggle _agreement;
@@ -118,9 +118,8 @@ namespace EchoProtocol.UI
                     .GetComponent<InputSystemUIInputModule>().AssignDefaultActions();
             var bounds = ((RectTransform)transform).rect;
             _window.localScale = Vector3.one * Mathf.Max(.1f, Mathf.Min(1, (bounds.width - 32) / 1040, (bounds.height - 32) / 720));
-            if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+            if (_lock.ConsumeEscape())
             {
-                _lock.ConsumeEscape();
                 if (_reader.activeSelf) { _reader.SetActive(false); _reading = -1; }
                 else if (!_required) Close();
             }
@@ -205,10 +204,11 @@ namespace EchoProtocol.UI
         {
             if (_heading == null) return;
             _heading.text = _required ? L("TRƯỚC KHI BẮT ĐẦU", "BEFORE YOU BEGIN") : L("THÔNG TIN & CHÍNH SÁCH", "INFORMATION & POLICIES");
-            _warning.text = L("ECHO PROTOCOL · DÀNH CHO NGƯỜI ĐỦ 18 TUỔI\n\nTrò chơi có nội dung kinh dị, tình huống bất ngờ, âm thanh lớn, ánh sáng nhấp nháy và bạo lực giả tưởng. Hãy điều chỉnh âm lượng và dừng chơi nếu cảm thấy không thoải mái.\n\nVui lòng đọc các tài liệu bên dưới trước khi tiếp tục.",
-                "ECHO PROTOCOL · ADULTS 18+\n\nContains horror themes, sudden scares, loud audio, flashing effects and fantasy violence. Adjust volume and stop playing if uncomfortable.\n\nPlease review the documents below before continuing.");
+            _warning.text = L("Trò chơi dành cho người từ 18 tuổi, có nội dung kinh dị, tình huống bất ngờ, âm thanh lớn, ánh sáng nhấp nháy và bạo lực giả tưởng. Hãy điều chỉnh âm lượng và dừng chơi nếu cảm thấy không thoải mái.",
+                "For adults 18 and over. Contains horror themes, sudden scares, loud audio, flashing effects and fantasy violence. Adjust volume and stop playing if uncomfortable.");
             _agreement.gameObject.SetActive(_required); _accept.gameObject.SetActive(_required);
             _warningHeading.text = L("CẢNH BÁO NỘI DUNG", "CONTENT WARNING");
+            _documentHeading.text = L("Tài liệu cần đọc trước khi tiếp tục", "Documents to review before continuing");
             _agreementLabel.text = L("Tôi xác nhận đã đủ 18 tuổi, đã xem cảnh báo nội dung, đồng ý Điều khoản sử dụng, Quy tắc cộng đồng và Chính sách giao dịch, đồng thời xác nhận đã được cung cấp Chính sách quyền riêng tư.",
                 "I confirm I am at least 18, acknowledge the content warning, accept the Terms, Community Rules and Transaction Policy, and acknowledge receipt of the Privacy Notice.");
             _acceptLabel.text = _failed ? L("TIẾP TỤC", "CONTINUE") : L("ĐỒNG Ý & TIẾP TỤC", "AGREE & CONTINUE");
@@ -243,32 +243,43 @@ namespace EchoProtocol.UI
             gameObject.AddComponent<GraphicRaycaster>();
             _overlay = Rect("AgreementOverlay", transform).gameObject;
             Stretch((RectTransform)_overlay.transform);
-            _overlay.AddComponent<Image>().color = new Color(.006f,.012f,.016f,.95f);
+            _overlay.AddComponent<Image>().color = new Color(.02f, .035f, .05f, .38f);
             _window = Rect("Window",_overlay.transform); _window.anchorMin = _window.anchorMax = _window.pivot = new Vector2(.5f,.5f); _window.sizeDelta = new Vector2(1040,720);
-            _window.gameObject.AddComponent<Image>().color = new Color(.025f,.035f,.04f,.98f);
-            IndustrialUiStyle.Frame(_window.gameObject);
-            _heading = Label(_window,"Heading",36,24,800,44,28);
+            _window.gameObject.AddComponent<Image>().color = new Color32(29, 40, 47, 250);
+            AddBorder(_window.gameObject, new Color32(113, 126, 129, 255));
+            Fill(_window, "TopAccent", 0, 0, 1040, 3, IndustrialUiStyle.Accent);
+            Fill(_window, "HeaderRule", 36, 87, 968, 1, new Color32(100, 111, 115, 255));
+            _heading = Label(_window,"Heading",36,22,650,48,30);
+            _heading.color = IndustrialUiStyle.Accent;
+            Button(_window,"Language",884,23,120,48,()=> { GameLanguage.Set(GameLanguage.Current==GameLocale.Vietnamese?GameLocale.English:GameLocale.Vietnamese); },out _languageLabel);
+
+            Fill(_window, "WarningSurface", 36, 108, 968, 154, new Color32(57, 40, 43, 255));
+            Fill(_window, "WarningAccent", 36, 108, 3, 154, new Color32(197, 101, 96, 255));
             var warningIcon = Rect("WarningIcon", _window);
-            Position(warningIcon, 36, 82, 42, 42);
-            warningIcon.gameObject.AddComponent<SettingsIconGraphic>().Configure(SettingsIcon.Age18, new Color(.77f,.22f,.25f));
-            _warningHeading = Label(_window,"WarningHeading",90,88,914,32,19);
-            _warningHeading.color = new Color(.77f,.22f,.25f);
-            _warning = Label(_window,"ContentWarning",36,132,968,192,20);
+            Position(warningIcon, 54, 124, 34, 34);
+            var warningInk = new Color32(241, 169, 158, 255);
+            warningIcon.gameObject.AddComponent<SettingsIconGraphic>().Configure(SettingsIcon.Age18, warningInk);
+            _warningHeading = Label(_window,"WarningHeading",100,124,878,34,20);
+            _warningHeading.color = warningInk;
+            _warning = Label(_window,"ContentWarning",54,166,926,76,20);
+            _warning.alignment = TextAnchor.UpperLeft;
+            _documentHeading = Label(_window, "DocumentHeading", 36, 280, 968, 32, 20);
             _documents = new Button[4];
-            for (int i=0;i<4;i++) { int index=i; _documents[i]=Button(_window,"Document"+i,36+(i%2)*490,342+(i/2)*58,478,48,()=>Read(index),out _); }
-            _agreement = Checkbox("Agreement",474,90,out _agreementLabel);
-            _status=Label(_window,"PolicyStatus",36,576,968,54,18);
+            for (int i=0;i<4;i++) { int index=i; _documents[i]=Button(_window,"Document"+i,36+(i%2)*490,322+(i/2)*58,478,48,()=>Read(index),out _); }
+            _agreement = Checkbox("Agreement",458,102,out _agreementLabel);
+            _status=Label(_window,"PolicyStatus",36,570,968,36,17);
+            Fill(_window, "FooterRule", 36, 621, 968, 1, new Color32(100, 111, 115, 255));
 
             var decline = Button(_window,"Decline",36,648,260,48,Decline,out _declineLabel);
             ActionColors(decline, false);
             _accept=Button(_window,"Accept",610,648,394,48,Accept,out _acceptLabel);
             ActionColors(_accept, true);
-            Button(_window,"Language",850,25,154,40,()=> { GameLanguage.Set(GameLanguage.Current==GameLocale.Vietnamese?GameLocale.English:GameLocale.Vietnamese); },out _languageLabel);
             _reader=Rect("DocumentReader",_window).gameObject; Stretch((RectTransform)_reader.transform);
-            _reader.AddComponent<Image>().color = new Color(.02f,.03f,.035f,1);
+            _reader.AddComponent<Image>().color = new Color32(29, 40, 47, 255);
+            AddBorder(_reader, new Color32(113, 126, 129, 255));
             _readTitle=Label(_reader.transform,"DocumentTitle",30,22,980,50,23);
             var viewport=Rect("Viewport",_reader.transform); Position(viewport,30,90,980,530);
-            viewport.gameObject.AddComponent<Image>().color = new Color(.025f,.035f,.04f); viewport.gameObject.AddComponent<Mask>().showMaskGraphic=false;
+            viewport.gameObject.AddComponent<Image>().color = new Color32(22, 31, 37, 255); viewport.gameObject.AddComponent<Mask>().showMaskGraphic=false;
             var content=Rect("Content",viewport); content.anchorMin=new Vector2(0,1); content.anchorMax=Vector2.one; content.pivot=new Vector2(.5f,1); content.sizeDelta=Vector2.zero;
             _readText=content.gameObject.AddComponent<Text>(); Style(_readText,20); _readText.alignment=TextAnchor.UpperLeft;
             var fitter=content.gameObject.AddComponent<ContentSizeFitter>(); fitter.verticalFit=ContentSizeFitter.FitMode.PreferredSize;
@@ -278,17 +289,25 @@ namespace EchoProtocol.UI
         }
         private static void ActionColors(Button button, bool primary)
         {
-            IndustrialUiStyle.Button(button, primary);
+            button.image.color = primary ? new Color32(134, 49, 49, 255) : new Color32(45, 58, 65, 255);
+            AddBorder(button.gameObject, primary ? new Color32(219, 144, 128, 255) : new Color32(106, 120, 123, 255));
+            var colors = button.colors;
+            colors.highlightedColor = colors.selectedColor = new Color(1.28f, 1.21f, 1.15f);
+            colors.pressedColor = new Color(.78f, .76f, .74f);
+            colors.disabledColor = new Color(.52f, .54f, .56f, .92f);
+            button.colors = colors;
         }
         private Toggle Checkbox(string name,float y,float height,out Text label)
         {
             var rect=Rect(name,_window); Position(rect,36,y,968,height);
-            var hitArea=rect.gameObject.AddComponent<Image>(); hitArea.color=Color.clear;
+            var hitArea=rect.gameObject.AddComponent<Image>(); hitArea.color=new Color32(38, 50, 57, 255);
+            AddBorder(rect.gameObject, new Color32(84, 99, 103, 255));
             var toggle=rect.gameObject.AddComponent<Toggle>();
-            var box=Rect("Box",rect); Position(box,0,6,28,28); var background=box.gameObject.AddComponent<Image>(); background.color=new Color(.25f,.27f,.27f);
+            var box=Rect("Box",rect); Position(box,15,15,28,28); var background=box.gameObject.AddComponent<Image>(); background.color=new Color32(70, 84, 91, 255);
+            AddBorder(box.gameObject, IndustrialUiStyle.Accent);
             var check=Rect("Check",box); Stretch(check); check.offsetMin=new Vector2(5,5);check.offsetMax=new Vector2(-5,-5);
             var mark=check.gameObject.AddComponent<Image>();mark.color=IndustrialUiStyle.Accent; toggle.targetGraphic=background;toggle.graphic=mark;toggle.isOn=false;
-            label=Label(rect,"Caption",42,0,926,height,18); label.alignment=TextAnchor.UpperLeft;
+            label=Label(rect,"Caption",59,12,883,height-24,18); label.alignment=TextAnchor.UpperLeft;
             return toggle;
         }
         private static RectTransform Rect(string name,Transform parent) { var r=new GameObject(name,typeof(RectTransform)).GetComponent<RectTransform>();r.SetParent(parent,false);return r; }
@@ -296,12 +315,28 @@ namespace EchoProtocol.UI
         private static void Position(RectTransform r,float x,float y,float w,float h) { r.anchorMin=r.anchorMax=r.pivot=new Vector2(0,1);r.anchoredPosition=new Vector2(x,-y);r.sizeDelta=new Vector2(w,h); }
         private static void Style(Text t,int size) { t.font=UiTypographyTheme.BodyLegacy;t.fontSize=size;t.color=IndustrialUiStyle.Text;t.raycastTarget=false;t.supportRichText=false; }
         private static Text Label(Transform parent,string name,float x,float y,float w,float h,int size) { var r=Rect(name,parent);Position(r,x,y,w,h);var t=r.gameObject.AddComponent<Text>();Style(t,size);t.alignment=TextAnchor.MiddleLeft;return t; }
+        private static void Fill(Transform parent,string name,float x,float y,float w,float h,Color color)
+        {
+            var rect = Rect(name, parent);
+            Position(rect, x, y, w, h);
+            var image = rect.gameObject.AddComponent<Image>();
+            image.color = color;
+            image.raycastTarget = false;
+        }
+        private static void AddBorder(GameObject owner, Color color)
+        {
+            var outline = owner.GetComponent<Outline>() ?? owner.AddComponent<Outline>();
+            outline.effectColor = color;
+            outline.effectDistance = new Vector2(1, -1);
+        }
         private static Button Button(Transform parent,string name,float x,float y,float w,float h,UnityEngine.Events.UnityAction action,out Text label)
         {
             var r=Rect(name,parent);Position(r,x,y,w,h);var image=r.gameObject.AddComponent<Image>();image.color=new Color(.11f,.075f,.075f);
             var button=r.gameObject.AddComponent<Button>();button.targetGraphic=image;button.onClick.AddListener(action);
             label=Label(r,"Label",12,0,w-24,h,18);label.font=UiTypographyTheme.ButtonLegacy;label.alignment=TextAnchor.MiddleCenter;
-            IndustrialUiStyle.Button(button);return button;
+            ActionColors(button, false);
+            EchoProtocol.Audio.GameAudioRuntime.RegisterButton(button);
+            return button;
         }
     }
 }

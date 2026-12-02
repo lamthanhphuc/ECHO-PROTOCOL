@@ -66,36 +66,9 @@ namespace EchoProtocol.UI.Tests
 
         private static Type Session => Type.GetType("EchoProtocol.Profile.PlayerProfileSession, Assembly-CSharp", true);
         [Test]
-        public void CosmeticDialogFitsItsPanelAndDoesNotEnableMissingArtwork()
+        public void RetiredCosmeticDialogHasNoRuntimeComponent()
         {
-            var root = new GameObject("CosmeticDialogTest", typeof(RectTransform), typeof(Canvas));
-            try
-            {
-                var panel = root.GetComponent<RectTransform>(); panel.sizeDelta = new Vector2(1260, 740);
-                var portrait = new GameObject("Portrait", typeof(RectTransform), typeof(UnityEngine.UI.Image));
-                portrait.transform.SetParent(root.transform, false);
-                var type = Type.GetType("EchoProtocol.Profile.ProfileCosmeticRewardsPanel, Assembly-CSharp", true);
-                var component = root.AddComponent(type);
-                type.GetMethod("Initialize").Invoke(component, new object[] { portrait.GetComponent<UnityEngine.UI.Image>(), Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf") });
-                Apply(@"{""userId"":""test"",""level"":30,""cosmeticRewards"":[{""rewardKey"":""level15_badge"",""category"":""BADGE"",""displayName"":""Badge"",""requiredLevel"":15,""owned"":true},{""rewardKey"":""level20_frame"",""category"":""PROFILE_FRAME"",""displayName"":""Frame"",""requiredLevel"":20,""owned"":true},{""rewardKey"":""level25_tool"",""category"":""TOOL_SKIN"",""displayName"":""Tool"",""requiredLevel"":25,""owned"":true},{""rewardKey"":""level30_outfit"",""category"":""CHARACTER_OUTFIT"",""displayName"":""Outfit"",""requiredLevel"":30,""owned"":true}]}");
-                type.GetMethod("Open", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(component, null);
-                var dialog = root.transform.Find("ProgressionCosmeticsDialog/Panel").GetComponent<RectTransform>();
-                var buttons = dialog.GetComponentsInChildren<UnityEngine.UI.Button>();
-                Assert.That(buttons.Length, Is.EqualTo(5));
-                foreach (var button in buttons)
-                {
-                    if (button.name.StartsWith("Equip")) Assert.That(button.interactable, Is.False);
-                    var rect = button.GetComponent<RectTransform>();
-                    Vector3[] corners = new Vector3[4]; rect.GetWorldCorners(corners);
-                    foreach (var corner in corners)
-                    {
-                        var local = dialog.InverseTransformPoint(corner);
-                        Assert.That(local.x, Is.InRange(dialog.rect.xMin, dialog.rect.xMax));
-                        Assert.That(local.y, Is.InRange(dialog.rect.yMin, dialog.rect.yMax));
-                    }
-                }
-            }
-            finally { UnityEngine.Object.DestroyImmediate(root); }
+            Assert.That(Type.GetType("EchoProtocol.Profile.ProfileCosmeticRewardsPanel, Assembly-CSharp"), Is.Null);
         }
 
         [Test]
@@ -218,12 +191,13 @@ namespace EchoProtocol.UI.Tests
 
         [TestCase(30)]
         [TestCase(35)]
-        public void LevelCapAndGrandfatheredLevelsShowFullBar(int level)
+        public void LegacyLevelsAboveCapShowLevelTwelveAndKeepExperience(int level)
         {
             Apply("{\"userId\":\"test\",\"level\":" + level + ",\"levelCurveVersion\":\"LEVEL_V3\",\"experiencePoints\":40850,\"levelCap\":30}");
             Assert.That((bool)Value("AtLevelCap"), Is.True);
             Assert.That((float)Value("LevelProgress"), Is.EqualTo(1f));
-            Assert.That((int)Value("Level"), Is.EqualTo(level));
+            Assert.That((int)Value("Level"), Is.EqualTo(12));
+            Assert.That((long)Value("ExperiencePoints"), Is.EqualTo(40850));
         }
     }
 }
