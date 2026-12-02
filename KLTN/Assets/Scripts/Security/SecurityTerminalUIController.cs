@@ -3,6 +3,7 @@ using EchoProtocol.MatchFlow;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
+using static EchoProtocol.Settings.GameLanguage;
 
 public class SecurityTerminalUIController : MonoBehaviour
     {
@@ -138,7 +139,7 @@ public class SecurityTerminalUIController : MonoBehaviour
                 // Clean single-line status badge on header
                 if (statusBannerText != null)
                 {
-                    statusBannerText.text = "<color=#D0685F>Relay chưa hoạt động</color>";
+                    statusBannerText.text = $"<color=#D0685F>{Choose("Relay chưa hoạt động", "Relays offline")}</color>";
                 }
 
                 if(offlineDetailText==null && offlineWarningPanel!=null)
@@ -169,17 +170,23 @@ public class SecurityTerminalUIController : MonoBehaviour
 
                 if (statusBannerText != null)
                 {
-                    statusBannerText.text = "<color=#86AD91>Đã cấp quyền truy cập</color>";
+                    statusBannerText.text = $"<color=#86AD91>{Choose("Đã cấp quyền truy cập", "Access authorized")}</color>";
                 }
 
                 if (codeDisplayText != null)
                 {
-                    codeDisplayText.text = (EchoProtocol.Networking.FloodedMapMission.IsLoaded ? "Mã điều khiển đĩa bay:" : "Mã mở cửa Khu vực 2:") + $"\n<size=32><color=#7EA6A4><b>{code}</b></color></size>";
+                    codeDisplayText.text = (EchoProtocol.Networking.FloodedMapMission.IsLoaded
+                        ? Choose("Mã điều khiển đĩa bay", "Saucer control code")
+                        : Choose("Mã mở cửa Khu vực 2", "Zone 2 door code")) + $"\n<size=32><color=#7EA6A4><b>{code}</b></color></size>";
                 }
 
                 if (instructionText != null)
                 {
-                    instructionText.text = EchoProtocol.Networking.FloodedMapMission.IsLoaded ? "Nhập mã tại bảng điều khiển đĩa bay để mở nhiệm vụ hộ tống." : "Nhập mã tại một trong hai bảng mở cửa để mở cửa.";
+                    instructionText.text = EchoProtocol.Networking.FloodedMapMission.IsLoaded
+                        ? Choose("Nhập mã tại bảng điều khiển đĩa bay để bắt đầu hộ tống.",
+                            "Enter the code at the saucer control panel to begin the escort.")
+                        : Choose("Nhập mã tại một trong hai bảng mở cửa để mở cửa.",
+                            "Enter the code at either access panel to unlock the door.");
                 }
             }
             else
@@ -193,8 +200,8 @@ public class SecurityTerminalUIController : MonoBehaviour
                 if (statusBannerText != null)
                 {
                     statusBannerText.text = terminal != null && terminal.IsDownloading
-                        ? $"<color=#D8A85E>Đang xác thực ({percent}%)</color>"
-                        : "<color=#7EA6A4>Sẵn sàng xác thực</color>";
+                        ? $"<color=#D8A85E>{Choose($"Đang xác thực ({percent}%)", $"Verifying ({percent}%)")}</color>"
+                        : $"<color=#7EA6A4>{Choose("Sẵn sàng xác thực", "Ready to verify")}</color>";
                 }
 
                 if (progressText != null)
@@ -202,8 +209,9 @@ public class SecurityTerminalUIController : MonoBehaviour
                     float remaining = director != null ? director.RelayRepairRemainingSeconds : 0f;
                     int seconds = Mathf.CeilToInt(remaining);
                     progressText.text = remaining > 0f
-                        ? $"Xác thực: {percent}% · Relay đặt lại sau {seconds / 60:00}:{seconds % 60:00}"
-                        : $"Tiến độ xác thực: {percent}%";
+                        ? Choose($"Xác thực {percent}% · Relay đặt lại sau {seconds / 60:00}:{seconds % 60:00}",
+                            $"Verifying {percent}% · Relays reset in {seconds / 60:00}:{seconds % 60:00}")
+                        : Choose($"Tiến độ xác thực {percent}%", $"Verification progress {percent}%");
                 }
 
                 if (progressBarFill != null)

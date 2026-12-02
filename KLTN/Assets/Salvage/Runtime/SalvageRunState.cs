@@ -99,6 +99,10 @@ namespace EchoProtocol.Salvage
         private const string MapInvalidFeedback = "Không tạo được khu thu hồi có đường đi hợp lệ. Chưa bắt đầu chuyến; hãy thử lại hoặc tạo phòng mới.";
         private const string PreparingSiteFeedback = "Đang chuẩn bị khu thu hồi…";
         private const string ActionRejectedFeedback = "Chưa thể thực hiện. Kiểm tra vật phẩm và tập hợp cả đội ở căn cứ.";
+        internal const string ScannerUnavailableFeedback = "SCANNER_UNAVAILABLE";
+        private const string CargoTooHeavyFeedback = "CARGO_TOO_HEAVY";
+        private const string CargoDragOnlyFeedback = "CARGO_DRAG_ONLY";
+        private const string FundsShortageFeedback = "FUNDS_SHORTAGE:";
         private const string NotEnoughCargoFeedback = "Khu thu hồi chưa đủ hàng. Ngày chưa bắt đầu; hãy bán bớt hàng trong căn cứ hoặc khởi hành lại để tạo khu khác.";
         internal const string EmptyStorageFeedback = "Kho chưa có hàng để bán.";
         internal static string FeedbackText(string message)
@@ -106,6 +110,9 @@ namespace EchoProtocol.Salvage
             if (string.IsNullOrEmpty(message)) return string.Empty;
             if(message.StartsWith("CREW_DOWN:"))return EchoProtocol.Settings.GameLanguage.Choose("Đồng đội "+message.Substring(10)+" đang bị hạ.","Teammate "+message.Substring(10)+" is downed.");
             if(message.StartsWith("CREW_OUTSIDE:"))return EchoProtocol.Settings.GameLanguage.Choose("Đồng đội "+message.Substring(13)+" chưa về căn cứ.","Teammate "+message.Substring(13)+" is outside base.");
+            if (message.StartsWith(FundsShortageFeedback, StringComparison.Ordinal)
+                && int.TryParse(message.Substring(FundsShortageFeedback.Length), out int shortage))
+                return EchoProtocol.Settings.GameLanguage.Choose($"Thiếu ${shortage:N0} để mua.", $"You need ${shortage:N0} more to buy this.");
             var labels = message switch
             {
                 CrewAtBaseFeedback => (CrewAtBaseFeedback, "Everyone must be at base before departure."),
@@ -113,9 +120,15 @@ namespace EchoProtocol.Salvage
                 SavePendingFeedback => ("Đang đồng bộ tiến độ. Thử lại sau vài giây.", "Syncing progress. Try again in a few seconds."),
                 MapInvalidFeedback => ("Không tạo được khu thu hồi. Thử lại hoặc tạo phòng mới.", "Site generation failed. Try again or create a new room."),
                 PreparingSiteFeedback => (PreparingSiteFeedback, "Preparing the salvage site…"),
-                ActionRejectedFeedback => (ActionRejectedFeedback, "Action unavailable. Check the cargo and gather the crew at base."),
+                ActionRejectedFeedback => ("Chưa thể thực hiện thao tác này. Hãy thử lại.", "This action is unavailable right now. Try again."),
                 NotEnoughCargoFeedback => ("Khu thu hồi thiếu hàng. Bán bớt hàng ở căn cứ hoặc khởi hành lại.", "Not enough cargo at the site. Sell cargo at base or depart again."),
                 EmptyStorageFeedback => (EmptyStorageFeedback, "There is no cargo to sell."),
+                ScannerUnavailableFeedback => ("Chỉ dùng máy quét khi đang thu hồi bên ngoài căn cứ.", "The scanner is only available outside base during a salvage day."),
+                CargoTooHeavyFeedback => ("Hàng quá nặng. Cần thêm người hoặc nâng cấp sức mạnh.", "This cargo is too heavy. Get help or upgrade your strength."),
+                CargoDragOnlyFeedback => ("Có thể kéo hàng này. Cần thêm sức mạnh để nâng.", "You can drag this cargo. More strength is needed to lift it."),
+                "SHOP_SOLD_OUT" => ("Hôm nay đã hết món này.", "This item is sold out for today."),
+                "SHOP_RUN_LIMIT" => ("Đội đã hết lượt mua món này trong chuyến.", "Your crew has reached this item's run purchase limit."),
+                "SHOP_SLOT_FULL" => ("Hãy cất trang bị đang mang trước khi mua.", "Clear your equipment slot before buying."),
                 _ => ("Chưa thể thực hiện.", "Action unavailable.")
             };
             return EchoProtocol.Settings.GameLanguage.Choose(labels.Item1, labels.Item2);
@@ -558,7 +571,11 @@ namespace EchoProtocol.Salvage
             var crew = Crew[seat]; if (sequence == 0 || sequence <= crew.LastSequence) return;
             crew.LastSequence = sequence; Crew.Set(seat, crew);
             var command = (SalvageCommand)code;
-            if (command == SalvageCommand.Scanner && argument == 1 && !CanUseScanner(player.transform.position)) return;
+            if (command == SalvageCommand.Scanner && argument == 1 && !CanUseScanner(player.transform.position))
+            {
+                RPC_Feedback(actor, ScannerUnavailableFeedback);
+                return;
+            }
             if (command is not (SalvageCommand.Select or SalvageCommand.Release or SalvageCommand.Drop)
                 && (command != SalvageCommand.Scanner || argument != 0))
             {
@@ -567,6 +584,7 @@ namespace EchoProtocol.Salvage
                 Crew.Set(seat, crew);
             }
             bool accepted = false;
+            string feedback = null;
             switch (command)
             {
                 case SalvageCommand.BuyPower:
@@ -583,14 +601,18 @@ namespace EchoProtocol.Salvage
                 case SalvageCommand.Release:
                     accepted=ReleaseGrip(seat);break;
                 case SalvageCommand.Grab:
-                    accepted=BeginGrip(actor,argument,serial);break;
+                    accepted=BeginGrip(actor,argument,serial);
+                    if (accepted) feedback = GripWeightFeedback(argument);
+                    break;
                 case SalvageCommand.Sell:
                     if (AtTerminal(player,true) && PrepareReceivedSale(argument,serial) && _ledger.TrySell(argument, serial)) { Publish(); RetireExhaustedActors(); accepted = true; RPC_Cue(3, player.transform.position, 0); } break;
                 case SalvageCommand.SellAll:
                     if (AtTerminal(player,true) && SellAllReceived(argument, serial))
                     { Publish(); RetireExhaustedActors(); accepted = true; RPC_Cue(3, player.transform.position, 0); } break;
                 case SalvageCommand.Buy:
-                    if (BuyEquipment(player,argument)) { RefreshCrew(); Publish(); accepted=true; RPC_LocalCue(actor,4,player.transform.position); } break;
+                    if (BuyEquipment(player,argument)) { RefreshCrew(); Publish(); accepted=true; RPC_LocalCue(actor,4,player.transform.position); }
+                    else feedback = EquipmentPurchaseBlocker(player, argument);
+                    break;
                 case SalvageCommand.Depart:
                     if (!AllCrewAtBase()){RPC_Feedback(actor,BaseBlocker());return;}
                     if (AllCrewAtBase())
@@ -632,7 +654,7 @@ namespace EchoProtocol.Salvage
                     if (AtTerminal(player, true) && _ledger.TryWithdraw(argument, serial, seat, out var selected))
                     { crew = Crew[seat]; crew.Selected = selected; Crew.Set(seat, crew); Publish(); accepted = true; } break;
             }
-            RPC_Feedback(actor, accepted ? "" : ActionRejectedFeedback);
+            RPC_Feedback(actor, feedback ?? (accepted ? "" : ActionRejectedFeedback));
         }
         private bool TryActor(PlayerRef actor, out NetworkObject player)
         {
@@ -648,6 +670,17 @@ namespace EchoProtocol.Salvage
         { var player = Player(seat); var state = player != null ? player.GetComponent<LobbyPlayerState>() : null;
           return state != null && !state.Disconnected; }
         private int ConnectedCrew() { int count = 0; for (int i = 0; i < 4; i++) if (IsConnected(i)) count++; return count; }
+        internal (int submitted, int required) EndVoteCounts()
+        {
+            int submitted = 0, required = 0;
+            for (int i = 0; i < Crew.Length; i++)
+            {
+                if (!IsConnected(i) || Player(i).GetComponent<NetworkPlayerLifeState>()?.CanInitiateAction != true) continue;
+                required++;
+                if (Crew[i].EndVote != 0) submitted++;
+            }
+            return (submitted, required);
+        }
         private void TryEndByVotes()
         {
             if (_ledger == null || Phase == SalvagePhase.InDay || Phase == SalvagePhase.Failed || Phase == SalvagePhase.Ended

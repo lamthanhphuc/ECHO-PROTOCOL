@@ -33,7 +33,7 @@ namespace EchoProtocol.Salvage
         private InputField _demoInput;
         private Text _demoFeedback;
         private SalvageRunState _run;
-        private int _tab, _page, _lastRevision = -1, _lastPhase = -1, _lastVotes = -1;
+        private int _tab, _page, _lastRevision = -1, _lastPhase = -1, _lastVotes = -1, _lastRequiredVotes = -1;
         private float _refreshAt, _feedbackUntil;
         private readonly List<(Text Label, string Vietnamese, string English)> _localizedLabels = new();
         private string _feedbackMessage;
@@ -217,8 +217,12 @@ namespace EchoProtocol.Salvage
                 _lastPhase = _run.PhaseCode;
                 CloseTerminal();
             }
-            int votes = 0; for (int i = 0; i < 4; i++) if (_run.Crew[i].EndVote != 0) votes |= 1 << i;
-            if (_terminal.gameObject.activeSelf && (_lastRevision != _run.Revision || _lastVotes != votes)) RefreshTerminal();
+            if (_terminal.gameObject.activeSelf)
+            {
+                var (submitted, required) = _run.EndVoteCounts();
+                if (_lastRevision != _run.Revision || _lastVotes != submitted || _lastRequiredVotes != required)
+                    RefreshTerminal();
+            }
             if (_feedback != null && Time.unscaledTime > _feedbackUntil) _feedback.text = "";
         }
 
@@ -320,6 +324,8 @@ namespace EchoProtocol.Salvage
             _feedbackMessage = message;
             _feedback.text = SalvageRunState.FeedbackText(message);
             _feedbackUntil = Time.unscaledTime + 5;
+            if (!_terminal.gameObject.activeSelf && !string.IsNullOrEmpty(_feedback.text))
+                EchoProtocol.UI.GameUIFeedback.Instance.Toast(_feedback.text);
         }
 
         private void RefreshLanguage()
@@ -381,9 +387,13 @@ namespace EchoProtocol.Salvage
             bool ended = _run.Phase == SalvagePhase.Ended || _run.Phase == SalvagePhase.Failed;
             int localSeat = _run.Seat(_run.Runner.LocalPlayer);
             bool voted = localSeat >= 0 && _run.Crew[localSeat].EndVote != 0;
-            _lastVotes = 0; for (int i = 0; i < 4; i++) if (_run.Crew[i].EndVote != 0) _lastVotes |= 1 << i;
+            var (submitted, required) = _run.EndVoteCounts();
+            _lastVotes = submitted;
+            _lastRequiredVotes = required;
             _endRun.interactable = !ended && _run.Phase != SalvagePhase.InDay && !voted;
-            _endRun.GetComponentInChildren<Text>().text = voted ? Choose("ĐÃ BỎ PHIẾU • CHỜ ĐỘI", "VOTED • WAITING FOR CREW") : Choose("BỎ PHIẾU KẾT THÚC", "VOTE TO END RUN");
+            _endRun.GetComponentInChildren<Text>().text = voted
+                ? Choose($"ĐÃ BỎ PHIẾU · {submitted}/{required}", $"VOTED · {submitted}/{required}")
+                : Choose("BỎ PHIẾU KẾT THÚC", "VOTE TO END RUN");
             bool stored = false; for (int i = 0; i < _run.Items.Length; i++) stored |= _run.IsSaleEligible(i);
             _sellAll.interactable = _tab == 0 && stored && !ended;
             text.text = ended ? Choose("RỜI CHUYẾN", "LEAVE RUN") : _run.Phase == SalvagePhase.InDay ? Choose("KẾT THÚC NGÀY", "END DAY") : Choose("KHỞI HÀNH", "DEPART");
@@ -440,7 +450,9 @@ namespace EchoProtocol.Salvage
                         : runRemaining == 0 ? Choose("HẾT LƯỢT MUA", "RUN LIMIT REACHED")
                         : stock <= 0 ? Choose("HẾT HÀNG", "SOLD OUT")
                         : localSeat < 0 ? Choose("CHỜ NGƯỜI CHƠI", "WAITING FOR PLAYER")
-                        : tool != 6 && occupied ? Choose("Ô ĐÃ ĐẦY", "SLOT FULL") : PurchaseLabel(price);
+                        : tool != 6 && occupied ? Choose("Ô ĐÃ ĐẦY", "SLOT FULL")
+                        : _run.Funds < price ? Choose($"THIẾU ${price - _run.Funds:N0}", $"NEED ${price - _run.Funds:N0} MORE")
+                        : PurchaseLabel(price);
                     string remaining = Choose($"Hôm nay {stock} • Cả chuyến {runRemaining}",
                         $"Today {stock} • Run {runRemaining}");
                     AddRow(i-1, $"{EquipmentName(tool)}\n{details[i]}   •   {remaining}", reason, () => _run.Request(SalvageCommand.Buy,tool),

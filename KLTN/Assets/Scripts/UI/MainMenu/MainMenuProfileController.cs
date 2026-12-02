@@ -96,7 +96,7 @@ namespace EchoProtocol.UI.MainMenu
       CloseProfile();
       UtilityBarStyle.MainMenu(GetComponentInParent<Canvas>()?.transform.Find("StorePanel") as RectTransform);
       MainMenuLeaderboardController.Install(GetComponentInParent<Canvas>());
-      ShowPackageStatus("Đang tải gói...");
+      ShowPackageStatus("Loading credit packs…");
       RefreshPlayerProfile();
       RefreshPaymentCatalog();
     }
@@ -680,7 +680,7 @@ namespace EchoProtocol.UI.MainMenu
     {
       if (_catalogRequestInProgress || !AuthSession.IsAuthenticated) return;
       _catalogRequestInProgress = true;
-      ShowPackageStatus("Đang tải gói...");
+      ShowPackageStatus("Loading credit packs…");
       AuthRuntime.EnsureExists().Client.GetJson<PaymentCatalogApiResponse>(
         ApiEndpoints.PaymentsCatalog, attachBearer: true, result =>
         {
@@ -689,7 +689,7 @@ namespace EchoProtocol.UI.MainMenu
           if (!result.IsSuccess || result.Data == null || !result.Data.success || result.Data.data?.items == null)
           {
             _packages = Array.Empty<PaymentCatalogItemDto>();
-            ShowPackageStatus("Không tải được gói");
+            ShowPackageStatus("Could not load credit packs. Try again.");
             Debug.LogWarning($"[MainMenu] Payment catalog unavailable: {result.Message}");
             return;
           }
@@ -706,7 +706,7 @@ namespace EchoProtocol.UI.MainMenu
             var item = available ? _packages[i] : null;
             label.text = available
               ? $"{item.walletCredit:N0} Echo Credits\n{item.amount:N0} {item.currency}"
-              : "Không có gói";
+              : EchoProtocol.Settings.GameLanguage.Translate("No credit packs available");
           }
         });
     }
@@ -718,7 +718,7 @@ namespace EchoProtocol.UI.MainMenu
         if (button == null) continue;
         button.interactable = false;
         var label = button.GetComponentInChildren<Text>();
-        if (label != null) label.text = message;
+        if (label != null) label.text = EchoProtocol.Settings.GameLanguage.Translate(message);
       }
     }
 

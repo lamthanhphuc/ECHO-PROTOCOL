@@ -315,7 +315,9 @@ namespace EchoProtocol.UI.HUD
                     : isHold ? PurgeIcon.Medkit : PurgeIcon.Interact;
                 _purgeIcon.gameObject.SetActive(!isHold);
             }
-            string formattedText = isHold ? $"Giữ để {cleanPrompt}" : cleanPrompt;
+            string formattedText = isHold
+                ? EchoProtocol.Settings.GameLanguage.Choose($"Giữ để {cleanPrompt}", $"Hold to {cleanPrompt}")
+                : cleanPrompt;
             if (_keyBadge == null && badgeVisible) formattedText = $"[{keyLabel}]  {formattedText}";
 
             if (!showInteractKey || isSpacefrigateRouteChoice)

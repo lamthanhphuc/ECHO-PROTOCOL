@@ -14,6 +14,8 @@ namespace EchoProtocol.Networking
         MissingRequiredTool,
         OnCooldown,
         DuplicateRequest,
+        MedkitRequired,
+        ReviveOutOfRange,
     }
 
     public readonly struct InteractionCommand

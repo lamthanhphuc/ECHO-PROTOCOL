@@ -261,8 +261,12 @@ namespace EchoProtocol.Networking
             var bone = _panBones[boneIndex];
             if (bone) bone.localRotation *= Quaternion.Euler(degrees);
         }
-        public string InteractionPrompt => kind == HuntKind.Alien ? "[" + AlienHuntMission.InteractKey + "] BẮT ALIEN NON" :
-            kind == HuntKind.Meat ? "[" + AlienHuntMission.InteractKey + "] NHẶT THỊT · [G] ĐẶT MỒI" : "[" + AlienHuntMission.InteractKey + "] NHẶT CAN NHIÊN LIỆU";
+        public string InteractionPrompt => $"[{AlienHuntMission.InteractKey}] " + (kind switch
+        {
+            HuntKind.Alien => EchoProtocol.Settings.GameLanguage.Choose("Bắt Alien non", "Capture baby alien"),
+            HuntKind.Meat => EchoProtocol.Settings.GameLanguage.Choose("Nhặt thịt · [G] Đặt mồi", "Pick up meat · [G] Place bait"),
+            _ => EchoProtocol.Settings.GameLanguage.Choose("Nhặt can nhiên liệu", "Pick up fuel can")
+        });
 
         public bool CanInteract(GameObject interactor)
         {

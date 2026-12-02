@@ -74,7 +74,8 @@ namespace EchoProtocol.Networking.Authority
             if (entry.rejected)
                 return entry.lastErrorCode == "MATCH_LEASE_EXPIRED"
                     ? GameLanguage.Choose("Phiên xác thực đã hết hạn. Kết quả chỉ được giữ trên máy; chưa có thưởng từ máy chủ.", "Authority session expired. Result retained locally; no server reward confirmed.")
-                    : GameLanguage.Choose("Máy chủ từ chối kết quả; bản trên máy được giữ lại. Mã: ", "Server rejected the result; local record retained. Code: ") + entry.lastErrorCode;
+                    : GameLanguage.Choose("Máy chủ chưa xác nhận kết quả. Bản kết quả được giữ trên máy.",
+                        "The server did not confirm the result. A local copy was retained.");
             return GameLanguage.Choose("Kết quả được giữ trên máy và sẽ tự gửi lại khi kết nối khả dụng.", "Result retained locally and will retry when the connection is available.");
         }
         public bool IsResultPermanentlyRejected(string matchId) => _resultQueue.items.Exists(item =>
@@ -106,7 +107,7 @@ namespace EchoProtocol.Networking.Authority
                 System.IO.Directory.CreateDirectory(folder);
                 var path = System.IO.Path.Combine(folder, id.ToString("D") + ".json");
                 System.IO.File.WriteAllText(path, JsonUtility.ToJson(entry, true));
-                SetResultSaveStatus(GameLanguage.Choose("Đã lưu hồ sơ để đối soát: ", "Recovery record saved: ") + path);
+                SetResultSaveStatus(GameLanguage.Choose("Đã lưu bản kết quả trên máy.", "A local copy of the result was saved."));
             }
             catch (Exception error) { Debug.LogException(error); }
         }

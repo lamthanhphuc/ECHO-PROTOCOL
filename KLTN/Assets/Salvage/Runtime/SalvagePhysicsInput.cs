@@ -31,6 +31,8 @@ namespace EchoProtocol.Salvage
                 return;
             }
             bool scannerOpen = run.IsScannerOpen(seat, playerPosition);
+            if (!canUseScanner && keyboard != null && keyboard.tabKey.wasPressedThisFrame)
+                EchoProtocol.UI.GameUIFeedback.Instance.Toast(SalvageRunState.FeedbackText(SalvageRunState.ScannerUnavailableFeedback));
             if (canUseScanner && keyboard != null && keyboard.tabKey.wasPressedThisFrame)
             {
                 _tabAt = scannerOpen ? -1f : Time.unscaledTime;

@@ -18,7 +18,9 @@ namespace EchoProtocol.UI.MainMenu
         {
             if (!result.Accepted && (result.Kind == EchoProtocol.Networking.LobbySelectionKind.Pet
                 || result.Kind == EchoProtocol.Networking.LobbySelectionKind.PetSkin))
-                EchoProtocol.UI.GameUIFeedback.Instance?.Toast("Pet: " + result.Error);
+                EchoProtocol.UI.GameUIFeedback.Instance?.Toast(EchoProtocol.Settings.GameLanguage.Choose(
+                    "Chưa thể trang bị thú đồng hành. Hãy thử lại.",
+                    "Could not equip your companion. Try again."));
         }
         private enum PurchaseTarget
         {

@@ -1,4 +1,5 @@
 using UnityEngine;
+using static EchoProtocol.Settings.GameLanguage;
 
 namespace EchoProtocol.Networking
 {
@@ -38,19 +39,26 @@ namespace EchoProtocol.Networking
             get
             {
                 var m = AlienHuntMission.Instance;
-                if (!m || !m.Ready) return "ĐANG CHUẨN BỊ LÒ ĐỐT";
+                if (!m || !m.Ready) return Choose("Đang chuẩn bị lò đốt", "Preparing the furnace");
                 var state = m.ReadFurnace(index);
-                if (state.BurnedCount >= AlienHuntMission.FurnaceCapacity) return "LÒ ĐÃ ĐỐT ĐỦ 3 ALIEN";
-                if (state.BurnRemaining > 0) return "ĐANG ĐỐT ALIEN NON · " + Mathf.CeilToInt(state.BurnRemaining) + "s";
+                if (state.BurnedCount >= AlienHuntMission.FurnaceCapacity) return Choose("Lò đã đốt đủ Alien non", "Furnace target reached");
+                if (state.BurnRemaining > 0)
+                {
+                    int seconds = Mathf.CeilToInt(state.BurnRemaining);
+                    return Choose($"Đang đốt Alien non · còn {seconds} giây", $"Incinerating baby alien · {seconds}s left");
+                }
+                string key = $"[{AlienHuntMission.InteractKey}] ";
                 if (state.Fuel > 0 && state.AlienSlot > 0)
-                    return "[" + AlienHuntMission.InteractKey + "] CHÂM LỬA ĐỐT ALIEN";
+                    return key + Choose("Châm lửa đốt Alien", "Ignite the furnace");
                 int held = m.LocalHeldIndex;
                 if (held >= 0) return m.Actors[held].Kind == HuntKind.Jerrycan
-                    ? state.Fuel == 0 ? "[" + AlienHuntMission.InteractKey + "] ĐỔ NHIÊN LIỆU VÀO CHẢO" : "CHẢO ĐÃ CÓ NHIÊN LIỆU"
-                    : m.Actors[held].Kind == HuntKind.Alien ? state.Fuel == 0 ? "CẦN ĐỔ NHIÊN LIỆU TRƯỚC" : state.AlienSlot == 0
-                        ? "[" + AlienHuntMission.InteractKey + "] ĐẶT ALIEN LÊN CHẢO" : "CHẢO ĐÃ CÓ ALIEN" : "CẦN CAN NHIÊN LIỆU HOẶC ALIEN ĐÃ BẮT";
-                return state.Fuel == 0 ? "MANG CAN NHIÊN LIỆU TỚI ĐÂY" : state.AlienSlot == 0
-                    ? "MANG ALIEN ĐÃ BẮT TỚI ĐÂY" : "[" + AlienHuntMission.InteractKey + "] CHÂM LỬA ĐỐT ALIEN";
+                    ? state.Fuel == 0 ? key + Choose("Đổ nhiên liệu vào chảo", "Add fuel to the furnace") : Choose("Chảo đã có nhiên liệu", "The furnace already has fuel")
+                    : m.Actors[held].Kind == HuntKind.Alien ? state.Fuel == 0
+                        ? Choose("Đổ nhiên liệu trước khi đặt Alien non", "Add fuel before placing the baby alien") : state.AlienSlot == 0
+                        ? key + Choose("Đặt Alien lên chảo", "Place the alien in the furnace") : Choose("Chảo đã có Alien", "The furnace already contains an alien")
+                        : Choose("Cần can nhiên liệu hoặc Alien đã bắt", "Bring a fuel can or a captured alien");
+                return state.Fuel == 0 ? Choose("Mang can nhiên liệu tới đây", "Bring a fuel can here")
+                    : Choose("Mang Alien đã bắt tới đây", "Bring a captured alien here");
             }
         }
         public bool CanInteract(GameObject interactor) => interactor && AlienHuntMission.Instance

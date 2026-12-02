@@ -263,9 +263,7 @@ namespace EchoProtocol.Networking
             var authority = MatchAuthorityRuntime.EnsureExists(_bootstrap);
             if (authority.IsCompletingMatch)
             {
-                ReportError(EchoProtocol.Settings.GameLanguage.Choose(
-                    "Đang lưu kết quả trận trước. Vui lòng thử lại sau.",
-                    "The previous result is still saving. Try again shortly."));
+                ReportError("PREVIOUS_RESULT_PENDING");
                 return false;
             }
 

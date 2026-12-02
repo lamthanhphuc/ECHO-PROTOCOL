@@ -110,6 +110,16 @@ namespace EchoProtocol.Salvage
             }
             return true;
         }
+
+        private string EquipmentPurchaseBlocker(NetworkObject player, int product)
+        {
+            if (product < 2 || product > 6 || _ledger == null || !AtTerminal(player)) return ActionRejectedFeedback;
+            if (EquipmentRunRemaining(product) <= 0) return "SHOP_RUN_LIMIT";
+            if (EquipmentRemaining(product) <= 0) return "SHOP_SOLD_OUT";
+            if (product != 6 && player.GetComponent<LobbyPlayerState>().ToolId != 0) return "SHOP_SLOT_FULL";
+            int shortage = EquipmentPrice(product) - _ledger.Funds;
+            return shortage > 0 ? FundsShortageFeedback + shortage : null;
+        }
         private bool FindCartDelivery(out Vector3 result)
         {
             var terminal=Site.TerminalPoint.position;

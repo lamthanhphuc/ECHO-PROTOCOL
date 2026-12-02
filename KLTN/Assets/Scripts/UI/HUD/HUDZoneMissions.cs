@@ -3,6 +3,7 @@ using EchoProtocol.Networking;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
+using static EchoProtocol.Settings.GameLanguage;
 
 namespace EchoProtocol.UI.HUD
 {
@@ -197,27 +198,35 @@ namespace EchoProtocol.UI.HUD
                     $"<color=#7EA6A4><b>Khu vực 01</b></color>  [J] Nhiệm vụ\nTìm lõi năng lượng · {placed}/{required}",
                     $"<color=#7EA6A4><b>Area 01</b></color>  [J] Objectives\nFind energy cores · {placed}/{required}");
             else if (stage == Zone2MissionStage.FindSecurityTerminal)
-                _compactText.text = "<color=#7EA6A4><b>Khu vực 02</b></color>  [J] Nhiệm vụ\nTìm trạm an ninh";
+                _compactText.text = Choose("<color=#7EA6A4><b>Khu vực 02</b></color>  [J] Nhiệm vụ\nTìm trạm an ninh",
+                    "<color=#7EA6A4><b>Area 02</b></color>  [J] Objectives\nFind the security terminal");
             else if (stage == Zone2MissionStage.RepairRelays)
-                _compactText.text = $"<color=#7EA6A4><b>Khu vực 02</b></color>  [J] Nhiệm vụ\nRelay {relays}/4";
+                _compactText.text = Choose($"<color=#7EA6A4><b>Khu vực 02</b></color>  [J] Nhiệm vụ\nKhôi phục relay {relays}/4",
+                    $"<color=#7EA6A4><b>Area 02</b></color>  [J] Objectives\nRestore relays {relays}/4");
             else if (stage == Zone2MissionStage.SecurityHoldReady || stage == Zone2MissionStage.SecurityHold)
-                _compactText.text = $"<color=#7EA6A4><b>Khu vực 02</b></color>  [J] Nhiệm vụ\nXác thực {security}%";
+                _compactText.text = Choose($"<color=#7EA6A4><b>Khu vực 02</b></color>  [J] Nhiệm vụ\nXác thực {security}%",
+                    $"<color=#7EA6A4><b>Area 02</b></color>  [J] Objectives\nVerify access {security}%");
             else if (stage < Zone2MissionStage.Zone2Completed)
-                _compactText.text = "<color=#7EA6A4><b>Khu vực 02</b></color>  [J] Nhiệm vụ\nMở bảng mở cửa";
+                _compactText.text = Choose("<color=#7EA6A4><b>Khu vực 02</b></color>  [J] Nhiệm vụ\nNhập mã ở bảng mở cửa",
+                    "<color=#7EA6A4><b>Area 02</b></color>  [J] Objectives\nEnter the code at an access panel");
             else
-                _compactText.text = "<color=#7EA6A4><b>Khu vực 02</b></color>  [J] Nhiệm vụ\nHoàn thành";
+                _compactText.text = Choose("<color=#7EA6A4><b>Khu vực 02</b></color>  [J] Nhiệm vụ\nHoàn thành",
+                    "<color=#7EA6A4><b>Area 02</b></color>  [J] Objectives\nComplete");
 
-            _body.text = $"<color=#7EA6A4><b>Khu vực 01 · Khôi phục nguồn điện</b></color>\n"
-                + $"Tìm và lắp lõi năng lượng vào trạm cấp điện: {placed}/{required}"
+            _body.text = Choose("<color=#7EA6A4><b>Khu vực 01 · Khôi phục nguồn điện</b></color>\n",
+                "<color=#7EA6A4><b>Area 01 · Restore power</b></color>\n")
+                + Choose($"Tìm và lắp lõi năng lượng vào trạm cấp điện: {placed}/{required}",
+                    $"Find and load energy cores into the power stations: {placed}/{required}")
                 + (zone2Available ? "  ✓" : "");
 
             if (!zone2Available) return;
 
-            _body.text += "\n\n<color=#7EA6A4><b>Khu vực 02 · An ninh</b></color>\n"
-                + $"Tìm trạm an ninh: {Done(stage >= Zone2MissionStage.RepairRelays)}\n"
-                + $"Sửa 4 relay: {relays}/4\n"
-                + $"Xác thực bảo mật: {security}% {Done(stage >= Zone2MissionStage.AuthorizationCodeGranted)}\n"
-                + $"Nhập mã tại bảng mở cửa: {Done(stage >= Zone2MissionStage.Zone2Completed)}";
+            _body.text += Choose("\n\n<color=#7EA6A4><b>Khu vực 02 · An ninh</b></color>\n",
+                    "\n\n<color=#7EA6A4><b>Area 02 · Security</b></color>\n")
+                + Choose("Tìm trạm an ninh: ", "Find the security terminal: ") + Done(stage >= Zone2MissionStage.RepairRelays) + "\n"
+                + Choose($"Sửa 4 relay: {relays}/4\nXác thực bảo mật: {security}% ",
+                    $"Restore 4 relays: {relays}/4\nVerify access: {security}% ") + Done(stage >= Zone2MissionStage.AuthorizationCodeGranted)
+                + Choose("\nNhập mã tại bảng mở cửa: ", "\nEnter the code at an access panel: ") + Done(stage >= Zone2MissionStage.Zone2Completed);
 
             var zone3 = Zone3MissionDirector.Instance;
             MatchPhase phase = _flow != null ? _flow.Phase : MatchPhase.ExploreCore;
@@ -236,28 +245,33 @@ namespace EchoProtocol.UI.HUD
             float charge = hasNetworkMatch ? match.Zone3ChargeProgress01
                 : zone3 != null && zone3.ChargeStation != null ? zone3.ChargeStation.Progress01 : 0f;
             bool transferred = escaping || won || charge >= 0.999f;
-            _body.text += "\n\n<color=#7EA6A4><b>Khu vực 03 · Nguồn dự phòng</b></color>\n"
-                + $"Tìm tàu: {Done(found)} · Đưa tàu về bến: {Done(docked)}\n"
-                + $"Chuyển nguồn điện: {(transferred ? "Hoàn tất" : Mathf.RoundToInt(charge * 100f) + "%")}";
+            _body.text += Choose("\n\n<color=#7EA6A4><b>Khu vực 03 · Nguồn dự phòng</b></color>\n",
+                    "\n\n<color=#7EA6A4><b>Area 03 · Backup power</b></color>\n")
+                + Choose("Tìm tàu: ", "Find the ship: ") + Done(found)
+                + Choose(" · Đưa tàu về bến: ", " · Escort the ship to the dock: ") + Done(docked)
+                + Choose("\nChuyển nguồn điện: ", "\nTransfer power: ")
+                + (transferred ? Choose("Hoàn tất", "Complete") : Mathf.RoundToInt(charge * 100f) + "%");
             if (zone3 != null && zone3.Convoy != null && found && !docked)
                 _body.text += "\n" + zone3.Convoy.FuelDisplay;
-            _body.text += "\n\n<color=#7EA6A4><b>THOÁT HIỂM</b></color>\n";
-            if (won) _body.text += "Đội đã sơ tán thành công.";
+            _body.text += Choose("\n\n<color=#7EA6A4><b>THOÁT HIỂM</b></color>\n", "\n\n<color=#7EA6A4><b>EVACUATION</b></color>\n");
+            if (won) _body.text += Choose("Đội đã sơ tán thành công.", "The team evacuated successfully.");
             else if ((hasNetworkMatch && match.IsEnded) || phase == MatchPhase.Lose)
-                _body.text += "Nhiệm vụ đã kết thúc.";
+                _body.text += Choose("Nhiệm vụ đã kết thúc.", "The mission has ended.");
             else if (escaping)
             {
                 float remaining = hasNetworkMatch ? match.EscapeRemainingSeconds : _escape != null ? _escape.RemainingSeconds : 0f;
                 int seconds = Mathf.CeilToInt(remaining);
-                _body.text += seconds > 0 ? $"Trở về cửa thoát · Còn {seconds / 60:00}:{seconds % 60:00}"
-                    : "Trở về cửa thoát để sơ tán.";
+                _body.text += seconds > 0 ? Choose($"Trở về cửa thoát · Còn {seconds / 60:00}:{seconds % 60:00}",
+                    $"Return to the exit · {seconds / 60:00}:{seconds % 60:00} left")
+                    : Choose("Trở về cửa thoát để sơ tán.", "Return to the exit to evacuate.");
             }
-            else _body.text += "Cấp điện để mở lối sơ tán.";
-            if (zone3Started) _compactText.text = escaping ? "THOÁT HIỂM\nTrở về cửa thoát"
-                : won ? "HOÀN THÀNH\nĐội đã sơ tán" : "Khu vực 03\n" + (docked ? "Chuyển nguồn điện" : "Hộ tống tàu");
+            else _body.text += Choose("Cấp điện để mở lối sơ tán.", "Restore power to open the evacuation route.");
+            if (zone3Started) _compactText.text = escaping ? Choose("THOÁT HIỂM\nTrở về cửa thoát", "EVACUATION\nReturn to the exit")
+                : won ? Choose("HOÀN THÀNH\nĐội đã sơ tán", "COMPLETE\nThe team evacuated")
+                : Choose("Khu vực 03\n", "Area 03\n") + (docked ? Choose("Chuyển nguồn điện", "Transfer power") : Choose("Hộ tống tàu", "Escort the ship"));
         }
 
-        private static string Done(bool completed) => completed ? "✓" : "Chưa hoàn thành";
+        private static string Done(bool completed) => completed ? "✓" : Choose("Chưa hoàn thành", "Incomplete");
 
         private void OnDestroy()
         {

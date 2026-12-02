@@ -30,6 +30,8 @@ namespace EchoProtocol.UI
         private NetworkSessionState _previousState;
         private NetworkBootstrap _previousBootstrap;
         private string _toastSource;
+        private string _pendingSessionFailure, _pendingSessionSuccess;
+        private bool _wasReconnecting, _wasMigrating;
 
         public static GameUIFeedback Instance
         {
@@ -238,7 +240,9 @@ namespace EchoProtocol.UI
                     $"Đang kết nối lại…\nLần thử {network.ReconnectAttempt} · Còn {Mathf.CeilToInt(network.ReconnectSecondsRemaining)} giây\nKiểm tra mạng hoặc hủy để về menu.",
                     $"Reconnecting…\nAttempt {network.ReconnectAttempt} · {Mathf.CeilToInt(network.ReconnectSecondsRemaining)} seconds remaining\nCheck your network, or cancel to return to the menu.");
             else
-                transitionMessage = migration ? GameLanguage.Choose("Đang khôi phục trận đấu…", "Restoring the match…")
+                transitionMessage = migration ? GameLanguage.Choose(
+                    "Đang chuyển quyền chủ phòng và khôi phục phiên chơi…",
+                    "Transferring host control and restoring the session…")
                     : _startup ? GameLanguage.Choose("Đang khởi động…\nVui lòng chờ.", "Starting…\nPlease wait.")
                     : _returning || leaving ? GameLanguage.Choose("Đang rời phòng…", "Leaving room…")
                     : enteringLobby ? GameLanguage.Choose("Đang mở phòng chờ…", "Opening the lobby…")
@@ -249,14 +253,41 @@ namespace EchoProtocol.UI
                     : GameLanguage.Choose("Đang chuyển màn hình…", "Loading the next screen…");
             CinematicMatchLoadingScreen.EnsureExists().SetSessionTransition(show, transitionMessage,
                 retry && !_returning ? ReturnToMenu : null);
-            if (network != null && network.State != _previousState)
+            if (network != null && (network.State != _previousState
+                || (_wasReconnecting && !retry) || (_wasMigrating && !migration)))
             {
+                bool inRoom = activeScene == NetworkBootstrap.LobbySceneName || LobbyMapCatalog.IsGameplayScene(activeScene)
+                    || activeScene == EchoProtocol.Core.GameConstants.SceneResult;
                 if (network.State == NetworkSessionState.Failed && !retry && !cinematic
-                    && SceneManager.GetActiveScene().name == LobbyManager.GameSceneName)
-                    Confirm(GameLanguage.Choose("Mất kết nối", "Disconnected"),
-                        () => GameLanguage.Translate(NetworkLobbyUI.ConnectionFeedback(network.LastError)),
-                        ReturnToMenu, GameLanguage.Choose("Về menu", "Return to menu"));
+                    && (inRoom || _wasReconnecting || _wasMigrating))
+                    _pendingSessionFailure = network.LastError ?? string.Empty;
                 _previousState = network.State;
+            }
+            if (!retry && !migration && !_returning && network != null
+                && (network.State == NetworkSessionState.InMatch || network.State == NetworkSessionState.InLobby))
+            {
+                if (_wasMigrating)
+                    _pendingSessionSuccess = GameLanguage.Choose("Đã khôi phục phiên chơi.", "Session restored.");
+                else if (_wasReconnecting)
+                    _pendingSessionSuccess = GameLanguage.Choose("Đã kết nối lại.", "Reconnected.");
+            }
+            _wasReconnecting = retry;
+            _wasMigrating = migration;
+            if (!show && !cinematic && !_modal.activeSelf)
+            {
+                if (_pendingSessionFailure != null)
+                {
+                    string detail = _pendingSessionFailure;
+                    _pendingSessionFailure = _pendingSessionSuccess = null;
+                    Confirm(GameLanguage.Choose("Mất kết nối", "Disconnected"),
+                        () => NetworkLobbyUI.ConnectionFeedback(detail),
+                        ReturnToMenu, GameLanguage.Choose("Về menu chính", "Main menu"));
+                }
+                else if (_pendingSessionSuccess != null)
+                {
+                    Toast(_pendingSessionSuccess);
+                    _pendingSessionSuccess = null;
+                }
             }
             _toast.SetActive(Time.unscaledTime < _toastUntil && !show && !cinematic && !_modal.activeSelf);
             if (_toast.activeSelf) _toastText.text = GameLanguage.Translate(_toastSource);
@@ -294,6 +325,8 @@ namespace EchoProtocol.UI
             {
                 InteractionValidationResult.OutOfRange => GameLanguage.Choose("Đứng gần vật thể hơn để tương tác.", "Move closer to interact."),
                 InteractionValidationResult.MissingRequiredTool => GameLanguage.Choose("Bạn chưa có công cụ cần thiết.", "You do not have the required tool."),
+                InteractionValidationResult.MedkitRequired => GameLanguage.Choose("Cần hộp cứu thương còn lượt dùng để cứu đồng đội.", "You need a medkit with a charge left to revive a teammate."),
+                InteractionValidationResult.ReviveOutOfRange => GameLanguage.Choose("Đứng gần đồng đội hơn để cứu.", "Move closer to revive your teammate."),
                 InteractionValidationResult.OnCooldown => GameLanguage.Choose("Thao tác đang hồi. Chờ một chút rồi thử lại.", "This action is on cooldown. Wait a moment and retry."),
                 InteractionValidationResult.InvalidTarget => GameLanguage.Choose("Vật thể không còn khả dụng. Chọn lại mục tiêu.", "This object is no longer available. Select another target."),
                 InteractionValidationResult.InvalidTargetState => GameLanguage.Choose("Vật thể chưa sẵn sàng cho thao tác này.", "This object is not ready for that action."),

@@ -67,6 +67,25 @@ namespace EchoProtocol.Salvage
             }
             Publish();return true;
         }
+        private string GripWeightFeedback(int index)
+        {
+            var cargo = Cargo(index);
+            int grippers = 0, strongest = 0;
+            float capacity = 0;
+            for (int seat = 0; seat < Crew.Length; seat++)
+            {
+                if (!cargo.IsGrippedBy(seat)) continue;
+                int rank = Crew[seat].StrengthRank;
+                grippers++;
+                strongest = Mathf.Max(strongest, rank);
+                capacity += LiftCapacity(rank);
+            }
+            if (!UsesWeightedCargo)
+                return SalvageLedger.Types[cargo.Definition].Weight > capacity ? CargoTooHeavyFeedback : null;
+            if (CanLiftCargo(cargo.Definition, grippers, strongest, capacity)) return null;
+            return IsLargeCargo(cargo.Definition) && grippers == 1 && CanDragLargeAlone(strongest)
+                ? CargoDragOnlyFeedback : CargoTooHeavyFeedback;
+        }
         public static Quaternion GripLook(NetworkObject player)
         {
             var movement=player.GetComponent<NetworkPlayerMovement>();

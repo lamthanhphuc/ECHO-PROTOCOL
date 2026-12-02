@@ -1128,7 +1128,7 @@ namespace EchoProtocol.Networking
                 var requesterState = GetComponent<LobbyPlayerState>();
                 if (!CanStartFirstAidReviveAuthoritative(requesterState))
                 {
-                    result = InteractionValidationResult.InvalidRequester;
+                    result = InteractionValidationResult.MedkitRequired;
                 }
                 else if (!Runner.TryFindObject(targetId, out var targetObject)
                     || targetObject == null
@@ -1140,7 +1140,7 @@ namespace EchoProtocol.Networking
                 {
                     result = Vector3.SqrMagnitude(transform.position - targetLifeState.transform.position)
                              > _localDetectionDistance * _localDetectionDistance
-                        ? InteractionValidationResult.OutOfRange
+                        ? InteractionValidationResult.ReviveOutOfRange
                         : InteractionValidationResult.InvalidTargetState;
                 }
             }

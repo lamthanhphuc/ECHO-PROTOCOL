@@ -264,7 +264,10 @@ namespace EchoProtocol.RelayA
                 _stabilizationControlValues[i].text = $"{controls[i]:0}%";
                 _stabilizationReadings[i].text = $"{readings[i]:0.0}{units[i]}";
                 _stabilizationReadings[i].color = color;
-            _stabilizationSafeLabels[i].text = $"{(isSafe ? "An toàn" : readings[i] < safe[i].x ? "Tăng" : "Giảm")} {safe[i].x:0.#}-{safe[i].y:0.#}{units[i]}";
+                string targetLabel = isSafe ? EchoProtocol.Settings.GameLanguage.Choose("An toàn", "Safe")
+                    : readings[i] < safe[i].x ? EchoProtocol.Settings.GameLanguage.Choose("Tăng", "Increase")
+                    : EchoProtocol.Settings.GameLanguage.Choose("Giảm", "Decrease");
+                _stabilizationSafeLabels[i].text = $"{targetLabel} {safe[i].x:0.#}-{safe[i].y:0.#}{units[i]}";
                 float padding = Mathf.Max(1f, (danger[i].y - danger[i].x) * 0.2f);
                 float min = danger[i].x - padding;
                 float span = Mathf.Max(0.01f, danger[i].y - danger[i].x + padding * 2f);

@@ -166,7 +166,9 @@ namespace EchoProtocol.Tests.EditMode.Controls
             _screen.Preview(null, MatchLoadingPhase.Failed, 0.67f, false, 1, 2, reason);
             Canvas.ForceUpdateCanvases();
 
-            Assert.That(Label("Detail").text, Is.EqualTo(GameLanguage.Choose("Vui lòng quay lại và thử lại.", "Please go back and try again.")));
+            Assert.That(Label("Detail").text, Is.EqualTo(GameLanguage.Choose(
+                "Mất kết nối phòng trong lúc tải. Hãy về menu chính.",
+                "The room connection was lost during loading. Return to the main menu.")));
             Assert.That(Label("Percentage").text, Is.Empty);
             var button = Find<Button>("FullscreenInputBlocker/ReturnToMenu");
             Assert.That(button.gameObject.activeInHierarchy, Is.True);

@@ -354,6 +354,11 @@ Mật khẩu xác nhận không khớp.|Password confirmation does not match
 Mật khẩu không được vượt quá 72 byte UTF-8.|Password must not exceed 72 UTF-8 bytes
 Phiên đăng nhập hết hạn. Hãy đăng nhập lại.|Session expired. Please log in again.
 THIẾU MÃ PHÒNG|ROOM CODE REQUIRED
+Nhập mã phòng bạn muốn tạo.|Enter a code for your new room.
+Nhập mã phòng do chủ phòng gửi.|Enter the room code shared by the host.
+Đang tải gói…|Loading credit packs…
+Không tải được gói tín dụng. Hãy thử lại.|Could not load credit packs. Try again.
+Không có gói tín dụng|No credit packs available
 THIẾU TÊN NGƯỜI CHƠI|PLAYER NAME REQUIRED
 KHÔNG TÌM THẤY PHÒNG|ROOM NOT FOUND
 PHÒNG ĐÃ ĐẦY|ROOM IS FULL

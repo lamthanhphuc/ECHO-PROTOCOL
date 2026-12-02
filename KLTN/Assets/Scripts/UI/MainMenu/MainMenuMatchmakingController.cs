@@ -357,6 +357,8 @@ namespace EchoProtocol.UI.MainMenu
         private void OnEnable()
 
         {
+            if (roomCodeInput != null)
+                roomCodeInput.onValueChanged.AddListener(ClearRoomCodeError);
 
             if (hostButton != null)
 
@@ -403,6 +405,8 @@ namespace EchoProtocol.UI.MainMenu
         private void OnDisable()
 
         {
+            if (roomCodeInput != null)
+                roomCodeInput.onValueChanged.RemoveListener(ClearRoomCodeError);
 
             if (hostButton != null)
 
@@ -655,6 +659,25 @@ namespace EchoProtocol.UI.MainMenu
 
 
 
+            string roomCode =
+
+                roomCodeInput != null
+
+                    ? roomCodeInput.text.Trim()
+
+                    : string.Empty;
+
+
+
+            if (roomCode.Length == 0)
+            {
+                SetStatus(NetworkLobbyUI.RoomCodeRequired(_hostMode));
+                FocusRoomName();
+                return;
+            }
+
+
+
             ResolveServices();
 
 
@@ -676,28 +699,6 @@ namespace EchoProtocol.UI.MainMenu
             {
 
                 ReportConnectionError("NETWORK SESSION IS BUSY");
-
-                return;
-
-            }
-
-
-
-            string roomCode =
-
-                roomCodeInput != null
-
-                    ? roomCodeInput.text.Trim()
-
-                    : string.Empty;
-
-
-
-            if (roomCode.Length == 0)
-
-            {
-
-                ReportConnectionError("ROOM CODE REQUIRED");
 
                 return;
 
@@ -952,6 +953,7 @@ namespace EchoProtocol.UI.MainMenu
         {
 
             string message = NetworkLobbyUI.ConnectionFeedback(detail);
+            bool editCode = NetworkLobbyUI.ShouldEditRoomCode(detail);
 
             int split = message.IndexOf('\n');
 
@@ -961,10 +963,18 @@ namespace EchoProtocol.UI.MainMenu
 
                 () => { string current = NetworkLobbyUI.ConnectionFeedback(detail); int line = current.IndexOf('\n'); return line >= 0 ? current.Substring(line + 1) : current; },
 
-                _hostMode ? FocusRoomName : Submit,
-                _hostMode ? GameLanguage.Choose("Quay lại tạo phòng", "Back to room creation") : GameLanguage.Choose("Thử lại", "Retry"),
-                _hostMode ? FocusRoomName : null);
+                editCode ? FocusRoomName : Submit,
+                editCode
+                    ? GameLanguage.Choose("Sửa mã phòng", "Edit room code")
+                    : GameLanguage.Choose("Thử lại", "Retry"));
 
+        }
+
+        private void ClearRoomCodeError(string value)
+        {
+            if (statusText != null && !string.IsNullOrWhiteSpace(value)
+                && GameLanguage.Translate(statusText.text) == NetworkLobbyUI.RoomCodeRequired(_hostMode))
+                SetStatus(string.Empty);
         }
 
         private void FocusRoomName()

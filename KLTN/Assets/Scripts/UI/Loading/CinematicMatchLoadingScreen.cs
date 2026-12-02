@@ -221,6 +221,28 @@ namespace EchoProtocol.UI.Loading
             }
         }
 
+        internal static string LoadingFailureMessage(string error, bool returnsToLobby)
+        {
+            string reason = error ?? string.Empty;
+            string action = returnsToLobby
+                ? GameLanguage.Choose("Hãy về phòng chờ và thử lại.", "Return to the lobby and try again.")
+                : GameLanguage.Choose("Hãy về menu chính.", "Return to the main menu.");
+            if (reason.StartsWith("A player", System.StringComparison.Ordinal)
+                || reason.StartsWith("A required player", System.StringComparison.Ordinal)
+                || reason.StartsWith("Match loading was not acknowledged", System.StringComparison.Ordinal))
+                return GameLanguage.Choose("Có đồng đội chưa tải xong.", "A teammate did not finish loading.") + " " + action;
+            if (reason.StartsWith("The host connection was lost", System.StringComparison.Ordinal)
+                || reason.StartsWith("Host disconnected", System.StringComparison.Ordinal)
+                || reason.StartsWith("The network session changed", System.StringComparison.Ordinal))
+                return GameLanguage.Choose("Mất kết nối phòng trong lúc tải.", "The room connection was lost during loading.") + " " + action;
+            if (reason.StartsWith("Could not load", System.StringComparison.Ordinal)
+                || reason.StartsWith("Match scene load failed", System.StringComparison.Ordinal))
+                return GameLanguage.Choose("Không tải được bản đồ.", "Could not load the map.") + " " + action;
+            if (reason.IndexOf("timed out", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                return GameLanguage.Choose("Đã hết thời gian chuẩn bị trận.", "The match took too long to prepare.") + " " + action;
+            return action;
+        }
+
         private void Present(MatchLoadingPhase phase, string sceneName, float progress, bool localReady,
             int ready, int required, string error, float time)
         {
@@ -240,8 +262,10 @@ namespace EchoProtocol.UI.Loading
             _phase.color = failed ? Accent : Foreground;
             if (_handprint != null)
                 _handprint.gameObject.SetActive(!waiting && !failed && !complete && _handprint.sprite != null);
+            bool returnsToLobby = MatchLoadingCoordinator.Instance != null
+                && MatchLoadingCoordinator.Instance.RecoveryReturnsToLobby;
             _detail.text = failed
-                ? GameLanguage.Choose("Vui lòng quay lại và thử lại.", "Please go back and try again.")
+                ? LoadingFailureMessage(error, returnsToLobby)
                 : waiting && required > 0
                     ? GameLanguage.Choose($"{ready}/{required} người đã sẵn sàng", $"{ready}/{required} players ready")
                     : string.Empty;
@@ -268,8 +292,7 @@ namespace EchoProtocol.UI.Loading
             _recovery.gameObject.SetActive(failed);
             _recovery.interactable = !_recovering;
             if (failed && !_recovering)
-                _recoveryText.text = MatchLoadingCoordinator.Instance != null
-                    && MatchLoadingCoordinator.Instance.RecoveryReturnsToLobby ? GameLanguage.Choose("Về phòng chờ", "Return to lobby") : GameLanguage.Choose("Về menu chính", "Return to main menu");
+                _recoveryText.text = returnsToLobby ? GameLanguage.Choose("Về phòng chờ", "Return to lobby") : GameLanguage.Choose("Về menu chính", "Return to main menu");
             _footer.characterSpacing = 4;
             _footer.text = GameLanguage.Choose("ĐỪNG TIN NHỮNG TÍN HIỆU KỲ LẠ", "DO NOT TRUST STRANGE SIGNALS");
             _signal.SetSignal(time, _theme != null ? _theme.StaticIntensity : 0.035f, _theme != null ? _theme.GlitchIntensity : 0.22f);

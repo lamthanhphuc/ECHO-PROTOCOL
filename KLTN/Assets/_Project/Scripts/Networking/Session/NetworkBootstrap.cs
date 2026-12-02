@@ -1926,7 +1926,8 @@ namespace EchoProtocol.Networking
             _callbacksRegistered = false;
             _sessionOperationInProgress = false;
             if (generation != _reconnectGeneration) return;
-            if (!string.IsNullOrEmpty(_reconnectSessionName))
+            var attemptedReconnect = !string.IsNullOrEmpty(_reconnectSessionName);
+            if (attemptedReconnect)
             {
                 var sessionName = _reconnectSessionName;
                 while (_reconnectSessionName == sessionName && Time.realtimeSinceStartup < _reconnectDeadline)
@@ -1967,8 +1968,8 @@ namespace EchoProtocol.Networking
             }
             else
             {
-                LastError = message;
-                SetState(NetworkSessionState.Failed, message);
+                LastError = attemptedReconnect ? "RECONNECT_TIMEOUT" : message;
+                SetState(NetworkSessionState.Failed, LastError);
             }
             RestoreLobbyCursor();
         }

@@ -560,12 +560,14 @@ namespace EchoProtocol.UI.Result
 
         private async Task PollRewardAsync(Guid matchId, CancellationToken token)
         {
+            string resultId = matchId.ToString("D");
             while (!token.IsCancellationRequested)
             {
                 var authority = MatchAuthorityRuntime.Instance;
-                if (authority != null && authority.IsResultPermanentlyRejected(matchId.ToString("D")))
+                if (authority != null && authority.IsResultPermanentlyRejected(resultId))
                 {
-                    SetText("RewardStatus", Choose("Chưa thể nhận thưởng trận này", "Rewards unavailable for this match"));
+                    SetText("RewardStatus", Choose("Máy chủ chưa xác nhận kết quả. Chưa có thưởng cho trận này.",
+                        "The server did not confirm the result. No rewards were granted for this match."));
                     return;
                 }
                 var reward = await ResultRewardBridge.LoadAsync(matchId, token);
@@ -596,8 +598,10 @@ namespace EchoProtocol.UI.Result
                 SetText("RewardStatus", reward.Status switch
                 {
                     ResultRewardStatus.Pending or ResultRewardStatus.NotFound =>
-                        Choose("Đang cập nhật thưởng…", "Updating rewards…"),
+                        Choose("Đang chờ xác nhận thưởng…", "Waiting for reward confirmation…"),
                     ResultRewardStatus.Unauthenticated => Choose("Đăng nhập để xem thưởng", "Sign in to view rewards"),
+                    ResultRewardStatus.Unavailable when !string.IsNullOrEmpty(authority?.GetResultSaveStatus(resultId)) =>
+                        authority.GetResultSaveStatus(resultId),
                     _ => Choose("Chưa tải được phần thưởng", "Rewards unavailable")
                 });
                 if (reward.Status == ResultRewardStatus.Unauthenticated
@@ -669,7 +673,9 @@ namespace EchoProtocol.UI.Result
                 if (this == null) return;
                 _navigating = false;
                 SetActionsEnabled(true);
-                SetText("ActionStatus", Choose("Chưa thể về phòng chờ", "Could not return to the lobby"));
+                SetText("ActionStatus", retry
+                    ? Choose("Chưa thể chơi lại. Hãy thử lại hoặc về phòng chờ.", "Could not start the rematch. Try again or return to the lobby.")
+                    : Choose("Chưa thể về phòng chờ. Hãy thử lại.", "Could not return to the lobby. Try again."));
             }
         }
 

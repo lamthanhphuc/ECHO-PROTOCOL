@@ -245,7 +245,9 @@ RefreshMemberList();
             var session = sessionNameInput.text.Trim();
             if (session.Length == 0)
             {
-                ReportError("ROOM CODE REQUIRED.");
+                SetStatus(RoomCodeRequired(host));
+                sessionNameInput.Select();
+                sessionNameInput.ActivateInputField();
                 return;
             }
             if (!lobbyManager.SetLocalOperatorName(playerNameInput.text))
@@ -326,6 +328,16 @@ RefreshMemberList();
                 }
             if (emptyMemberText != null) emptyMemberText.gameObject.SetActive(list.Length == 0);
             memberListText.text = list.Length == 0 ? (emptyMemberText == null ? EchoProtocol.Settings.GameLanguage.Choose("Chưa có người chơi", "No players yet") : string.Empty) : list.ToString();
+            if (startButton != null && _room.IsHost && bootstrap != null && bootstrap.State == NetworkSessionState.InLobby)
+            {
+                int pending = 0;
+                foreach (var member in _room.Members)
+                    if (member != null && !member.IsLocal && !member.IsReady) pending++;
+                var label = startButton.GetComponentInChildren<TMP_Text>(true);
+                if (label != null) label.text = pending == 0
+                    ? GameLanguage.Choose("BẮT ĐẦU TRẬN", "START MATCH")
+                    : GameLanguage.Choose($"CHƯA SẴN SÀNG · {pending}", $"NOT READY · {pending}");
+            }
         }
 
         private static string MemberToolName(int toolId) => toolId switch
@@ -381,6 +393,19 @@ RefreshMemberList();
         // Only safe, player-facing descriptions reach the UI; raw service errors stay in Console.
         internal static string ConnectionFeedback(string detail) => EchoProtocol.Settings.GameLanguage.Translate(ConnectionFeedbackSource(detail));
 
+        internal static string RoomCodeRequired(bool creating) => GameLanguage.Translate(creating
+            ? "Enter a code for your new room."
+            : "Enter the room code shared by the host.");
+
+        internal static bool ShouldEditRoomCode(string detail)
+        {
+            var error = (detail ?? string.Empty).ToLowerInvariant();
+            return error.Contains("room code required") || error.Contains("room name is required")
+                || error.Contains("gamenotfound") || error.Contains("gameidalreadyexists")
+                || error.Contains("room name or host already reserved") || error.Contains("gameisfull")
+                || error.Contains("gameclosed");
+        }
+
         private static string ConnectionFeedbackSource(string detail)
         {
             string error = (detail ?? string.Empty).ToLowerInvariant();
@@ -399,11 +424,12 @@ RefreshMemberList();
             if (error.Contains("your name required") || error.Contains("player name unavailable"))
                 return "THIẾU TÊN NGƯỜI CHƠI\nNhập tên của bạn trước khi kết nối.";
             if (error.Contains("gamenotfound"))
-                return "KHÔNG TÌM THẤY PHÒNG\nKiểm tra mã phòng và hỏi host đã mở phòng chưa. Sau đó chọn Vào phòng để thử lại.";
+                return GameLanguage.Choose("KHÔNG TÌM THẤY PHÒNG\nKiểm tra mã hoặc hỏi chủ phòng xem phòng còn mở không.",
+                    "ROOM NOT FOUND\nCheck the code or ask the host whether the room is still open.");
             if (error.Contains("gameidalreadyexists"))
                 return GameLanguage.Choose(
-                    "TÊN PHÒNG ĐÃ ĐƯỢC SỬ DỤNG\nHãy chọn tên khác rồi tạo phòng lại.",
-                    "ROOM NAME ALREADY IN USE\nChoose another name and try again.");
+                    "MÃ PHÒNG ĐÃ ĐƯỢC SỬ DỤNG\nHãy chọn mã khác rồi tạo phòng lại.",
+                    "ROOM CODE ALREADY IN USE\nChoose another code and try again.");
             if (error.Contains("room name or host already reserved"))
                 return GameLanguage.Choose(
                     "KHÔNG THỂ TẠO PHÒNG\nTên phòng đã được dùng hoặc bạn còn phòng đang mở. Hãy đổi tên hoặc rời phòng cũ rồi thử lại.",
@@ -411,9 +437,17 @@ RefreshMemberList();
             if (error.Contains("gameisfull"))
                 return "PHÒNG ĐÃ ĐẦY\nNhờ host kiểm tra chỗ trống hoặc dùng mã phòng khác.";
             if (error.Contains("gameclosed"))
-                return "PHÒNG ĐÃ ĐÓNG\nTrận có thể đã bắt đầu. Nhờ host mở phòng mới rồi nhập lại mã.";
+                return GameLanguage.Choose("PHÒNG ĐÃ ĐÓNG\nHỏi chủ phòng hoặc nhập mã phòng khác.",
+                    "ROOM CLOSED\nAsk the host or enter a different room code.");
+            if (error.Contains("host migration failed"))
+                return GameLanguage.Choose("KHÔNG THỂ KHÔI PHỤC TRẬN\nKhông chuyển được quyền chủ phòng. Hãy về menu chính.",
+                    "MATCH COULD NOT BE RESTORED\nHost transfer failed. Return to the main menu.");
             if (error.Contains("host disconnected"))
-                return EchoProtocol.Settings.GameLanguage.Choose("Host đã ngắt kết nối. Trận đã kết thúc vì chưa hỗ trợ chuyển host. Về menu và tạo hoặc vào phòng mới.", "The host disconnected. The match ended because host migration is not supported. Return to the menu and create or join a new room.");
+                return GameLanguage.Choose("MẤT KẾT NỐI VỚI CHỦ PHÒNG\nKhông thể tiếp tục trận. Hãy về menu chính.",
+                    "CONNECTION TO HOST LOST\nThe match could not continue. Return to the main menu.");
+            if (error == "reconnect_timeout")
+                return GameLanguage.Choose("KHÔNG THỂ KẾT NỐI LẠI\nĐã hết thời gian kết nối lại. Hãy về menu chính.",
+                    "COULD NOT RECONNECT\nThe reconnect window expired. Return to the main menu.");
             if (error.Contains("timeout") || error.Contains("timedout"))
                 return "KẾT NỐI QUÁ THỜI GIAN\nKiểm tra mạng và mã phòng. Chọn Tạo phòng hoặc Vào phòng để thử lại.";
             if (error.Contains("authentication") || error.Contains("invalidregion") || error.Contains("maxccu"))
@@ -424,6 +458,15 @@ RefreshMemberList();
                 return "CHƯA THỂ BẮT ĐẦU\nTất cả người chơi cần bật Sẵn sàng trước khi host bắt đầu.";
             if (error.Contains("only the authoritative host"))
                 return "CHỈ HOST CÓ THỂ BẮT ĐẦU\nNhờ chủ phòng bắt đầu trận.";
+            if (error == "previous_result_pending")
+                return GameLanguage.Choose("ĐANG LƯU KẾT QUẢ\nKết quả trận trước đang được lưu. Hãy thử lại sau.",
+                    "SAVING RESULTS\nThe previous match result is still saving. Try again shortly.");
+            if (error.Contains("room roster could not be frozen"))
+                return GameLanguage.Choose("DANH SÁCH PHÒNG ĐÃ THAY ĐỔI\nĐợi danh sách cập nhật rồi bắt đầu lại.",
+                    "ROOM MEMBERS CHANGED\nWait for the roster to update, then start again.");
+            if (error.Contains("backend rejected match start") || error.Contains("backend player binding"))
+                return GameLanguage.Choose("CHƯA THỂ BẮT ĐẦU TRẬN\nMáy chủ chưa xác nhận trận. Hãy thử lại từ phòng chờ.",
+                    "COULD NOT START THE MATCH\nThe server could not confirm the match. Try again from the lobby.");
             if (Application.internetReachability == NetworkReachability.NotReachable)
                 return "KHÔNG CÓ KẾT NỐI MẠNG\nBật Wi-Fi hoặc cắm mạng rồi chọn Tạo phòng / Vào phòng để thử lại.";
             if (error.Contains("connection failed") || error.Contains("disconnect") || error.Contains("connectionrefused"))

@@ -152,9 +152,13 @@ namespace EchoProtocol.RelayA
             bool editing = state.Phase == RelayABreakerPhase.Editing;
             _breakerReset.interactable = editing;
 
-            _breakerRule.text = "Đưa mọi ô về màu xanh.\nNhấn đổi ô hiện tại và 4 ô cạnh nó."
-                + (state.Pattern.Locked != 0 ? " Không thể nhấn cầu dao bị khóa." : "");
-            _breakerCounts.text = $"Ô ổn định {state.StableCount}/{state.Pattern.Size * state.Pattern.Size} · {state.Moves} lượt";
+            _breakerRule.text = EchoProtocol.Settings.GameLanguage.Choose(
+                "Đưa mọi ô về màu xanh.\nNhấn đổi ô hiện tại và 4 ô cạnh nó.",
+                "Turn every cell green.\nPressing a cell toggles it and its four neighbors.")
+                + (state.Pattern.Locked != 0 ? EchoProtocol.Settings.GameLanguage.Choose(" Không thể nhấn cầu dao bị khóa.", " Locked breakers cannot be pressed.") : "");
+            _breakerCounts.text = EchoProtocol.Settings.GameLanguage.Choose(
+                $"Ô ổn định {state.StableCount}/{state.Pattern.Size * state.Pattern.Size} · {state.Moves} lượt",
+                $"Stable cells {state.StableCount}/{state.Pattern.Size * state.Pattern.Size} · {state.Moves} moves");
             _breakerStatus.text = Time.unscaledTime < _deniedUntil ? EchoProtocol.Settings.GameLanguage.Choose("Đã khóa", "Locked")
                 : state.Phase == RelayABreakerPhase.Balancing || state.Phase == RelayABreakerPhase.Complete ? "Ma trận ổn định" : "ACTIVE";
             _breakerStatus.color = state.Red == 0 ? Green : LiveLine;

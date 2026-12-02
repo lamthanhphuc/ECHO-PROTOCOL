@@ -45,6 +45,18 @@ namespace EchoProtocol.Tests.EditMode.Controls
             finally { GameLanguage.Changed -= callback; }
         }
         [Test]
+        public void RoomCodeValidationUsesTheRequestedActionInBothLanguages()
+        {
+            var message = typeof(NetworkLobbyUI).GetMethod("RoomCodeRequired", BindingFlags.Static | BindingFlags.NonPublic);
+            Assert.That(message, Is.Not.Null);
+            Assert.That(message.Invoke(null, new object[] { true }), Is.EqualTo("Nhập mã phòng bạn muốn tạo."));
+            Assert.That(message.Invoke(null, new object[] { false }), Is.EqualTo("Nhập mã phòng do chủ phòng gửi."));
+            GameLanguage.Set(GameLocale.English);
+            Assert.That(message.Invoke(null, new object[] { true }), Is.EqualTo("Enter a code for your new room."));
+            Assert.That(message.Invoke(null, new object[] { false }), Is.EqualTo("Enter the room code shared by the host."));
+        }
+
+        [Test]
         public void SalvageHudAndFeedbackFollowTheLocalLanguage()
         {
             var root = new GameObject("Salvage HUD test", typeof(RectTransform), typeof(Canvas));
