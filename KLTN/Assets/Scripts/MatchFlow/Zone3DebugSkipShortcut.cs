@@ -1,4 +1,4 @@
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEVELOPMENT_BUILD || UNITY_STANDALONE_WIN
 using EchoProtocol.Networking;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -36,6 +36,7 @@ public sealed class Zone3DebugSkipShortcut : MonoBehaviour
             return;
         }
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
         var offlineFlow = FindAnyObjectByType<MatchFlowController>();
         if (offlineFlow == null)
         {
@@ -45,6 +46,7 @@ public sealed class Zone3DebugSkipShortcut : MonoBehaviour
 
         offlineFlow.DebugSkipToZone3();
         Debug.Log("[Zone3DebugSkip] Skipped offline match flow to Zone 3.");
+#endif
     }
 }
 #endif

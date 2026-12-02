@@ -832,7 +832,7 @@ namespace EchoProtocol.Networking
             return Runner == null ? 0f : Mathf.Max(0f, timer.RemainingTime(Runner) ?? 0f);
         }
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEVELOPMENT_BUILD || UNITY_STANDALONE_WIN
         public void RequestDebugTeamTool(
             int toolId)
         {
@@ -851,9 +851,12 @@ namespace EchoProtocol.Networking
                 return;
             }
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
             RpcRequestDebugTeamTool(toolId);
+#endif
         }
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
         [Rpc(
             RpcSources.InputAuthority,
             RpcTargets.StateAuthority)]
@@ -871,10 +874,14 @@ namespace EchoProtocol.Networking
 
             SetDebugTeamToolAuthoritative(toolId);
         }
+#endif
 
         private void SetDebugTeamToolAuthoritative(
             int toolId)
         {
+#if !UNITY_EDITOR && !DEVELOPMENT_BUILD
+            if (MatchAuthorityRuntime.Instance?.CanUseReleaseMatchCheats != true) return;
+#endif
             if (DebugGodMode && DebugGodModeUsesNormalTeamTools && IsDebugTeamToolId(toolId))
             {
                 if (!CanInitiateAction || MatchAuthorityRuntime.Instance?.TrySelectV02DebugPickup(
@@ -928,9 +935,12 @@ namespace EchoProtocol.Networking
                 return;
             }
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
             RpcRequestDebugGodModeToggle();
+#endif
         }
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
         [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
         private void RpcRequestDebugGodModeToggle(
             RpcInfo info = default)
@@ -945,6 +955,7 @@ namespace EchoProtocol.Networking
 
             ToggleDebugGodModeAuthoritative();
         }
+#endif
 
         private void ToggleDebugGodModeAuthoritative()
         {
@@ -956,6 +967,11 @@ namespace EchoProtocol.Networking
             }
 
             var authority = MatchAuthorityRuntime.Instance;
+#if !UNITY_EDITOR && !DEVELOPMENT_BUILD
+            if (authority?.CanUseReleaseMatchCheats != true ||
+                (authority.HasAutomaticBalance && !authority.V02GodModeAllowed))
+                return;
+#endif
             if (!DebugGodMode && authority?.V02GodModeAllowed == true && !CanInitiateAction &&
                 (!IsDowned || !authority.TryRecordV02DebugRevive(Object.InputAuthority)))
                 return;

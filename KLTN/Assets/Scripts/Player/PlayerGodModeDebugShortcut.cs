@@ -1,4 +1,4 @@
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEVELOPMENT_BUILD || UNITY_STANDALONE_WIN
 using EchoProtocol.Networking;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -25,6 +25,15 @@ public sealed class PlayerGodModeDebugShortcut : MonoBehaviour
 
     private void Update()
     {
+#if !UNITY_EDITOR && !DEVELOPMENT_BUILD
+        if (EchoProtocol.Networking.Authority.MatchAuthorityRuntime.Instance?.CanUseReleaseMatchCheats != true)
+        {
+            EchoProtocol.UI.HUD.HUD3DWorldMarker.ShowDebugAlienDirection = false;
+            EchoProtocol.UI.HUD.HUD3DWorldMarker.ShowDebugStalkerDirection = false;
+            return;
+        }
+#endif
+
         var keyboard =
             Keyboard.current;
 
@@ -118,7 +127,11 @@ public sealed class PlayerGodModeDebugShortcut : MonoBehaviour
             return;
         }
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
         if (keyboard.digit9Key.wasPressedThisFrame)
+#else
+        if (keyboard.rightBracketKey.wasPressedThisFrame)
+#endif
         {
             EchoProtocol.UI.HUD.HUD3DWorldMarker.ShowDebugStalkerDirection =
                 !EchoProtocol.UI.HUD.HUD3DWorldMarker.ShowDebugStalkerDirection;
@@ -128,7 +141,11 @@ public sealed class PlayerGodModeDebugShortcut : MonoBehaviour
         var hunt = AlienHuntMission.Instance;
         var match = NetworkMatchState.Instance;
         if (hunt == null || !hunt.Ready || match == null) return;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
         if (keyboard.digit8Key.wasPressedThisFrame)
+#else
+        if (keyboard.leftBracketKey.wasPressedThisFrame)
+#endif
         {
             EchoProtocol.UI.HUD.HUD3DWorldMarker.ShowDebugAlienDirection =
                 !EchoProtocol.UI.HUD.HUD3DWorldMarker.ShowDebugAlienDirection;

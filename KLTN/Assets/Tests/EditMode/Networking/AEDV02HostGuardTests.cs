@@ -9,6 +9,39 @@ namespace EchoProtocol.Networking.Tests
 {
     public sealed class AEDV02HostGuardTests
     {
+        [Test]
+        public void ReleaseGodModeIsLocalToAnApprovedTestMatch()
+        {
+            var source = File.ReadAllText("Assets/_Project/Scripts/Networking/Player/NetworkPlayerLifeState.cs");
+            StringAssert.IsMatch(@"#if UNITY_EDITOR \|\| DEVELOPMENT_BUILD\s+RpcRequestDebugGodModeToggle\(\);\s+#endif", source);
+            int toggle = source.IndexOf("private void ToggleDebugGodModeAuthoritative", StringComparison.Ordinal);
+            int guard = source.IndexOf("#if !UNITY_EDITOR && !DEVELOPMENT_BUILD", toggle, StringComparison.Ordinal);
+            Assert.That(guard, Is.GreaterThanOrEqualTo(0));
+            var release = source.Substring(guard, source.IndexOf("#endif", guard, StringComparison.Ordinal) - guard);
+            StringAssert.Contains("CanUseReleaseMatchCheats != true", release);
+            StringAssert.Contains("!authority.V02GodModeAllowed", release);
+            StringAssert.Contains("return;", release);
+        }
+
+        [Test]
+        public void ReleaseCheatsRequireAnAuthoritativeTestOnlyMatch()
+        {
+            const string networking = "Assets/_Project/Scripts/Networking/";
+            var runtime = File.ReadAllText(networking + "Authority/MatchAuthorityRuntime.cs");
+            StringAssert.IsMatch(
+                @"CanUseReleaseMatchCheats\s*=>\s*HasStateAuthority && TryGetRemoteFixedBalance\(out var balance\) && balance.IsTestOnly &&\s*NetworkMatchState.Instance is \{ Status: NetworkMatchStatus.Running \}",
+                runtime);
+            var life = File.ReadAllText(networking + "Player/NetworkPlayerLifeState.cs");
+            StringAssert.IsMatch(
+                @"SetDebugTeamToolAuthoritative\(\s*int toolId\)\s*\{\s*#if !UNITY_EDITOR && !DEVELOPMENT_BUILD\s*if \(MatchAuthorityRuntime.Instance\?\.CanUseReleaseMatchCheats != true\) return;",
+                life);
+            var match = File.ReadAllText(networking + "Match/NetworkMatchState.cs");
+            foreach (var zone in new[] { 2, 3 })
+                StringAssert.IsMatch(
+                    @"bool DebugSkipToZone" + zone + @"\(\)\s*\{\s*#if !UNITY_EDITOR && !DEVELOPMENT_BUILD\s*if \(MatchAuthorityRuntime.Instance\?\.CanUseReleaseMatchCheats != true\) return false;",
+                    match);
+        }
+
         [TestCase(true, true, false)]
         [TestCase(true, false, true)]
         [TestCase(false, true, false)]

@@ -43,10 +43,19 @@ namespace EchoProtocol.Networking
         public bool ToggleDebugFastConvoy()
         {
             var runner = NetworkBootstrap.Instance != null ? NetworkBootstrap.Instance.Runner : null;
-            if (!Debug.isDebugBuild || runner == null || !runner.IsRunning || !runner.IsServer || !runner.IsSceneAuthority
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR && !DEVELOPMENT_BUILD
+            var authority = EchoProtocol.Networking.Authority.MatchAuthorityRuntime.Instance;
+            if (authority?.CanUseReleaseMatchCheats != true) return false;
+#else
+            if (!Debug.isDebugBuild) return false;
+#endif
+            if (runner == null || !runner.IsRunning || !runner.IsServer || !runner.IsSceneAuthority
                 || RemoteFixedBalanceSnapshot.Current?.IsTestOnly != true
                 || UnityEngine.SceneManagement.SceneManager.GetActiveScene().name != LobbyManager.GameSceneName)
                 return false;
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR && !DEVELOPMENT_BUILD
+            authority.MarkPhase8DebugEvidenceInvalid(runner.LocalPlayer, "DEBUG_FAST_CONVOY");
+#endif
             DebugFastConvoy = !DebugFastConvoy;
             EchoProtocol.UI.GameUIFeedback.Instance.Toast(EchoProtocol.Settings.GameLanguage.Choose(
                 DebugFastConvoy ? $"Tốc độ tàu demo ×{DebugSpeedMultiplier}" : $"Tốc độ tàu bình thường ×{NormalSpeedMultiplier}",

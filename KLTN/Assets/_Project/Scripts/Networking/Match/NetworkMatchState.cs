@@ -1934,13 +1934,19 @@ namespace EchoProtocol.Networking
             else RpcZone3ConvoyRefuel();
         }
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEVELOPMENT_BUILD || UNITY_STANDALONE_WIN
         public bool DebugSkipToZone3()
         {
+#if !UNITY_EDITOR && !DEVELOPMENT_BUILD
+            if (MatchAuthorityRuntime.Instance?.CanUseReleaseMatchCheats != true) return false;
+#endif
             if (!HasValidNetworkObject() || !Object.HasStateAuthority || IsEnded) return false;
             if (FloodedMapMission.Instance != null && CurrentPhase != NetworkMatchPhase.CoreObjective
                 && CurrentPhase != NetworkMatchPhase.Zone2Objective) return false;
 
+#if !UNITY_EDITOR && !DEVELOPMENT_BUILD
+            MatchAuthorityRuntime.Instance.MarkPhase8DebugEvidenceInvalid(Runner.LocalPlayer, "DEBUG_SKIP_ZONE2");
+#endif
             ResetZone2AuthoritativeState();
             SecurityTerminalDiscovered = true;
             SecurityHoldCompleted = true;
@@ -1968,6 +1974,9 @@ namespace EchoProtocol.Networking
 
         private bool DebugSkipToZone2()
         {
+#if !UNITY_EDITOR && !DEVELOPMENT_BUILD
+            if (MatchAuthorityRuntime.Instance?.CanUseReleaseMatchCheats != true) return false;
+#endif
             if (!HasValidNetworkObject()
                 || !Object.HasStateAuthority
                 || IsEnded)
@@ -1977,6 +1986,9 @@ namespace EchoProtocol.Networking
 
             if (CurrentPhase != NetworkMatchPhase.CoreObjective) return false;
 
+#if !UNITY_EDITOR && !DEVELOPMENT_BUILD
+            MatchAuthorityRuntime.Instance.MarkPhase8DebugEvidenceInvalid(Runner.LocalPlayer, "DEBUG_SKIP_ZONE1");
+#endif
             var debugSkipStartedAt = Time.realtimeSinceStartup;
 
             var flooded = FloodedMapMission.Instance;
@@ -2023,15 +2035,19 @@ namespace EchoProtocol.Networking
 
             if (Object.HasStateAuthority)
                 DebugSkipToZone2();
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
             else
                 RpcDebugSkipToZone2();
+#endif
         }
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
         [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
         private void RpcDebugSkipToZone2()
         {
             DebugSkipToZone2();
         }
+#endif
 
         public void RequestDebugSkipToZone3()
         {
@@ -2040,15 +2056,19 @@ namespace EchoProtocol.Networking
 
             if (Object.HasStateAuthority)
                 DebugSkipToZone3();
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
             else
                 RpcDebugSkipToZone3();
+#endif
         }
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
         [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
         private void RpcDebugSkipToZone3()
         {
             DebugSkipToZone3();
         }
+#endif
 
 #endif
 

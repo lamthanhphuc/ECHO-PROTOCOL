@@ -295,7 +295,7 @@ namespace EchoProtocol.Networking.Authority
             next = null;
             var opportunities = source.resolvedOpportunities?.Select(x => x?.ToModel()).Where(x => x != null).ToArray() ?? Array.Empty<AEDV02ResolvedOpportunity>();
             var evidence = new Dictionary<AEDV02Key, double>();
-#if UNITY_EDITOR || (DEVELOPMENT_BUILD && AED_V02_PILOT_HARNESS)
+#if UNITY_EDITOR || (DEVELOPMENT_BUILD && AED_V02_PILOT_HARNESS) || (UNITY_STANDALONE_WIN && !DEVELOPMENT_BUILD)
             _v02HudEligibilitySource = source.fingerprint;
 #endif
             double threshold = _v02Configuration?.reliefThreshold ?? .65;
@@ -303,19 +303,19 @@ namespace EchoProtocol.Networking.Authority
                 ? EchoProtocol.TeamTools.TeamToolWorldSpawn.ReadV02Supply(_bootstrap.Runner, MatchId) : null;
             foreach (AEDV02Key key in Enum.GetValues(typeof(AEDV02Key)))
             {
-#if UNITY_EDITOR || (DEVELOPMENT_BUILD && AED_V02_PILOT_HARNESS)
+#if UNITY_EDITOR || (DEVELOPMENT_BUILD && AED_V02_PILOT_HARNESS) || (UNITY_STANDALONE_WIN && !DEVELOPMENT_BUILD)
                 HudEligibility(key, "HOLD_ACTION_PREREQUISITE");
 #endif
                 if (!AEDV02PilotOpportunities.TryGetReliefTier(key, previous.Get(key), out var tier))
                 {
-#if UNITY_EDITOR || (DEVELOPMENT_BUILD && AED_V02_PILOT_HARNESS)
+#if UNITY_EDITOR || (DEVELOPMENT_BUILD && AED_V02_PILOT_HARNESS) || (UNITY_STANDALONE_WIN && !DEVELOPMENT_BUILD)
                     HudEligibility(key, "HOLD_NO_NEXT_RELIEF_TIER");
 #endif
                     continue;
                 }
                 if (!V02TierAllowed(key, tier))
                 {
-#if UNITY_EDITOR || (DEVELOPMENT_BUILD && AED_V02_PILOT_HARNESS)
+#if UNITY_EDITOR || (DEVELOPMENT_BUILD && AED_V02_PILOT_HARNESS) || (UNITY_STANDALONE_WIN && !DEVELOPMENT_BUILD)
                     HudEligibility(key, "HOLD_COMPATIBILITY_OR_CONFIG_TIER");
 #endif
                     continue;
@@ -354,13 +354,13 @@ namespace EchoProtocol.Networking.Authority
                     strongest = Math.Max(strongest, player.components[channel] + (causal ? 1 : 0));
                 }
                 if (strongest > 0) evidence[key] = strongest;
-#if UNITY_EDITOR || (DEVELOPMENT_BUILD && AED_V02_PILOT_HARNESS)
+#if UNITY_EDITOR || (DEVELOPMENT_BUILD && AED_V02_PILOT_HARNESS) || (UNITY_STANDALONE_WIN && !DEVELOPMENT_BUILD)
                 HudEligibility(key, strongest > 0 ? "ELIGIBLE next tier " + tier : "HOLD_RELIEF_CAUSE_UNVERIFIED_OR_CONSUMED");
 #endif
             }
             var selected = AEDV02PilotPolicy.SelectCausalReliefKey(evidence, revision, opportunities);
             if (!selected.HasValue || !AEDV02PilotOpportunities.TryGetReliefTier(selected.Value, previous.Get(selected.Value), out var selectedTier)) return false;
-#if UNITY_EDITOR || (DEVELOPMENT_BUILD && AED_V02_PILOT_HARNESS)
+#if UNITY_EDITOR || (DEVELOPMENT_BUILD && AED_V02_PILOT_HARNESS) || (UNITY_STANDALONE_WIN && !DEVELOPMENT_BUILD)
             RecordV02HudSelection(selected.Value, opportunities, source);
 #endif
             next = previous.With(selected.Value, selectedTier);
@@ -649,7 +649,7 @@ namespace EchoProtocol.Networking.Authority
         }
         private void V02Log(string stage, string reason, AEDV02DecisionResultDto decision = null)
         {
-#if UNITY_EDITOR || (DEVELOPMENT_BUILD && AED_V02_PILOT_HARNESS)
+#if UNITY_EDITOR || (DEVELOPMENT_BUILD && AED_V02_PILOT_HARNESS) || (UNITY_STANDALONE_WIN && !DEVELOPMENT_BUILD)
             RecordV02DebugDecision(stage, reason, decision);
 #endif
             Debug.Log($"[AED_V02][{stage}] match={MatchId:D} decision={decision?.decisionId ?? "none"} revision={decision?.planRevision ?? 0} fingerprint={decision?.planFingerprint ?? "none"} phase={decision?.phaseOrdinal ?? 0} point={decision?.decisionPoint ?? "none"} window={decision?.windowId ?? "none"} roster={decision?.rosterIdentity ?? "none"} policy={AEDV02PilotPolicy.Version} reason={reason}");

@@ -116,6 +116,11 @@ namespace EchoProtocol.Networking.Authority
             snapshot = IsHostBinding && HasBinding ? _remoteFixedBalance : null;
             return snapshot != null;
         }
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR && !DEVELOPMENT_BUILD
+        internal bool CanUseReleaseMatchCheats =>
+            HasStateAuthority && TryGetRemoteFixedBalance(out var balance) && balance.IsTestOnly &&
+            NetworkMatchState.Instance is { Status: NetworkMatchStatus.Running };
+#endif
         private NetworkBootstrap _bootstrap;
         private float _nextLeaseRenewal;
         private bool _leaseRequestInProgress;
@@ -977,7 +982,7 @@ namespace EchoProtocol.Networking.Authority
 
         private async void Update()
         {
-#if UNITY_EDITOR || (DEVELOPMENT_BUILD && AED_V02_PILOT_HARNESS)
+#if UNITY_EDITOR || (DEVELOPMENT_BUILD && AED_V02_PILOT_HARNESS) || (UNITY_STANDALONE_WIN && !DEVELOPMENT_BUILD)
             TickV02DebugHud();
 #endif
             TickResultOutbox();

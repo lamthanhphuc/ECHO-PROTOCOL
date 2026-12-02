@@ -74,21 +74,30 @@ namespace EchoProtocol.Networking
                     EchoProtocol.Networking.Authority.MatchAuthorityRuntime.Instance?.RecordObjectiveContribution(actor);
             }
         }
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEVELOPMENT_BUILD || UNITY_STANDALONE_WIN
         public void RequestDebugHuntItem(HuntKind kind)
         {
             if (!HasValidNetworkObject() || (kind != HuntKind.Meat && kind != HuntKind.Jerrycan)) return;
             if (Object.HasStateAuthority)
             { if (TryGetLocalRequester(out var player)) TryDebugHuntItem(player, kind); }
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
             else RpcDebugHuntItem(kind);
+#endif
         }
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
         [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
         private void RpcDebugHuntItem(HuntKind kind, RpcInfo info = default) => TryDebugHuntItem(info.Source, kind);
+#endif
         private void TryDebugHuntItem(PlayerRef player, HuntKind kind)
         {
             if (!Object.HasStateAuthority || IsEnded || !HuntReady ||
                 (kind != HuntKind.Meat && kind != HuntKind.Jerrycan) ||
                 !TryResolveActivePlayer(player, out var life) || !life.DebugGodMode) return;
+#if !UNITY_EDITOR && !DEVELOPMENT_BUILD
+            var authority = EchoProtocol.Networking.Authority.MatchAuthorityRuntime.Instance;
+            if (authority?.CanUseReleaseMatchCheats != true) return;
+            authority.MarkPhase8DebugEvidenceInvalid(player, "DEBUG_HUNT_ITEM");
+#endif
             AlienHuntMission.Instance?.DebugGive(player, kind);
         }
         public void RequestDebugCompleteNextFurnace(
@@ -103,12 +112,15 @@ namespace EchoProtocol.Networking
                 if (TryGetLocalRequester(out var player))
                     TryDebugCompleteNextFurnace(player, count);
             }
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
             else
             {
                 RpcDebugCompleteNextFurnace(count);
             }
+#endif
         }
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
         [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
         private void RpcDebugCompleteNextFurnace(
             int count,
@@ -116,6 +128,7 @@ namespace EchoProtocol.Networking
         {
             TryDebugCompleteNextFurnace(info.Source, count);
         }
+#endif
 
         private void TryDebugCompleteNextFurnace(
             PlayerRef player,
@@ -129,6 +142,11 @@ namespace EchoProtocol.Networking
                 !life.DebugGodMode)
                 return;
 
+#if !UNITY_EDITOR && !DEVELOPMENT_BUILD
+            var authority = EchoProtocol.Networking.Authority.MatchAuthorityRuntime.Instance;
+            if (authority?.CanUseReleaseMatchCheats != true) return;
+            authority.MarkPhase8DebugEvidenceInvalid(player, "DEBUG_HUNT_FURNACE");
+#endif
             AlienHuntMission.Instance?.DebugCompleteNextFurnace(count);
         }
 
