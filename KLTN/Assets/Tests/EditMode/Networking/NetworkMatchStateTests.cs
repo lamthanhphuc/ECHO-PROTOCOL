@@ -33,7 +33,8 @@ namespace EchoProtocol.Networking.Tests
             string coordinator = File.ReadAllText(root + "Authority/MatchAuthorityRuntimeV02Coordinator.cs");
             string state = File.ReadAllText(root + "Match/NetworkMatchStateV02.cs");
             StringAssert.Contains("V02DecisionsFrozen = true;", authority);
-            StringAssert.Contains("V02GameplayActive => !V02DecisionsFrozen", coordinator);
+            StringAssert.Contains("V02GameplayActive => CanRunV02Gameplay(RequestedScenarioResolutionMode);", coordinator);
+            StringAssert.IsMatch(@"private bool CanRunV02Gameplay\(ScenarioResolutionMode mode\)\s*=>\s*!V02DecisionsFrozen\s*&&", coordinator);
             StringAssert.Contains("PhaseName(CurrentPhase)", state);
         }
 
