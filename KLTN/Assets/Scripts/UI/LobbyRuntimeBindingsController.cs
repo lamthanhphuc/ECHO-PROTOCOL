@@ -536,11 +536,8 @@ namespace EchoProtocol.UI
                     (int)MatchDifficulty.Easy,
                     (int)MatchDifficulty.Hard);
 
-            MatchAuthorityRuntime
-                .EnsureExists(bootstrap)
-                .RequestDifficulty(
-                    difficulty);
-            LobbySelectionMemory.Write("difficulty", (int)difficulty);
+            if (!lobbyManager.TrySetDifficulty(difficulty))
+                RefreshDifficulty(lobbyManager.IsInRoom);
         }
 
 

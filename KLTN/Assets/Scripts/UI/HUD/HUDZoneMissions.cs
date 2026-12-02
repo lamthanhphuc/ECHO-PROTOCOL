@@ -124,8 +124,8 @@ namespace EchoProtocol.UI.HUD
         {
             if (AlienHuntMission.TryDescribe(out var huntTitle, out var huntDetail, out _))
             {
-                _title.text = "Nhiệm vụ · Săn alien";
-                _closeHint.text = "[J] Đóng";
+                _title.text = Choose("Nhiệm vụ · Thanh trừng", "Objectives · Purge");
+                _closeHint.text = Choose("[J] Đóng", "[J] Close");
                 _compactText.text = huntTitle + "\n" + huntDetail;
                 _body.text = huntTitle + "\n\n" + huntDetail;
                 return;

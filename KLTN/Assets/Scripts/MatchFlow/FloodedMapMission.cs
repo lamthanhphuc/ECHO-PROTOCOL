@@ -113,7 +113,7 @@ namespace EchoProtocol.Networking
                 title = GameLanguage.Choose("Nhiệm vụ 2 · Khôi phục an ninh", "Objective 2 · Restore security");
                 if (!match.SecurityTerminalDiscovered) detail = GameLanguage.Choose("Tìm và kiểm tra trạm an ninh", "Find and inspect the security terminal");
                 else if (!match.AreAllRelaysOnline) detail = GameLanguage.Choose($"Sửa và đồng bộ relay: {match.CompletedRelayCount}/4", $"Repair and synchronize relays: {match.CompletedRelayCount}/4");
-                else if (!match.SecurityHoldCompleted) detail = GameLanguage.Choose($"Trở về terminal · Xác thực: {Mathf.RoundToInt(match.SecurityHoldProgress01 * 100f)}%", $"Return to the terminal · Authentication: {Mathf.RoundToInt(match.SecurityHoldProgress01 * 100f)}%");
+                else if (!match.SecurityHoldCompleted) detail = GameLanguage.Choose($"Trở về trạm an ninh · Xác thực: {Mathf.RoundToInt(match.SecurityHoldProgress01 * 100f)}%", $"Return to the security terminal · Authentication: {Mathf.RoundToInt(match.SecurityHoldProgress01 * 100f)}%");
                 else detail = GameLanguage.Choose($"Mã {match.PowerAuthorizationCode} · Nhập tại bảng điều khiển đĩa bay", $"Code {match.PowerAuthorizationCode} · Enter at the saucer control panel");
                 progress = match.SecurityHoldCompleted ? 1f : match.CompletedRelayCount / 4f;
             }
@@ -125,7 +125,7 @@ namespace EchoProtocol.Networking
             }
             else if (match.CurrentPhase == NetworkMatchPhase.Escape)
             {
-                title = GameLanguage.Choose("Sơ tán · Lên tàu", "Evacuation · Board the saucer");
+                title = GameLanguage.Choose("Sơ tán · Lên tàu", "Evacuation · Board the boat");
                 detail = GameLanguage.Choose($"Nhấn [E] lên tàu sơ tán · Còn {Mathf.CeilToInt(match.EscapeRemainingSeconds)} giây", $"Press [E] to evacuate · {Mathf.CeilToInt(match.EscapeRemainingSeconds)} seconds remaining");
                 progress = 1f;
             }

@@ -1,4 +1,5 @@
 using System;
+using static EchoProtocol.Settings.GameLanguage;
 using System.Reflection;
 using EchoProtocol.Networking;
 using UnityEngine;
@@ -130,8 +131,9 @@ public class SecurityTerminalDownload : MonoBehaviour, IHoldInteractable
             {
                 string code = AuthorizationCode;
                 return string.IsNullOrEmpty(code)
-                    ? completePrompt
-                    : "XÁC THỰC BẢO MẬT HOÀN TẤT - NHẤN [E] ĐỂ XEM MÃ";
+                    ? (completePrompt == "Đã Tải Xong Dữ Liệu" || string.IsNullOrWhiteSpace(completePrompt)
+                        ? Choose("Đã tải xong dữ liệu", "Data download complete") : Translate(completePrompt))
+                    : Choose("Đã xác thực · Xem mã truy cập", "Security verified · View access code");
             }
 
             if (!EmergencyNetworkState.AreRelaysOnline())
@@ -142,10 +144,10 @@ public class SecurityTerminalDownload : MonoBehaviour, IHoldInteractable
                     online = EchoProtocol.MatchFlow.Zone2MissionDirector.Instance.CompletedRelayCount;
                     if (EchoProtocol.MatchFlow.Zone2MissionDirector.Instance.CurrentStage == EchoProtocol.MatchFlow.Zone2MissionStage.FindSecurityTerminal)
                     {
-                        return "SECURITY TERMINAL [E] - KIỂM TRA HỆ THỐNG BẢO MẬT";
+                        return Choose("Trạm an ninh · Kiểm tra trạng thái mạng", "Security terminal · Check network status");
                     }
                 }
-                return $"MẠNG BẢO MẬT OFFLINE [E] - TIẾN ĐỘ RELAY: {online}/4";
+                return Choose($"Mạng bảo mật chưa hoạt động · Tiến độ relay: {online}/4", $"Security network offline · Relay progress: {online}/4");
             }
 
             string percent = " (" + Mathf.RoundToInt(Progress01 * 100f) + "%)";
@@ -153,17 +155,19 @@ public class SecurityTerminalDownload : MonoBehaviour, IHoldInteractable
                 percent += $" [{holdMatch.SecurityHoldParticipantCount}/4]";
             if (IsDownloading)
             {
-                return (string.IsNullOrWhiteSpace(downloadingPrompt) ? "Đang Tải Dữ Liệu" : downloadingPrompt) + percent;
+                return (string.IsNullOrWhiteSpace(downloadingPrompt) || downloadingPrompt == "Đang Tải Dữ Liệu"
+                    ? Choose("Đang xác thực bảo mật", "Authenticating") : Translate(downloadingPrompt)) + percent;
             }
 
             if (IsPaused && Progress01 > 0f)
             {
-                return (string.IsNullOrWhiteSpace(resumePrompt) ? "Giữ [E] để Tiếp tục Tải Dữ Liệu" : resumePrompt) + percent;
+                return (string.IsNullOrWhiteSpace(resumePrompt) || resumePrompt == "Giữ để Tiếp tục Tải Dữ Liệu"
+                    ? Choose("tiếp tục xác thực bảo mật", "resume security authentication") : Translate(resumePrompt)) + percent;
             }
 
             string prompt = string.IsNullOrWhiteSpace(startPrompt) || startPrompt == "Download Access Code" || startPrompt == "Giữ để Tải Dữ Liệu"
-                ? "Giữ [E] để Bắt đầu xác thực bảo mật"
-                : startPrompt;
+                ? Choose("bắt đầu xác thực bảo mật", "start security authentication")
+                : Translate(startPrompt);
             return prompt;
         }
     }

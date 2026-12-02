@@ -533,9 +533,9 @@ Cấp điện cho hệ thống sơ tán · {0}%|Power the evacuation system · {
 Lắp lõi năng lượng vào trạm cấp điện    {0}/{1}|Insert Energy Cores into the Sector Box    {0}/{1}
 Sửa và đồng bộ relay    {0}/4|Repair and synchronize relays    {0}/4
 Tải dữ liệu tại trạm an ninh · {0}%|Download data at the Security Terminal · {0}%
-Qua cửa airlock và tìm trạm an ninh.|Go through the airlock and find the Security Terminal.
+Qua cửa khóa khí và tìm trạm an ninh.|Go through the airlock and find the Security Terminal.
 Nhập mã xác thực tại bảng mở cửa.|Enter the authorization code at the Access Panel.
-Nhập mã xác thực tại Power Control.|Enter the authorization code at Power Control.
+Nhập mã xác thực tại bảng điều khiển nguồn điện.|Enter the authorization code at Power Control.
 Giữ để {0}|Hold to {0}
 1 Trái · 2 Thẳng · 3 Phải · 4 Lùi|1 Left · 2 Forward · 3 Right · 4 Back
 Chọn hướng di chuyển|Choose a direction
@@ -546,7 +546,7 @@ Hết nhiên liệu. Tìm pin nhiên liệu trong khu bảo trì|Out of fuel. Fi
 rồi mang về cổng nạp nhiên liệu.|and bring it to the Fuel Port.
 Mang pin nhiên liệu về cổng nạp nhiên liệu.|Bring the Fuel Cell to the Fuel Port.
 Giữ E để nạp khi hết nhiên liệu · G để thả.|Hold E to refuel when empty · G to drop.
-SECURITY HOLD QUÁ HẠN|SECURITY HOLD EXPIRED
+HẾT HẠN XÁC THỰC|SECURITY HOLD EXPIRED
 Cả 4 Relay đã bị đặt lại vì xác thực bảo mật quá hạn. Hãy sửa lại các Relay.|All 4 relays reset because the Security Hold expired. Repair the relays again.
 Tên đăng nhập và mật khẩu không được để trống.|Username and password are required.
 Vui lòng điền đầy đủ thông tin.|All fields are required.
@@ -574,9 +574,12 @@ Xác nhận mật khẩu|CONFIRM PASSWORD
 TÀI KHOẢN|ACCOUNT
 TRỞ VỀ|BACK
 Tìm trạm an ninh|Find Security Terminal
-Mở bảng mở cửa|Open Access Panel
+Nhập mã mở cửa|Enter the door code
 Trở về cửa thoát|Return to the exit
 THOÁT HIỂM|EVACUATE
+VÙNG NGẬP|FLOODED GROUNDS
+THANH TRỪNG|PURGE
+Di chuyển: WASD hoặc phím mũi tên|W/A/S/D or Arrow Keys to move
 Khu vực 01 · Khôi phục nguồn điện|ZONE 01 · Restore sector power
 Khu vực 02 · An ninh|ZONE 02 · Security
 Khu vực 03 · Nguồn dự phòng|ZONE 03 · Backup power

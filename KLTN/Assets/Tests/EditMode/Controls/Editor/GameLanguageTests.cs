@@ -107,6 +107,21 @@ namespace EchoProtocol.Tests.EditMode.Controls
             Assert.That(GameLanguage.Translate("<b>Nhiệm vụ</b>\nCần cứu · 12s"),
                 Is.EqualTo("<b>Objectives</b>\nNeeds revival · 12s"));
         }
+
+        [TestCase("VÙNG NGẬP", "FLOODED GROUNDS")]
+        [TestCase("THANH TRỪNG", "PURGE")]
+        [TestCase("HẾT HẠN XÁC THỰC", "SECURITY HOLD EXPIRED")]
+        [TestCase("Di chuyển: WASD hoặc phím mũi tên", "W/A/S/D or Arrow Keys to move")]
+        [TestCase("Giữ E · 45% · 2/4 người\nCòn 00:10 · Đặt lại 00:30",
+            "Hold E · 45% · 2/4 players\n00:10 remaining · Reset in 00:30")]
+        public void MissionHudLabelsFollowTheSelectedLanguage(string vietnamese, string english)
+        {
+            GameLanguage.Set(GameLocale.English);
+            Assert.That(GameLanguage.Translate(vietnamese), Is.EqualTo(english));
+            GameLanguage.Set(GameLocale.Vietnamese);
+            Assert.That(GameLanguage.Translate(english), Is.EqualTo(vietnamese));
+        }
+
         [TestCase("02  DECODE", "02 Giải mã", "02 DECODE")]
         [TestCase("03  SYNC", "03 Đồng bộ", "03 SYNC")]
         [TestCase("SYNC SIGNAL  >", "ĐỒNG BỘ TÍN HIỆU  >", "SYNC SIGNAL  >")]

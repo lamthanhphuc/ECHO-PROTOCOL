@@ -157,7 +157,7 @@ namespace EchoProtocol.UI.HUD
             else if (!IsPurgeScene)
             {
                 _objective.Icon.Kind = PurgeIcon.Missions;
-                _objective.Label.text = (_manager.ObjectiveTracker != null ? _manager.ObjectiveTracker.PresentationText : "EXPEDITION")
+                _objective.Label.text = (_manager.ObjectiveTracker != null ? _manager.ObjectiveTracker.PresentationText : L("KHÁM PHÁ", "EXPEDITION"))
                     + "\n" + L("[J] Nhiệm vụ", "[J] Objectives");
                 Fade(_objective, active);
                 var carrier = _player != null ? _player.GetComponentInChildren<PlayerEnergyCoreCarrier>(true) : null;
@@ -198,7 +198,7 @@ namespace EchoProtocol.UI.HUD
             bool showTeam = _player != null && (visible || spectating) && !ended && !PlayerInteractionControlLock.HasModal;
             UpdateTeam(showTeam, now);
             bool hit = active && ValidUv && _uv.ResonanceActive && _uv.ResonanceHasValidHit;
-            _uvHit.Label.text = L("UV · CONTACT", "UV · CONTACT");
+            _uvHit.Label.text = L("UV · TRÚNG MỤC TIÊU", "UV · CONTACT");
             Fade(_uvHit, hit);
             bool revive = active && _interactor != null && _interactor.CurrentReviveTarget != null;
             bool placementRejected = active && mission != null && mission.LocalPlacementRejected;
@@ -335,7 +335,8 @@ namespace EchoProtocol.UI.HUD
         {
             if (!_missionLock.IsLocked) return;
             string interact = AlienHuntMission.InteractKey;
-            string title = $"PURGE PROTOCOL    {mission.Burned}/{AlienHuntMission.AlienCount}\n\n";
+            string title = L("CHIẾN DỊCH THANH TRỪNG", "PURGE PROTOCOL")
+                + $"    {mission.Burned}/{AlienHuntMission.AlienCount}\n\n";
             if (_missionPage == 0)
             {
                 _missions.Label.text = title + L("THANH TẨY 9 ALIEN NON", "PURGE 9 YOUNG ALIENS") + "\n\n"
@@ -385,8 +386,8 @@ namespace EchoProtocol.UI.HUD
             _objective = MakeCard("PurgeProgress", new Vector2(0,1), new Vector2(12,-12), new Vector2(280,70), PurgeIcon.Purge);
             if (!IsPurgeScene)
             {
-                _objective.Group.GetComponent<RectTransform>().sizeDelta = new Vector2(390, 100);
-                _objective.Label.rectTransform.sizeDelta = new Vector2(330, 76);
+                _objective.Group.GetComponent<RectTransform>().sizeDelta = new Vector2(450, 122);
+                _objective.Label.rectTransform.sizeDelta = new Vector2(390, 98);
                 _objective.Label.alignment = TextAnchor.UpperLeft;
             }
             _objective.Icon.color = HUDPresentationStyle.Warning;

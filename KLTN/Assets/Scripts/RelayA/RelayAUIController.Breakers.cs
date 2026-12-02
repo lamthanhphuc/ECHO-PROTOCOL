@@ -1,4 +1,5 @@
 using TMPro;
+using static EchoProtocol.Settings.GameLanguage;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -65,7 +66,7 @@ namespace EchoProtocol.RelayA
                 SetRect(_breakerBoard, new Vector2(0.15f, 0.245f), new Vector2(0.85f, 0.795f));
                 _breakerCounts = AddText(_breakerSurface, "Counts", "", new Vector2(0.15f, 0.19f),
                     new Vector2(0.70f, 0.05f), 19, TextAlignmentOptions.Center, Color.white);
-                _breakerRule = AddText(_breakerSurface, "Rule", "Đưa mọi ô về màu xanh.\nNhấn đổi ô hiện tại và 4 ô cạnh nó.",
+                _breakerRule = AddText(_breakerSurface, "Rule", "",
                     new Vector2(0.045f, 0.12f), new Vector2(0.91f, 0.075f), 17, TextAlignmentOptions.Left, IdleLine);
                 _breakerReset = AddIndustrialButton(_breakerSurface, "ResetMatrix", "Đặt lại ma trận",
                     new Vector2(0.045f, 0.045f), new Vector2(0.20f, 0.075f), stabilizationButtonSprite);
@@ -153,14 +154,15 @@ namespace EchoProtocol.RelayA
             _breakerReset.interactable = editing;
 
             _breakerRule.text = EchoProtocol.Settings.GameLanguage.Choose(
-                "Đưa mọi ô về màu xanh.\nNhấn đổi ô hiện tại và 4 ô cạnh nó.",
+                "Đưa mọi ô về màu xanh.\nNhấn một ô để đổi màu ô đó và 4 ô kề cạnh.",
                 "Turn every cell green.\nPressing a cell toggles it and its four neighbors.")
                 + (state.Pattern.Locked != 0 ? EchoProtocol.Settings.GameLanguage.Choose(" Không thể nhấn cầu dao bị khóa.", " Locked breakers cannot be pressed.") : "");
             _breakerCounts.text = EchoProtocol.Settings.GameLanguage.Choose(
                 $"Ô ổn định {state.StableCount}/{state.Pattern.Size * state.Pattern.Size} · {state.Moves} lượt",
                 $"Stable cells {state.StableCount}/{state.Pattern.Size * state.Pattern.Size} · {state.Moves} moves");
             _breakerStatus.text = Time.unscaledTime < _deniedUntil ? EchoProtocol.Settings.GameLanguage.Choose("Đã khóa", "Locked")
-                : state.Phase == RelayABreakerPhase.Balancing || state.Phase == RelayABreakerPhase.Complete ? "Ma trận ổn định" : "ACTIVE";
+                : state.Phase == RelayABreakerPhase.Balancing || state.Phase == RelayABreakerPhase.Complete
+                    ? Choose("Ma trận ổn định", "Matrix stable") : Choose("Đang hoạt động", "Active");
             _breakerStatus.color = state.Red == 0 ? Green : LiveLine;
             uint preview = editing && _hoverBreaker >= 0 && (state.Pattern.Locked & (1u << _hoverBreaker)) == 0
                 ? RelayABreakerMatrix.ToggleMask(state.Pattern.Size, _hoverBreaker) : 0u;

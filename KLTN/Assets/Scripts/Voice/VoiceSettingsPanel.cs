@@ -111,7 +111,7 @@ namespace EchoProtocol.Voice
             SettingsMenuWidgets.Button("LanguageShortcut", window, 20, 15, 170, 42,
                 GameLanguage.Current == GameLocale.Vietnamese ? "TIẾNG VIỆT" : "ENGLISH", false, 16);
             _creditsButton = SettingsMenuWidgets.Button("ShowAfterCredit", window, 204, 15, 206, 42,
-                GameLanguage.Choose("Đội Ngũ Sản Xuất", "SHOW AFTER CREDIT"), false, 16);
+                GameLanguage.Choose("ĐỘI NGŨ SẢN XUẤT", "SHOW AFTER CREDIT"), false, 16);
             _creditsButton.onClick.AddListener(ShowAfterCredit);
             var closeButton = window.Find("CloseButton");
             closeButton.Find("Label").gameObject.SetActive(false);
@@ -827,7 +827,7 @@ namespace EchoProtocol.Voice
             var sceneName = SceneManager.GetActiveScene().name;
             _creditsButton.gameObject.SetActive(sceneName == EchoProtocol.Core.GameConstants.SceneMainMenu
                 || sceneName == NetworkBootstrap.LobbySceneName);
-            TextAt("Overlay/Window/ShowAfterCredit/Label").text = GameLanguage.Choose("Đội Ngũ Sản Xuất", "SHOW AFTER CREDIT");
+            TextAt("Overlay/Window/ShowAfterCredit/Label").text = GameLanguage.Choose("ĐỘI NGŨ SẢN XUẤT", "SHOW AFTER CREDIT");
             if (_settingsTitle != null) _settingsTitle.text = GameLanguage.Choose("CÀI ĐẶT", "SETTINGS");
             if (_voiceHeading != null) _voiceHeading.text = GameLanguage.Choose("MICRÔ", "MICROPHONE");
             if (_mouseHeading != null) _mouseHeading.text = GameLanguage.Choose("CHUỘT", "MOUSE");

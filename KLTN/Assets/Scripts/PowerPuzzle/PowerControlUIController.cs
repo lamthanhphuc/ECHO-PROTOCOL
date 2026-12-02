@@ -1,4 +1,5 @@
 using System;
+using static EchoProtocol.Settings.GameLanguage;
 using System.Text;
 using EchoProtocol.MatchFlow;
 using EchoProtocol.Networking;
@@ -296,7 +297,7 @@ public class PowerControlUIController : MonoBehaviour
         {
             if (feedbackText != null)
             {
-                feedbackText.text = "<color=#D8A85E>MẬT MÃ PHẢI CÓ ĐỦ 4 CHỮ SỐ</color>";
+                feedbackText.text = Choose("<color=#D8A85E>MẬT MÃ PHẢI CÓ ĐỦ 4 CHỮ SỐ</color>", "<color=#D8A85E>ENTER A FOUR-DIGIT CODE</color>");
             }
             TriggerLedFlash(new Color(1f, 0.7f, 0.1f, 1f), 1.0f);
             EchoProtocol.Audio.GameAudioRuntime.UI("power_puzzle/wrong_input");
@@ -314,14 +315,14 @@ public class PowerControlUIController : MonoBehaviour
                 if (disposition == Zone2AccessSubmissionDisposition.Pending)
                 {
                     _awaitingServerResult = true;
-                    if (feedbackText != null) feedbackText.text = "<color=#7EA6A4>Đang xác thực mã…</color>";
+                    if (feedbackText != null) feedbackText.text = Choose("<color=#7EA6A4>Đang xác thực mã…</color>", "<color=#7EA6A4>Verifying code…</color>");
                     TriggerLedFlash(EchoProtocol.UI.HUD.HUDPresentationStyle.Accent, 1.5f);
                     RefreshDisplay();
                 }
                 else if (disposition == Zone2AccessSubmissionDisposition.Rejected
                     && !networkMatchState.Object.HasStateAuthority)
                 {
-                    if (feedbackText != null) feedbackText.text = "<color=#D8A85E>Trạng thái đã thay đổi · Thử lại</color>";
+                    if (feedbackText != null) feedbackText.text = Choose("<color=#D8A85E>Trạng thái đã thay đổi · Thử lại</color>", "<color=#D8A85E>Status changed · Try again</color>");
                     TriggerLedFlash(new Color(1f, 0.7f, 0.1f, 1f), 1.2f);
                     RefreshDisplay();
                 }
@@ -334,7 +335,7 @@ public class PowerControlUIController : MonoBehaviour
 
         if (networked)
         {
-            if (feedbackText != null) feedbackText.text = "<color=#D8A85E>Trạng thái đã thay đổi · Thử lại</color>";
+            if (feedbackText != null) feedbackText.text = Choose("<color=#D8A85E>Trạng thái đã thay đổi · Thử lại</color>", "<color=#D8A85E>Status changed · Try again</color>");
             return;
         }
 
@@ -351,7 +352,7 @@ public class PowerControlUIController : MonoBehaviour
                 var director = Zone2MissionDirector.Instance;
                 bool unlocksDoor = director != null && director.TryGetDistributionPanelIndex(this, out _);
                 feedbackText.text = unlocksDoor
-                    ? (FloodedMapMission.IsLoaded ? "<color=#86AD91>Đã mở quyền nạp đĩa bay</color>" : EchoProtocol.Settings.GameLanguage.Choose("<color=#86AD91>Đã mở cửa</color>", "<color=#86AD91>Door unlocked</color>"))
+                    ? (FloodedMapMission.IsLoaded ? Choose("<color=#86AD91>Đã mở quyền nạp đĩa bay</color>", "<color=#86AD91>Saucer charging unlocked</color>") : EchoProtocol.Settings.GameLanguage.Choose("<color=#86AD91>Đã mở cửa</color>", "<color=#86AD91>Door unlocked</color>"))
                     : EchoProtocol.Settings.GameLanguage.Choose("<color=#86AD91>Đã khôi phục nguồn điện</color>", "<color=#86AD91>Power restored</color>");
             }
             TriggerLedFlash(new Color(0f, 1f, 0.6f, 1f), 3.0f);
@@ -372,7 +373,7 @@ public class PowerControlUIController : MonoBehaviour
                 _consecutiveFails = 0;
                 if (feedbackText != null)
                 {
-                    feedbackText.text = "<color=#D0685F>Sai mã · Tạm khóa 5 giây</color>";
+                    feedbackText.text = Choose("<color=#D0685F>Sai mã · Tạm khóa 5 giây</color>", "<color=#D0685F>Incorrect code · Locked for 5 seconds</color>");
                 }
             }
             else
@@ -380,7 +381,7 @@ public class PowerControlUIController : MonoBehaviour
                 int remaining = 3 - _consecutiveFails;
                 if (feedbackText != null)
                 {
-                    feedbackText.text = $"<color=#D0685F>Sai mã · Còn {remaining} lượt thử</color>";
+                    feedbackText.text = Choose($"<color=#D0685F>Sai mã · Còn {remaining} lượt thử</color>", $"<color=#D0685F>Incorrect code · Attempts remaining: {remaining}</color>");
                 }
             }
         }
@@ -414,7 +415,7 @@ public class PowerControlUIController : MonoBehaviour
         {
             case Zone2NetworkCommandResult.Accepted:
                 _inputBuffer.Clear();
-                if (feedbackText != null) feedbackText.text = FloodedMapMission.IsLoaded ? "<color=#86AD91>Đã mở quyền nạp đĩa bay</color>" : EchoProtocol.Settings.GameLanguage.Choose("<color=#86AD91>Đã mở cửa</color>", "<color=#86AD91>Door unlocked</color>");
+                if (feedbackText != null) feedbackText.text = FloodedMapMission.IsLoaded ? Choose("<color=#86AD91>Đã mở quyền nạp đĩa bay</color>", "<color=#86AD91>Saucer charging unlocked</color>") : EchoProtocol.Settings.GameLanguage.Choose("<color=#86AD91>Đã mở cửa</color>", "<color=#86AD91>Door unlocked</color>");
                 TriggerLedFlash(new Color(0f, 1f, 0.6f, 1f), 3.0f);
                 EchoProtocol.Audio.GameAudioRuntime.UI("power_puzzle/puzzle_complete");
                 break;
@@ -422,17 +423,17 @@ public class PowerControlUIController : MonoBehaviour
                 _inputBuffer.Clear();
                 EchoProtocol.Audio.GameAudioRuntime.UI("power_puzzle/wrong_input");
                 TriggerLedFlash(new Color(1f, 0.15f, 0.15f, 1f), 1.8f);
-                if (feedbackText != null) feedbackText.text = "<color=#D0685F>Không được cấp quyền</color>";
+                if (feedbackText != null) feedbackText.text = Choose("<color=#D0685F>Không được cấp quyền</color>", "<color=#D0685F>Access denied</color>");
                 break;
             case Zone2NetworkCommandResult.Cooldown:
                 _networkCooldownPresentationUntil = Mathf.Max(
                     _networkCooldownPresentationUntil,
                     Time.unscaledTime + Mathf.Max(0f, response.CooldownSeconds));
                 TriggerLedFlash(new Color(1f, 0.55f, 0f, 1f), 2.0f);
-                if (feedbackText != null) feedbackText.text = "<color=#D8A85E>Hệ thống tạm khóa · Vui lòng chờ</color>";
+                if (feedbackText != null) feedbackText.text = Choose("<color=#D8A85E>Hệ thống tạm khóa · Vui lòng chờ</color>", "<color=#D8A85E>System temporarily locked · Please wait</color>");
                 break;
             default:
-                if (feedbackText != null) feedbackText.text = "<color=#D8A85E>Trạng thái đã thay đổi · Thử lại</color>";
+                if (feedbackText != null) feedbackText.text = Choose("<color=#D8A85E>Trạng thái đã thay đổi · Thử lại</color>", "<color=#D8A85E>Status changed · Try again</color>");
                 break;
         }
         RefreshDisplay();
@@ -476,7 +477,7 @@ public class PowerControlUIController : MonoBehaviour
 
         if (headerTitleText != null)
         {
-            headerTitleText.text = FloodedMapMission.IsLoaded ? "Xác thực điều khiển đĩa bay" : "Mở cửa khu vực";
+            headerTitleText.text = FloodedMapMission.IsLoaded ? Choose("Xác thực điều khiển đĩa bay", "Saucer control authentication") : Choose("Mở cửa khu vực", "Unlock zone doors");
         }
 
         if (online)
@@ -492,7 +493,7 @@ public class PowerControlUIController : MonoBehaviour
 
             if (statusBannerText != null)
             {
-                statusBannerText.text = FloodedMapMission.IsLoaded ? "<color=#86AD91>Đã xác thực · Đến trạm nạp năng lượng</color>" : "<color=#86AD91>Đã mở cửa khu vực</color>";
+                statusBannerText.text = FloodedMapMission.IsLoaded ? Choose("<color=#86AD91>Đã xác thực · Đến trạm nạp năng lượng</color>", "<color=#86AD91>Authorized · Go to the charging station</color>") : Choose("<color=#86AD91>Đã mở cửa khu vực</color>", "<color=#86AD91>Zone doors unlocked</color>");
             }
             if (_ledFlashTimer <= 0f && statusLed != null)
             {
@@ -508,7 +509,7 @@ public class PowerControlUIController : MonoBehaviour
 
             if (statusBannerText != null)
             {
-                statusBannerText.text = "<color=#D0685F>Cần xác thực tại trạm an ninh</color>";
+                statusBannerText.text = Choose("<color=#D0685F>Cần xác thực tại trạm an ninh</color>", "<color=#D0685F>Authenticate at the security terminal first</color>");
             }
             if (_ledFlashTimer <= 0f && statusLed != null)
             {
@@ -527,7 +528,7 @@ public class PowerControlUIController : MonoBehaviour
                 int sec = Mathf.CeilToInt(CooldownRemaining);
                 if (statusBannerText != null)
                 {
-                    statusBannerText.text = $"<color=#D8A85E>Tạm khóa · Còn {sec} giây</color>";
+                    statusBannerText.text = Choose($"<color=#D8A85E>Tạm khóa · Còn {sec} giây</color>", $"<color=#D8A85E>Temporarily locked · {sec}s remaining</color>");
                 }
                 if (_ledFlashTimer <= 0f && statusLed != null)
                 {
@@ -539,7 +540,7 @@ public class PowerControlUIController : MonoBehaviour
             {
                 if (statusBannerText != null)
                 {
-                    statusBannerText.text = FloodedMapMission.IsLoaded ? "<color=#7EA6A4>Nhập mã từ terminal để mở quyền nạp đĩa bay</color>" : "<color=#7EA6A4>Nhập mã xác thực để mở cửa</color>";
+                    statusBannerText.text = FloodedMapMission.IsLoaded ? Choose("<color=#7EA6A4>Nhập mã từ terminal để mở quyền nạp đĩa bay</color>", "<color=#7EA6A4>Enter the terminal code to enable saucer charging</color>") : Choose("<color=#7EA6A4>Nhập mã xác thực để mở cửa</color>", "<color=#7EA6A4>Enter the access code to unlock the door</color>");
                 }
                 if (_ledFlashTimer <= 0f && statusLed != null)
                 {

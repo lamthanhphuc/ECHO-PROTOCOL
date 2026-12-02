@@ -151,12 +151,13 @@ namespace EchoProtocol.UI
                 float height = Mathf.Min(1, aspect / (588f / 154f));
                 _photo.uvRect = new Rect(0, (1-height)*.5f, 1, height);
             }
-            _title.text = GameLanguage.Choose("Bản đồ: ", "Map: ") + (map == 2
-                ? GameLanguage.Choose("Vùng ngập · Săn alien", "Flooded Grounds · Alien Hunt") : map == 1
-                ? GameLanguage.Choose("Vùng ngập", "Flooded Grounds") : GameLanguage.Choose("Cơ sở nghiên cứu", "Research Facility"));
+            string mapTitle = LobbyMapCatalog.RoomGameMode(runner) == LobbyMapCatalog.SalvageMode
+                ? GameLanguage.Choose("Cơ sở nghiên cứu · Thu hồi", "Research Facility · Salvage")
+                : map == 2 ? GameLanguage.Choose("Vùng ngập · Săn alien", "Flooded Grounds · Alien Hunt")
+                : map == 1 ? GameLanguage.Choose("Vùng ngập", "Flooded Grounds")
+                : GameLanguage.Choose("Cơ sở nghiên cứu", "Research Facility");
+            _title.text = GameLanguage.Choose("Bản đồ: ", "Map: ") + mapTitle;
             _previous.interactable = _next.interactable = CanEdit;
-            if (LobbyMapCatalog.RoomGameMode(runner) == LobbyMapCatalog.SalvageMode)
-                _title.text = GameLanguage.Choose("Thu hồi • Cơ sở nghiên cứu", "Salvage • Research Facility");
         }
     }
 }

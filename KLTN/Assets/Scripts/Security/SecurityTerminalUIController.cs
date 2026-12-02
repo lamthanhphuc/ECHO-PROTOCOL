@@ -28,6 +28,7 @@ public class SecurityTerminalUIController : MonoBehaviour
 
         private readonly PlayerInteractionControlLock _controlLock = new PlayerInteractionControlLock();
         private bool _isOpen;
+        private TMPro.TMP_Text _offlineWarningTitle;
 
         public bool IsOpen => _isOpen;
 
@@ -36,6 +37,20 @@ public class SecurityTerminalUIController : MonoBehaviour
             if (terminal == null)
             {
                 terminal = GetComponentInParent<SecurityTerminalDownload>();
+            }
+
+            if (offlineWarningPanel != null)
+            {
+                var panel = offlineWarningPanel.transform;
+                _offlineWarningTitle = panel.Find("WarningTitle")?.GetComponent<TMPro.TMP_Text>();
+                if (offlineDetailText == null)
+                    offlineDetailText = panel.Find("WarningSub")?.GetComponent<TMPro.TMP_Text>();
+            }
+
+            if (offlineDetailText != null)
+            {
+                offlineDetailText.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, 185f);
+                offlineDetailText.alignment = TMPro.TextAlignmentOptions.Top;
             }
 
             if (closeButton != null)
@@ -69,6 +84,8 @@ public class SecurityTerminalUIController : MonoBehaviour
         public void Open(GameObject interactor)
         {
             EchoProtocol.UI.HUD.HUDModalPresentation.Apply(rootCanvas);
+            if (offlineDetailText != null)
+                offlineDetailText.fontSizeMin = 15f;
             Zone2MinigameUIFocus.CloseOthers(this);
             _controlLock.Acquire(interactor, Close);
             if (!_controlLock.IsLocked) return;
@@ -107,7 +124,7 @@ public class SecurityTerminalUIController : MonoBehaviour
 
             if (headerTitleText != null)
             {
-            headerTitleText.text = EchoProtocol.Settings.GameLanguage.Choose("Trạm an ninh", "Security terminal");
+                headerTitleText.text = Choose("Trạm an ninh", "Security terminal");
             }
 
             if (!relaysOnline && !isComplete)
@@ -142,18 +159,14 @@ public class SecurityTerminalUIController : MonoBehaviour
                     statusBannerText.text = $"<color=#D0685F>{Choose("Relay chưa hoạt động", "Relays offline")}</color>";
                 }
 
-                if(offlineDetailText==null && offlineWarningPanel!=null)
-                    foreach(var label in offlineWarningPanel.GetComponentsInChildren<TMPro.TMP_Text>(true))
-                        if(label.text.Contains("RESTORE") || label.text.Contains("BEFORE INITIATING")){offlineDetailText=label;break;}
-                // Clean structured diagnostic details inside the offline warning panel
+                if (_offlineWarningTitle != null)
+                    _offlineWarningTitle.text = Choose("MẠNG KHẨN CẤP CHƯA HOẠT ĐỘNG", "EMERGENCY NETWORK OFFLINE");
+
                 if (offlineDetailText != null)
                 {
-                    offlineDetailText.text=EchoProtocol.Settings.GameLanguage.Choose(
-                        $"Khôi phục các relay để mở xác thực bảo mật.\n\nNguồn điện · Relay A: {powerCount}/2\nDữ liệu · Relay B: {dataCount}/2\n\nTổng tiến độ: {totalRelays}/4",
-                        $"Restore the relays to unlock security authentication.\n\nPower · Relay A: {powerCount}/2\nData · Relay B: {dataCount}/2\n\nTotal progress: {totalRelays}/4");
-                    offlineDetailText.fontSize=20;offlineDetailText.enableAutoSizing=true;offlineDetailText.fontSizeMin=15;offlineDetailText.fontSizeMax=20;
-                    offlineDetailText.alignment=TMPro.TextAlignmentOptions.Center;
-
+                    offlineDetailText.text = Choose(
+                        $"Khôi phục các relay để mở trạm an ninh.\n\nNguồn điện · Relay A: {powerCount}/2\nDữ liệu · Relay B: {dataCount}/2\n\nTổng tiến độ: {totalRelays}/4",
+                        $"Restore the relays to unlock the terminal.\n\nPower · Relay A: {powerCount}/2\nData · Relay B: {dataCount}/2\n\nTotal progress: {totalRelays}/4");
                 }
                 return;
             }

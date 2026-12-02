@@ -1,4 +1,5 @@
 using EchoProtocol.Settings;
+using static EchoProtocol.Settings.GameLanguage;
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
@@ -102,7 +103,7 @@ namespace EchoProtocol.UI.HUD
             {
                 ResolveComponents();
                 RefreshVisibility();
-                SetPhaseBadge("SĂN ALIEN", "#7EA6A4");
+                SetPhaseBadge(Choose("THANH TRỪNG", "PURGE"), "#7EA6A4");
                 SetObjective(huntTitle, huntDetail, huntProgress, new Color(.49f, .65f, .64f));
                 return;
             }
@@ -110,7 +111,7 @@ namespace EchoProtocol.UI.HUD
             {
                 ResolveComponents();
                 RefreshVisibility();
-                SetPhaseBadge("VÙNG NGẬP", "#7EA6A4");
+                SetPhaseBadge(Choose("VÙNG NGẬP", "FLOODED GROUNDS"), "#7EA6A4");
                 SetObjective(mapTitle, mapDetail, mapProgress, new Color(.49f, .65f, .64f));
                 return;
             }
@@ -288,7 +289,7 @@ namespace EchoProtocol.UI.HUD
                         SetPhaseBadge("ZONE 2 // FIND SECURITY TERMINAL", "#00E5FF");
                         SetObjective(
                             "Tìm trạm an ninh",
-                            "Qua cửa airlock và tìm trạm an ninh.",
+                            Choose("Qua cửa khóa khí và tìm trạm an ninh.", "Go through the airlock and find the security terminal."),
                             0f,
                             new Color(0f, 0.85f, 1f, 1f));
                         return;
@@ -307,7 +308,7 @@ namespace EchoProtocol.UI.HUD
                         SetPhaseBadge("ZONE 2 // SECURITY HOLD READY", "#00E676");
                         SetObjective(
                             "Trở về trạm an ninh",
-                            $"Relay 4/4 · Trở về trạm\nĐặt lại sau {RelayTimeText(z2)}",
+                            Choose($"Relay 4/4 · Trở về trạm\nĐặt lại sau {RelayTimeText(z2)}", $"Relays 4/4 · Return to the terminal\nReset in {RelayTimeText(z2)}"),
                             1f,
                             new Color(0f, 0.9f, 0.4f, 1f));
                         return;
@@ -321,7 +322,7 @@ namespace EchoProtocol.UI.HUD
                             ? matchState.SecurityHoldParticipantCount : 1;
                         SetObjective(
                             "Xác thực bảo mật",
-                            $"Giữ {GameplayInputSettings.GetKeyLabel(GameplayAction.Interact)} · {secPercent}% · {holders}/4 người\nCòn {SecurityHoldEtaText(matchState)} · Đặt lại {RelayTimeText(z2)}",
+                            Choose($"Giữ {GameplayInputSettings.GetKeyLabel(GameplayAction.Interact)} · {secPercent}% · {holders}/4 người\nCòn {SecurityHoldEtaText(matchState)} · Đặt lại {RelayTimeText(z2)}", $"Hold {GameplayInputSettings.GetKeyLabel(GameplayAction.Interact)} · {secPercent}% · {holders}/4 players\nTime left {SecurityHoldEtaText(matchState)} · Relay reset in {RelayTimeText(z2)}"),
                             secProgress,
                             new Color(1f, 0.3f, 0.1f, 1f));
                         return;
@@ -363,7 +364,7 @@ namespace EchoProtocol.UI.HUD
                     if (docked)
                     {
                         SetObjective("Chuyển nguồn điện",
-                            $"Cấp điện cho hệ thống sơ tán · {Mathf.RoundToInt(chargeProgress * 100f)}%\nThả tay sẽ làm giảm tiến độ.",
+                            Choose($"Cấp điện cho hệ thống sơ tán · {Mathf.RoundToInt(chargeProgress * 100f)}%\nThả tay sẽ làm giảm tiến độ.", $"Power the evacuation system · {Mathf.RoundToInt(chargeProgress * 100f)}%\nReleasing the control reduces progress."),
                             chargeProgress, new Color(0f, 0.85f, 1f, 1f));
                     }
                     else if (EchoProtocol.MatchFlow.Zone3FuelCell.FindCarried(
@@ -381,13 +382,13 @@ namespace EchoProtocol.UI.HUD
                     }
                     else if (convoy != null && convoy.WasFuelRestoredRecently)
                     {
-                        SetObjective("Đã nạp nhiên liệu", convoy.FuelDisplay + "\nTiếp tục hộ tống tàu.",
+                        SetObjective("Đã nạp nhiên liệu", convoy.FuelDisplay + "\n" + Choose("Tiếp tục hộ tống tàu.", "Continue escorting the ship."),
                             convoy.Fuel01, new Color(0.2f, 1f, 0.5f, 1f));
                     }
                     else if (convoy != null && convoy.IsWaitingForRouteChoice)
                     {
                         SetObjective("Chọn hướng di chuyển",
-                            convoy.FuelDisplay + "\n1 Trái · 2 Thẳng · 3 Phải · 4 Lùi",
+                            convoy.FuelDisplay + "\n" + Choose("1 Trái · 2 Thẳng · 3 Phải · 4 Lùi", "1 Left · 2 Straight · 3 Right · 4 Back"),
                             0.5f, new Color(0f, 0.85f, 1f, 1f));
                     }
                     else
@@ -425,7 +426,7 @@ namespace EchoProtocol.UI.HUD
                     SetPhaseBadge("PRIMARY OBJECTIVE // RESTORE MAIN POWER", "#FFB300");
                     SetObjective(
                         "Nhập mã truy cập",
-                        "Nhập mã xác thực tại Power Control.",
+                        Choose("Nhập mã xác thực tại bảng điều khiển nguồn điện.", "Enter the access code at the power control panel."),
                         1f,
                         new Color(1f, 0.7f, 0.1f, 1f));
                     break;
@@ -438,7 +439,7 @@ namespace EchoProtocol.UI.HUD
                     bool timerRunning = IsEmergencyPowerTimerRunning();
                     string timeFormatted = FormatTime(secondsRemaining);
                     string statusMsg = timerRunning
-                        ? $"Cửa thoát đã mở · Còn {timeFormatted}\nTrở về cửa thoát để sơ tán."
+                        ? Choose($"Cửa thoát đã mở · Còn {timeFormatted}\nTrở về cửa thoát để sơ tán.", $"Exit open · {timeFormatted} remaining\nReturn to the exit to evacuate.")
                         : "Cửa thoát đã mở. Trở về cửa thoát để sơ tán.";
 
                     SetObjective(
@@ -478,7 +479,7 @@ namespace EchoProtocol.UI.HUD
                 : badge.StartsWith("FINAL HUNT") || badge.StartsWith("ESCAPE") ? "THOÁT HIỂM"
                 : badge == "MISSION ACCOMPLISHED" ? "HOÀN THÀNH"
                 : badge == "MISSION FAILED" ? "THẤT BẠI" : badge;
-            SetText(phaseBadgeTmp, phaseBadgeText, EchoProtocol.Settings.GameLanguage.Translate(label));
+            SetText(phaseBadgeTmp, phaseBadgeText, label);
         }
 
         private static string RelayTimeText(EchoProtocol.MatchFlow.Zone2MissionDirector director)
@@ -560,9 +561,9 @@ namespace EchoProtocol.UI.HUD
             bool networkNotice = match != null && match.Object != null && match.Object.IsValid
                 && match.IsRelayRepairResetNoticeActive;
             if (!networkNotice && Time.unscaledTime >= _localRelayResetNoticeUntil) return;
-            SetPhaseBadge("SECURITY HOLD QUÁ HẠN", "#FF3D00");
+            SetPhaseBadge(Choose("HẾT HẠN XÁC THỰC", "SECURITY HOLD EXPIRED"), "#FF3D00");
             SetText(objectiveDetailTmp, objectiveDetailText,
-                "Cả 4 Relay đã bị đặt lại vì xác thực bảo mật quá hạn. Hãy sửa lại các Relay.");
+                Choose("Cả 4 Relay đã bị đặt lại vì xác thực bảo mật quá hạn. Hãy sửa lại các Relay.", "All four relays reset because authentication expired. Repair the relays again."));
         }
 
         private void SetObjective(string title, string detail, float progress01, Color accentColor)
@@ -627,8 +628,9 @@ namespace EchoProtocol.UI.HUD
 
         private static void SetText(TMP_Text tmp, Text legacy, string content)
         {
-            if (tmp != null) tmp.text = content;
-            if (legacy != null) legacy.text = content;
+            string localized = Translate(content);
+            if (tmp != null) tmp.text = localized;
+            if (legacy != null) legacy.text = localized;
         }
     }
 }

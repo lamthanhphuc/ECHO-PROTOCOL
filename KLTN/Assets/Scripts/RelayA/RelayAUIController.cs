@@ -1,4 +1,5 @@
 using EchoProtocol.MatchFlow;
+using static EchoProtocol.Settings.GameLanguage;
 using EchoProtocol.Networking;
 using TMPro;
 using UnityEngine;
@@ -108,7 +109,7 @@ namespace EchoProtocol.RelayA
             }
             if (_boardCount != snapshot.Scenario.Count || _renderedScenario != snapshot.Scenario) BuildBoard(snapshot.Scenario);
             bool busy = snapshot.Phase == RelayACircuitPhase.Testing || snapshot.Phase == RelayACircuitPhase.Stable;
-            _routingStage.text = snapshot.FaultActive ? "01 · Nối mạch — Đi vòng ô hỏng" : "01 · Nối mạch — Cấp điện cho các đầu nối";
+            _routingStage.text = Translate(snapshot.FaultActive ? "01 · Nối mạch — Đi vòng ô hỏng" : "01 · Nối mạch — Cấp điện cho các đầu nối");
             for (int i = 0; i < _boardCount; i++)
             {
                 var cell = snapshot.Scenario.Cells[i];
@@ -138,14 +139,14 @@ namespace EchoProtocol.RelayA
                     : cell.Type == RelayACircuitTile.Fault || broken ? Red : powered ? LiveLine : IdleLine;
             }
 
-            _status.text = snapshot.Phase == RelayACircuitPhase.Testing ? "Đang kiểm tra mạch"
+            _status.text = Translate(snapshot.Phase == RelayACircuitPhase.Testing ? "Đang kiểm tra mạch"
                 : snapshot.Phase == RelayACircuitPhase.Stable ? "Mạch ổn định"
                 : snapshot.IsOnline ? "Relay hoạt động"
                 : snapshot.FaultActive && snapshot.Phase != RelayACircuitPhase.Failed ? "Đường điện thay đổi · Đi vòng ô đỏ"
                 : snapshot.Phase == RelayACircuitPhase.Failed ? snapshot.FaultPowered
                     ? "Bảo vệ ngắt điện · Bảng đã đặt lại"
                     : "Nối sai · Bảng đã đặt lại"
-                : "Sẵn sàng kiểm tra";
+                : "Sẵn sàng kiểm tra");
             _status.color = snapshot.IsOnline ? Green
                 : snapshot.Phase == RelayACircuitPhase.Failed || snapshot.Phase == RelayACircuitPhase.Faulted ? Red : LiveLine;
             _testButton.interactable = !busy && !snapshot.IsOnline;
@@ -336,13 +337,13 @@ namespace EchoProtocol.RelayA
             if (state.Scenario == null || index >= state.Scenario.Count) return;
             if (state.FaultActive && index == state.Scenario.FailedCell)
             {
-                _status.text = "Mạch đứt · Chọn đường cấp điện khác";
+                _status.text = Translate("Mạch đứt · Chọn đường cấp điện khác");
                 _status.color = Red;
                 return;
             }
             if (state.Scenario.Cells[index].Locked)
             {
-                _status.text = "Ô bị khóa · Không thể xoay";
+                _status.text = Translate("Ô bị khóa · Không thể xoay");
                 _status.color = IdleLine;
                 return;
             }
@@ -357,7 +358,7 @@ namespace EchoProtocol.RelayA
             go.transform.SetParent(parent, false);
             SetRect(go.GetComponent<RectTransform>(), min, min + size);
             var text = go.GetComponent<TMP_Text>();
-            text.text = value;
+            text.text = Translate(value);
             text.font = _font;
             fontSize = Mathf.Max(12f, fontSize);
             text.fontSize = fontSize;
@@ -387,7 +388,7 @@ namespace EchoProtocol.RelayA
                 textGo.transform.SetParent(go.transform, false);
                 SetRect(textGo.GetComponent<RectTransform>(), Vector2.zero, Vector2.one);
                 var text = textGo.GetComponent<TMP_Text>();
-                text.text = label;
+                text.text = Translate(label);
                 text.font = _font;
                 text.fontSize = 15;
                 text.enableAutoSizing = true;

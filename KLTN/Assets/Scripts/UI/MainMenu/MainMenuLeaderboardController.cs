@@ -784,7 +784,8 @@ namespace EchoProtocol.UI.MainMenu
                     _bodyMessage.text = IsSalvage ? L("CHƯA CÓ THÀNH TÍCH THU HỒI", "NO SALVAGE RECORDS")
                         : L("CHƯA CÓ THÀNH TÍCH", "NO EXTRACTIONS ON FILE");
                     _bodySubline.text = IsSalvage
-                        ? L("Cấp cao nhất đã lưu được ghi nhận khi chuyến thu hồi kết thúc.", "Your highest saved level is recorded when the salvage run ends.")
+                        ? L("Bảng xếp hạng ghi nhận số ngày bạn đã hoàn thành trong chuyến thu hồi.",
+                            "The leaderboard records the number of days you completed in a salvage run.")
                         : L("Chỉ xếp hạng trận thắng hoàn thành 100%, có người sống sót không mất kết nối.\nCá nhân: 1 người · Đội: 2–4 người. Hãy thử bộ lọc khác hoặc tải lại.", "Ranks wins with 100% completion and a connected survivor.\nSolo: 1 player · Team: 2–4 players. Try another filter or refresh.");
                     SetStatus(L("HỒ SƠ: CHƯA CÓ DỮ LIỆU", "ARCHIVE: NO RECORDS"));
                     break;

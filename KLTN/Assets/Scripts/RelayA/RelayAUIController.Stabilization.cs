@@ -1,4 +1,5 @@
 using TMPro;
+using static EchoProtocol.Settings.GameLanguage;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -282,15 +283,14 @@ namespace EchoProtocol.RelayA
             Color statusColor = _controller.IsOnline || state.IsStable && state.IsRunning ? Green
                 : state.IsDangerous || state.ActiveFault != RelayAFaultType.None ? Red
                 : state.IsRunning || state.WarningFault != RelayAFaultType.None ? WarningYellow : LiveLine;
-            _stabilizationStatus.text = _controller.IsOnline ? "Hoạt động" : state.ActiveFault != RelayAFaultType.None || state.IsDangerous
-                ? "Lỗi" : state.IsRunning ? "Đang ổn định" : "Chưa hoạt động";
+            _stabilizationStatus.text = Translate(_controller.IsOnline ? "Hoạt động" : state.ActiveFault != RelayAFaultType.None || state.IsDangerous
+                ? "Lỗi" : state.IsRunning ? "Đang ổn định" : "Chưa hoạt động");
             _stabilizationStatus.color = statusColor;
-            _stabilizationProgressText.text = $"{state.StabilitySeconds:0.0} / {state.StabilityRequiredSeconds:0.0} s";
             _stabilizationProgressText.color = statusColor;
             _stabilizationProgressText.text=EchoProtocol.Settings.GameLanguage.Choose($"Ổn định {state.StabilitySeconds:0.0} / {state.StabilityRequiredSeconds:0.0} giây",$"Stable {state.StabilitySeconds:0.0} / {state.StabilityRequiredSeconds:0.0} seconds");
 
-            _stabilizationRecovery.text = config.RequireFaultRecovery
-                ? state.RecoveredFaults > 0 ? "Đã qua kiểm tra tải" : "Kiểm tra tải 0/1" : "";
+            _stabilizationRecovery.text = Translate(config.RequireFaultRecovery
+                ? state.RecoveredFaults > 0 ? "Đã qua kiểm tra tải" : "Kiểm tra tải 0/1" : "");
             for (int i = 0; i < _recoverySegments.Length; i++)
             {
                 _recoverySegments[i].gameObject.SetActive(config.RequireFaultRecovery && i == 0);
@@ -298,10 +298,10 @@ namespace EchoProtocol.RelayA
                     : i == state.RecoveredFaults && state.IsRunning ? WarningYellow : TileBack;
             }
             _stabilizationProgress.rectTransform.anchorMax = new Vector2(state.Stability01, 1f);
-            _stabilizationHoldState.text = _controller.IsOnline ? "Ổn định" : !state.IsRunning ? "Tạm dừng"
+            _stabilizationHoldState.text = Translate(_controller.IsOnline ? "Ổn định" : !state.IsRunning ? "Tạm dừng"
                 : config.RequireFaultRecovery && state.RecoveredFaults < 1
                     ? state.ActiveFault != RelayAFaultType.None ? "Bù lỗi" : "Chờ kiểm tra tải"
-                    : state.IsStable ? "Ổn định" : "Đầu ra chưa ổn định";
+                    : state.IsStable ? "Ổn định" : "Đầu ra chưa ổn định");
             _stabilizationHoldState.color = statusColor;
             _stabilizationHoldState.gameObject.SetActive(false);
             bool active = state.ActiveFault != RelayAFaultType.None || state.IsDangerous;
@@ -310,14 +310,14 @@ namespace EchoProtocol.RelayA
                 ? new Color(1f, 0.45f, 0.35f, 1f) : new Color(1f, 0.85f, 0.35f, 1f);
             _stabilizationHazard.color = alertColor;
             _stabilizationWarningText.color = alertColor;
-            _stabilizationWarningText.text = state.ActiveFault != RelayAFaultType.None
+            _stabilizationWarningText.text = Translate(state.ActiveFault != RelayAFaultType.None
                 ? config.RequireFaultRecovery
                     ? state.IsStable
-                        ? $"{FaultName(state.ActiveFault)}\nCòn {state.FaultActiveRemaining:0.0} giây"
-                        : $"{FaultName(state.ActiveFault)}\n{FaultHint(state.ActiveFault)}\nGiữ an toàn {config.FaultRecoveryHoldSeconds:0.0} s"
+                        ? $"{FaultName(state.ActiveFault)}\n{Choose($"Còn {state.FaultActiveRemaining:0.0} giây", $"{state.FaultActiveRemaining:0.0}s remaining")}"
+                        : $"{FaultName(state.ActiveFault)}\n{FaultHint(state.ActiveFault)}\n{Choose($"Giữ an toàn {config.FaultRecoveryHoldSeconds:0.0} s", $"Stay safe for {config.FaultRecoveryHoldSeconds:0.0} s")}"
                     : $"Lỗi đang tác động\n{FaultName(state.ActiveFault)}\n{state.FaultActiveRemaining:0.0} s"
                 : state.WarningFault != RelayAFaultType.None
-                    ? $"Cảnh báo\n{FaultName(state.WarningFault)}\nLỗi xuất hiện sau {state.FaultWarningRemaining:0.0} s" : "Quá tải";
+                    ? $"Cảnh báo\n{FaultName(state.WarningFault)}\n{Choose($"Lỗi xuất hiện sau {state.FaultWarningRemaining:0.0} s", $"Fault in {state.FaultWarningRemaining:0.0} s")}" : "Quá tải");
             _stabilizationStart.interactable = !state.IsRunning && !_controller.IsOnline;
             _stabilizationStop.gameObject.SetActive(state.IsRunning && !_controller.IsOnline);
             _stabilizationStop.interactable = state.IsRunning && !_controller.IsOnline;

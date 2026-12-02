@@ -350,16 +350,23 @@ RefreshMemberList();
             _ => EchoProtocol.Settings.GameLanguage.Choose("Chưa chọn", "Not selected"),
         };
 
-        private void OnRoomUpdated(RoomInfoViewModel state) => RefreshMemberList();
+        private void OnRoomUpdated(RoomInfoViewModel state)
+        {
+            RefreshMemberList();
+            if (Connected) RefreshConnectedDifficulty();
+        }
+
+        private void RefreshConnectedDifficulty()
+        {
+            if (difficultyDropdown == null || MatchAuthorityRuntime.Instance == null) return;
+            difficultyDropdown.SetValueWithoutNotify((int)MatchAuthorityRuntime.Instance.Difficulty);
+            difficultyDropdown.RefreshShownValue();
+        }
 
         private void OnSessionStateChanged(NetworkSessionState state, string message)
         {
-            if ((state == NetworkSessionState.InLobby || state == NetworkSessionState.InMatch)
-                && difficultyDropdown != null && MatchAuthorityRuntime.Instance != null)
-            {
-                difficultyDropdown.SetValueWithoutNotify((int)MatchAuthorityRuntime.Instance.Difficulty);
-                difficultyDropdown.RefreshShownValue();
-            }
+            if (state == NetworkSessionState.InLobby || state == NetworkSessionState.InMatch)
+                RefreshConnectedDifficulty();
 
             _blinkSignal = state != NetworkSessionState.InLobby && state != NetworkSessionState.InMatch;
             if (statusIndicator != null) statusIndicator.color =
@@ -1081,23 +1088,10 @@ int petId = 0;
             // Only the Host can change difficulty while waiting in Lobby.
             if (bootstrap == null
                 || bootstrap.State != NetworkSessionState.InLobby
-                || !_room.IsHost)
-            {
-                var current =
-                    MatchAuthorityRuntime.Instance != null
-                        ? MatchAuthorityRuntime.Instance.Difficulty
-                        : MatchDifficulty.Normal;
-
-                difficultyDropdown.SetValueWithoutNotify(
-                    (int)current);
-
-                difficultyDropdown.RefreshShownValue();
-                return;
-            }
-
-            MatchAuthorityRuntime
-                .EnsureExists(bootstrap)
-                .RequestDifficulty(difficulty);
+                || !_room.IsHost
+                || lobbyManager == null
+                || !lobbyManager.TrySetDifficulty(difficulty))
+                RefreshConnectedDifficulty();
         }
 
         private static void FadeDisabled(Button button)
