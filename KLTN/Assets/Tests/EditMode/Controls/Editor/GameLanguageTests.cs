@@ -37,6 +37,13 @@ namespace EchoProtocol.Tests.EditMode.Controls
             GameLanguage.Changed += callback;
             try
             {
+                var previous = GameLanguage.Current;
+                int persisted = PlayerPrefs.GetInt("Echo.Language");
+                Assert.Throws<System.ArgumentOutOfRangeException>(() => GameLanguage.Set((GameLocale)2));
+                Assert.That(GameLanguage.Current, Is.EqualTo(previous));
+                Assert.That(PlayerPrefs.GetInt("Echo.Language"), Is.EqualTo(persisted));
+                Assert.That(changes, Is.Zero);
+
                 GameLanguage.Set(GameLocale.English);
                 GameLanguage.Set(GameLocale.English);
                 Assert.That(PlayerPrefs.GetInt("Echo.Language"), Is.EqualTo(1));

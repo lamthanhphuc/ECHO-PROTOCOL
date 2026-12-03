@@ -64,6 +64,38 @@ public sealed class LeaderboardServiceTests
     }
 
     [Fact]
+    public async Task TiedRunsHaveStableRanksAcrossPagesAndRefresh()
+    {
+        await using var harness = await Harness.CreateAsync();
+        foreach (var name in new[] { "First", "Second", "Third" })
+        {
+            var user = await harness.AddUserAsync(name);
+            await harness.AddResultAsync(90, MatchOutcome.WIN, "SciFi", "NORMAL", 1m, user);
+        }
+
+        var results = await harness.Db.MatchResults.OrderBy(result => result.EndedAtUtc).ToListAsync();
+        results[1].EndedAtUtc = results[0].EndedAtUtc;
+        await harness.Db.SaveChangesAsync();
+        var expected = results.Take(2).Select(result => result.MatchId)
+            .OrderBy(id => id).Append(results[2].MatchId).ToArray();
+
+        var actual = new List<Guid>();
+        for (var page = 1; page <= expected.Length; page++)
+        {
+            var response = await harness.Service.GetAsync(LeaderboardMode.SOLO, "SciFi", "NORMAL", page, 1, default);
+            Assert.Equal(expected.Length, response.TotalCount);
+            var item = Assert.Single(response.Items);
+            Assert.Equal(page, item.Rank);
+            actual.Add(item.MatchId);
+        }
+
+        var refreshed = await harness.Service.GetAsync(LeaderboardMode.SOLO, "SciFi", "NORMAL", 1, 10, default);
+        Assert.Equal(expected, actual);
+        Assert.Equal(expected, refreshed.Items.Select(item => item.MatchId));
+        Assert.Equal(new[] { 1, 2, 3 }, refreshed.Items.Select(item => item.Rank));
+    }
+
+    [Fact]
     public async Task LegacyResultsWithoutStartContextAreNotRanked()
     {
         await using var harness = await Harness.CreateAsync();

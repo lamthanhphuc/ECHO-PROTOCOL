@@ -4,6 +4,9 @@ namespace EchoProtocol.Networking
 {
     public sealed class FloodedEscapeInteraction : MonoBehaviour, IInteractable
     {
+        [SerializeField] private Collider boardingVolume;
+        public Collider BoardingVolume => boardingVolume;
+
         public string InteractionPrompt => EchoProtocol.Settings.GameLanguage.Choose("[E] LÊN TÀU SƠ TÁN", "[E] BOARD TO EVACUATE");
         public bool CanInteract(GameObject interactor)
         {

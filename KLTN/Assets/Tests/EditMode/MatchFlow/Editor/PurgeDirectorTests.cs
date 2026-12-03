@@ -115,6 +115,9 @@ public sealed class PurgeDirectorTests
         Assert.That(match.PurgeChaseSpeed, Is.EqualTo(7.5f).Within(.01f));
         for (int i = 6; i < 8; i++) match.RecordHuntBurn();
         Assert.That(match.HuntBurned,Is.EqualTo(8));
+        Assert.That(match.Status, Is.EqualTo(NetworkMatchStatus.Running));
+        Assert.That(match.Result, Is.EqualTo(NetworkMatchResult.None));
+        Assert.That(match.EndOrdinal, Is.Zero);
         Assert.That(match.PurgeHuntSeconds,Is.EqualTo(225f));
         Assert.That(match.PurgeHuntTimer.RemainingTime(runner),Is.GreaterThan(215f));
         Assert.That(match.PurgeHuntsStarted,Is.EqualTo(2));
@@ -200,7 +203,9 @@ public sealed class PurgeDirectorTests
         Assert.That(match.PurgeMinionCap,Is.EqualTo(capBeforeDown),"Downed players must remain in party scaling.");
         typeof(NetworkPlayerLifeState).GetProperty("Status").SetValue(player.GetComponent<NetworkPlayerLifeState>(),NetworkPlayerLifeStatus.Alive);
         runner.Despawn(thirdFish);
-        foreach(var fishcat in fishcats)runner.Despawn(fishcat.Object); // Isolate the following boss UV checks.
+        VerifyFishcatCapAndRefill(match, spawner, player, spawnMinions, refillSchedule);
+
+        foreach (var fishcat in ActiveFishcats()) runner.Despawn(fishcat.Object); // Isolate the following boss UV checks.
         var uv=player.GetComponent<NetworkPlayerFlashlight>();
         var bossCollider=boss.GetComponentInChildren<Collider>();
         var origin=player.transform.position+Vector3.up*1.6f;
@@ -294,6 +299,13 @@ public sealed class PurgeDirectorTests
         var life=player.GetComponent<NetworkPlayerLifeState>();
         Assert.That((int)typeof(NetworkPlayerLifeState).GetProperty("MaximumRevivesPerZone",flags).GetValue(life),
             Is.EqualTo(int.MaxValue),"PURGE may revive repeatedly while still consuming a first-aid kit each time.");
+        var closePosition = player.transform.position;
+        player.GetComponent<NetworkCharacterController>().Teleport(closePosition + Vector3.up * 30f);
+        var beforeCatch = (life.Status, life.TransitionOrdinal, runtime.AttackSequence, match.PurgeMood);
+        Assert.That(runtime.TryCatchPlayer(life), Is.False);
+        Assert.That((life.Status, life.TransitionOrdinal, runtime.AttackSequence, match.PurgeMood),
+            Is.EqualTo(beforeCatch));
+        player.GetComponent<NetworkCharacterController>().Teleport(closePosition);
         Assert.That(runtime.TryCatchPlayer(life),Is.True);
         Assert.That((bool)(NetworkBool)typeof(NetworkPlayerLifeState).GetProperty("CatchEndsInDeath",flags).GetValue(life),Is.False);
         Assert.That(match.PurgeMood,Is.EqualTo(PurgeBossMood.Calm));
@@ -303,6 +315,74 @@ public sealed class PurgeDirectorTests
         Assert.That(match.HuntBurned,Is.EqualTo(9));Assert.That(match.IsEnded,Is.True);
         Assert.That(match.Result,Is.EqualTo(NetworkMatchResult.Win));
         var shutdown=runner.Shutdown();while(!shutdown.IsCompleted)yield return null;
+    }
+
+    private EchoProtocol.AI.Minions.CreepMinionRuntime[] ActiveFishcats() =>
+        Object.FindObjectsByType<EchoProtocol.AI.Minions.CreepMinionRuntime>()
+            .Where(fish => fish.Runner == runner && fish.Object != null && fish.Object.IsValid
+                && fish.Role == EchoProtocol.AI.Minions.CreepMinionRole.Catfish && !fish.IsDying)
+            .ToArray();
+
+    private void VerifyFishcatCapAndRefill(NetworkMatchState match, PlayerSpawner spawner, NetworkObject player,
+        MethodInfo maintainPopulation, PurgeFishcatRefillSchedule schedule)
+    {
+        const BindingFlags members = BindingFlags.Instance | BindingFlags.NonPublic;
+        var refillStarted = typeof(PurgeFishcatRefillSchedule).GetField("_refillStartedAt", members);
+        float cooldown = match.PurgeMinionSpawnCooldown;
+        Assert.That(cooldown, Is.GreaterThan(0f));
+        Assert.That(player.GetComponent<NetworkPlayerLifeState>().Status, Is.EqualTo(NetworkPlayerLifeStatus.Alive));
+        Assert.That(ActiveFishcats().Length, Is.EqualTo(match.PurgeMinionCap - 1));
+
+        void CheckPopulation() => maintainPopulation.Invoke(spawner, new object[] { runner });
+        void ElapseCooldown() => refillStarted.SetValue(schedule, Time.time - cooldown - 1f);
+        NetworkId[] Ids() => ActiveFishcats().Select(fish => fish.Object.Id).ToArray();
+
+        ElapseCooldown();
+        CheckPopulation();
+        var atCap = Ids();
+        Assert.That(atCap.Length, Is.EqualTo(match.PurgeMinionCap));
+        Assert.That(atCap.Distinct().Count(), Is.EqualTo(atCap.Length));
+        foreach (var fish in ActiveFishcats())
+        {
+            Assert.That(fish.Object.HasStateAuthority, Is.True);
+            Assert.That(runner.TryFindObject(fish.Object.Id, out var registered) && registered == fish.Object, Is.True);
+        }
+
+        ElapseCooldown();
+        CheckPopulation();
+        CheckPopulation();
+        Assert.That(Ids(), Is.EquivalentTo(atCap), "An elapsed cooldown cannot increase a full population.");
+
+        var removed = ActiveFishcats()[0].Object;
+        var remaining = atCap.Where(id => id != removed.Id).ToArray();
+        runner.Despawn(removed);
+        CheckPopulation();
+        Assert.That(Ids(), Is.EquivalentTo(remaining), "Loss starts a new refill cooldown.");
+
+        var position = player.transform.position;
+        var controller = player.GetComponent<NetworkCharacterController>();
+        try
+        {
+            controller.Teleport(position + Vector3.right * 10000f);
+            ElapseCooldown();
+            var started = (float)refillStarted.GetValue(schedule);
+            CheckPopulation();
+            Assert.That(Ids(), Is.EquivalentTo(remaining), "An actor outside placement coverage adds no Fishcat.");
+            Assert.That(refillStarted.GetValue(schedule), Is.EqualTo(started), "A failed placement must not restart the cooldown.");
+        }
+        finally
+        {
+            controller.Teleport(position);
+            Physics.SyncTransforms();
+        }
+
+        CheckPopulation();
+        var refilled = Ids();
+        Assert.That(refilled.Length, Is.EqualTo(atCap.Length));
+        Assert.That(refilled.Except(remaining).Count(), Is.EqualTo(1));
+        Assert.That(remaining.All(id => refilled.Contains(id)), Is.True);
+        CheckPopulation();
+        Assert.That(Ids(), Is.EquivalentTo(refilled), "The next check cannot duplicate the refill.");
     }
 
     private IEnumerator VerifyOpeningBeforeDirector(NetworkMatchState match, NetworkObject boss)

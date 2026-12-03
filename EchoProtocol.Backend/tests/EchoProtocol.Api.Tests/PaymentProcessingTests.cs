@@ -363,6 +363,29 @@ public sealed class PaymentProcessingTests
     }
 
     [Fact, Trait("Category", "M4PaymentProcessingUnit")]
+    public async Task TamperedPayOSCallbackDoesNotMutateOrderOrWallet()
+    {
+        await using var harness = await Harness.CreateAsync(pending: true);
+        var provider = CreatePayOSProvider(new StubHttpHandler(
+            _ => Task.FromException<HttpResponseMessage>(new NotSupportedException())));
+        var controller = new PaymentWebhooksController(
+            new PaymentProviderRegistry([provider]),
+            harness.WebhookService(),
+            NullLogger<PaymentWebhooksController>.Instance);
+        using var payload = PayOSWebhook("tampered-evidence", 125_000, harness.ProviderOrderId, validSignature: false);
+
+        var response = Assert.IsType<ObjectResult>(await controller.PayOS(payload.RootElement, default));
+
+        Assert.Equal(StatusCodes.Status401Unauthorized, response.StatusCode);
+        harness.Db.ChangeTracker.Clear();
+        Assert.Equal(PaymentOrderStatus.PENDING_PAYMENT, (await harness.Db.PaymentOrders.SingleAsync()).Status);
+        Assert.Equal(100, (await harness.Db.Wallets.SingleAsync()).Balance);
+        Assert.Empty(await harness.Db.WalletTransactions.ToListAsync());
+        Assert.Empty(await harness.Db.PaymentFulfillments.ToListAsync());
+        Assert.Empty(await harness.Db.PaymentProviderEvents.ToListAsync());
+    }
+
+    [Fact, Trait("Category", "M4PaymentProcessingUnit")]
     public async Task PaidOrderUsesStoredEntitlementAfterCatalogProductIsRemoved()
     {
         await using var harness = await Harness.CreateAsync(pending: true);

@@ -163,6 +163,12 @@ namespace EchoProtocol.AI.Stalker.Tests
         }
 
         [Test]
+        public void STK_ATTACK_OneTenthBeyondExactRange_ResolvesMiss()
+        {
+            AssertMiss(CreateTargetSnapshot(1, true, new Vector3(0f, 0f, 2.1f), true), 2f);
+        }
+
+        [Test]
         public void STK_ATTACK_NoPlusPointSixTolerance()
         {
             AssertMiss(
@@ -186,6 +192,8 @@ namespace EchoProtocol.AI.Stalker.Tests
             var playerId = CreatePlayerId(1);
             var step = CreateStep(1L, 1d, 0.1f);
             var invalidId = Activator.CreateInstance(ResolveType(AttackEpisodeIdTypeName));
+            var sink = CreateConsequenceSink(true, out _);
+            var target = CreateTargetSnapshot(1, true, Vector3.forward, true);
 
             var noEpisode = ResolveHitMoment(
                 controller,
@@ -193,8 +201,8 @@ namespace EchoProtocol.AI.Stalker.Tests
                 invalidId,
                 Vector3.zero,
                 2f,
-                CreateTargetSnapshot(1, true, Vector3.forward, true),
-                null,
+                target,
+                sink,
                 step);
 
             BeginAttack(controller, true, playerId, step);
@@ -205,13 +213,22 @@ namespace EchoProtocol.AI.Stalker.Tests
                 activeId,
                 Vector3.zero,
                 2f,
-                CreateTargetSnapshot(1, true, Vector3.forward, true),
-                null,
+                target,
+                sink,
                 step);
+            var wrongId = Activator.CreateInstance(ResolveType(AttackEpisodeIdTypeName), 999L);
+            Assert.That(wrongId, Is.Not.EqualTo(activeId));
+            var mismatch = ResolveHitMoment(controller, true, wrongId, Vector3.zero, 2f, target, sink, step);
 
             Assert.That(GetEnumName(noEpisode, AttackResolutionResultTypeName), Is.EqualTo("NoActiveEpisode"));
             Assert.That(GetEnumName(proxy, AttackResolutionResultTypeName), Is.EqualTo("NotStateAuthority"));
+            Assert.That(GetEnumName(mismatch, AttackResolutionResultTypeName), Is.EqualTo("EpisodeMismatch"));
             Assert.That(GetBoolProperty(controller, "HitMomentResolved"), Is.False);
+            Assert.That(GetIntProperty(sink, "CallCount"), Is.Zero);
+
+            var hit = ResolveHitMoment(controller, true, activeId, Vector3.zero, 2f, target, sink, step);
+            Assert.That(GetEnumName(hit, AttackResolutionResultTypeName), Is.EqualTo("ResolvedHit"));
+            Assert.That(GetIntProperty(sink, "CallCount"), Is.EqualTo(1));
         }
 
         [Test]

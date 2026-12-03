@@ -134,7 +134,12 @@ public sealed class FloodedMapSceneTests
             Assert.That(mission.ExitTarget, Is.Not.Null);
             Assert.That(Vector3.Distance(mission.ExitTarget.transform.localPosition,
                 new Vector3(15.07f, .837554f, 92.71f)), Is.LessThan(.01f));
-            Assert.That(mission.ExitTarget.GetComponentsInChildren<Collider>().Length, Is.GreaterThan(0));
+            Assert.That(mission.ExitTarget.BoardingVolume, Is.TypeOf<BoxCollider>());
+            var boarding = (BoxCollider)mission.ExitTarget.BoardingVolume;
+            Assert.That(boarding.enabled && boarding.gameObject.activeInHierarchy && boarding.isTrigger, Is.True);
+            Assert.That(boarding.gameObject, Is.EqualTo(mission.ExitTarget.gameObject));
+            Assert.That(boarding.size, Is.EqualTo(new Vector3(1.6f, 1f, 1.6f)));
+            Assert.That(mission.ExitTarget.GetComponentsInChildren<MeshCollider>().Any(collider => !collider.convex), Is.True);
             var dock = mission.Destination.GetComponent<BoxCollider>();
             Assert.That(dock.size, Is.EqualTo(new Vector3(7.4f, .1f, 10.9f)));
             Assert.That(dock.center, Is.EqualTo(new Vector3(0f, .05f, 0f)));

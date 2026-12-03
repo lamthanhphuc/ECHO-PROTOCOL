@@ -42,10 +42,11 @@ namespace EchoProtocol.Networking
         private void TryFloodedExit(PlayerRef actor)
         {
             var map = FloodedMapMission.Instance;
-            if (!Object.HasStateAuthority || IsEnded || !map || !map.ExitTarget || !FloodedEscortArrived
+            if (!Object.HasStateAuthority || IsEnded || !map || !map.ExitTarget || !map.ExitTarget.isActiveAndEnabled
+                || !FloodedEscortArrived
                 || (CurrentPhase != NetworkMatchPhase.Zone3PushFrigate && CurrentPhase != NetworkMatchPhase.Escape)
                 || !TryResolveActivePlayer(actor, out var life)
-                || !TryValidateZone2Requester(actor, map.ExitTarget, 3f)) return;
+                || !TryValidateZone2Requester(actor, map.ExitTarget.BoardingVolume, 3f)) return;
             if (CurrentPhase == NetworkMatchPhase.Zone3PushFrigate)
             {
                 // Adaptive boundaries may complete asynchronously. Validate this actor
@@ -86,8 +87,8 @@ namespace EchoProtocol.Networking
             }
             if ((!Zone3ChargeOperator.IsNone && Zone3ChargeOperator != actor)
                 || !TryResolveActivePlayer(actor, out var life)
-                || !map.ChargeTarget
-                || (map.ChargeTarget.ClosestPoint(life.transform.position) - life.transform.position).sqrMagnitude > 16f) return;
+                || !TryGetInteractionDistanceSquared(map.ChargeTarget, life.transform.position, out var distance)
+                || distance > 16f) return;
             Zone3ChargeOperator = actor;
             Zone3ChargeDurationSeconds = map.ChargeSeconds;
             _floodedChargeLease = TickTimer.CreateFromSeconds(Runner, .75f);
@@ -110,8 +111,8 @@ namespace EchoProtocol.Networking
                 if (Zone3ChargeOperator.IsRealPlayer
                     && (_floodedChargeLease.ExpiredOrNotRunning(Runner)
                         || !TryResolveActivePlayer(Zone3ChargeOperator, out var charger)
-                        || !map.ChargeTarget
-                        || (map.ChargeTarget.ClosestPoint(charger.transform.position) - charger.transform.position).sqrMagnitude > 16f))
+                        || !TryGetInteractionDistanceSquared(map.ChargeTarget, charger.transform.position, out var distance)
+                        || distance > 16f))
                     Zone3ChargeOperator = PlayerRef.None;
                 Zone3ChargeAccumulatedSeconds = Mathf.Clamp(Zone3ChargeAccumulatedSeconds
                     + Runner.DeltaTime * (Zone3ChargeOperator.IsRealPlayer ? 1f : -.2f), 0f, map.ChargeSeconds);

@@ -3,7 +3,7 @@ import policies from "../../src/content/policies.json";
 
 test.describe.configure({ mode: "serial" });
 const fixture = "http://127.0.0.1:3422/__fixture";
-const token = (expired = false) => ["fixture", Buffer.from(JSON.stringify({ sub: "fixture", unique_name: "Player", role: "PLAYER", exp: Math.floor(Date.now() / 1000) + (expired ? -300 : 3600) })).toString("base64url"), "fixture"].join(".");
+const token = (expired = false, sub = "fixture") => ["fixture", Buffer.from(JSON.stringify({ sub, unique_name: "Player", role: "PLAYER", exp: Math.floor(Date.now() / 1000) + (expired ? -300 : 3600) })).toString("base64url"), "fixture"].join(".");
 
 for (const acceptance of [null, "old", policies.bundleVersion]) {
   test(`portal acceptance: ${acceptance ?? "missing"}`, async ({ page, context, request }) => {
@@ -55,4 +55,36 @@ test("anonymous and expired sessions cannot enter consent or protected portal", 
   await context.addCookies([{ name: "echo_session", value: token(true), url: "http://127.0.0.1:3421" }]);
   await page.goto("/dashboard"); await expect(page).toHaveURL(/\/login\?expired=1/);
   expect((await context.request.get("/api/bff/agreements")).status()).toBe(401);
+});
+
+test("player portal refreshes wallet and top-ups and protects another player's order", async ({ page, context, request }) => {
+  const base = "http://127.0.0.1:3421";
+  const orderPath = "/api/bff/payments/orders/fixture-owner-payment";
+  const signIn = (value: string) => context.addCookies([{ name: "echo_session", value, url: base }]);
+  expect((await request.post(fixture, { data: { acceptance: policies.bundleVersion } })).ok()).toBe(true);
+  await signIn(token());
+  await page.goto("/profile");
+  await expect(page.getByRole("heading", { name: "Portal fixture owner" })).toBeVisible();
+  await page.goto("/wallet/history/purchases");
+  await expect(page.getByText("Fixture owner purchase", { exact: true })).toBeVisible();
+  await page.goto("/wallet/history");
+  const topUp = page.getByRole("row").filter({ hasText: "fixture-owner-payment" });
+  await expect(topUp.getByText("Chờ thanh toán")).toBeVisible();
+  await page.goto("/dashboard");
+  await expect(page.getByText("100 xu", { exact: true })).toBeVisible();
+
+  expect((await request.post(fixture, { data: { acceptance: policies.bundleVersion, fulfilled: true } })).ok()).toBe(true);
+  await page.evaluate(() => localStorage.setItem("walletBalance", "999999"));
+  await page.reload();
+  await expect(page.getByText("180 xu", { exact: true })).toBeVisible();
+  await page.goto("/wallet/history");
+  await expect(topUp.getByText("Đã hoàn tất")).toBeVisible();
+  expect((await (await context.request.get(orderPath)).json()).data.status).toBe("FULFILLED");
+
+  await signIn(token(false, "fixture-peer"));
+  await page.reload();
+  await expect(topUp).toHaveCount(0);
+  const denied = await context.request.get(orderPath);
+  expect(denied.status()).toBe(403);
+  expect(await denied.text()).not.toContain("Fixture wallet top-up");
 });

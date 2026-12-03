@@ -14,6 +14,7 @@ namespace EchoProtocol.Networking.Tests
     {
         private const string PatrolFixture = "EchoProtocol.AI.Stalker.EditorTools.Tests.Map2StalkerPatrolSmokeTests";
         private object purgeFixture;
+        private object facilityFixture;
 
         [UnityTest]
         public IEnumerator InvalidRoomRequestsAreRejectedWithoutStartingSession()
@@ -65,6 +66,44 @@ namespace EchoProtocol.Networking.Tests
         }
 
         [UnityTest]
+        public IEnumerator FacilityBackwardSprintUsesWalkWhileForwardSpendsStamina() =>
+            RunFacility(nameof(FacilityBackwardSprintUsesWalkWhileForwardSpendsStamina));
+
+        [UnityTest]
+        public IEnumerator FacilitySecurityHoldRequiresFourRelaysAndAnEligibleNearbyActor() =>
+            RunFacility(nameof(FacilitySecurityHoldRequiresFourRelaysAndAnEligibleNearbyActor));
+
+        [UnityTest]
+        public IEnumerator FacilityExitRejectsInvalidAttemptsAndEndsOnce() =>
+            RunFacility(nameof(FacilityExitRejectsInvalidAttemptsAndEndsOnce));
+
+        [UnityTest]
+        public IEnumerator FacilityReviveRejectsInvalidRequestsAndConsumesOneKit() =>
+            RunFacility(nameof(FacilityReviveRejectsInvalidRequestsAndConsumesOneKit));
+
+        [UnityTest]
+        public IEnumerator FacilityConvoyRejectsPrematurePushRouteRefuelAndCharge() =>
+            RunFacility(nameof(FacilityConvoyRejectsPrematurePushRouteRefuelAndCharge));
+
+        [UnityTest]
+        public IEnumerator FloodedChargeAndExitRequireLegalPhaseAndArrival() =>
+            RunFacility(nameof(FloodedChargeAndExitRequireLegalPhaseAndArrival));
+
+        [UnityTest]
+        public IEnumerator PurgeFurnaceRejectsMissingOrIneligibleCarriedItem() =>
+            RunFacility(nameof(PurgeFurnaceRejectsMissingOrIneligibleCarriedItem));
+
+        [UnityTest]
+        public IEnumerator FacilityScannerRequiresOwnershipAndEnforcesCooldown() =>
+            RunFacility(nameof(FacilityScannerRequiresOwnershipAndEnforcesCooldown));
+
+        private IEnumerator RunFacility(string methodName)
+        {
+            facilityFixture = Create("FacilityAuthorityFixture");
+            return Run(facilityFixture, methodName);
+        }
+
+        [UnityTest]
         public IEnumerator Map2_FlyingBeetlePatrolMovesOnSceneNavMesh() =>
             Run(Create(PatrolFixture), nameof(Map2_FlyingBeetlePatrolMovesOnSceneNavMesh));
 
@@ -87,6 +126,12 @@ namespace EchoProtocol.Networking.Tests
         [UnityTearDown]
         public IEnumerator Cleanup()
         {
+            if (facilityFixture != null)
+            {
+                yield return Run(facilityFixture, "Cleanup");
+                facilityFixture = null;
+            }
+
             if (purgeFixture != null)
             {
                 yield return Run(purgeFixture, "Cleanup");
@@ -94,7 +139,8 @@ namespace EchoProtocol.Networking.Tests
             }
 
             var scene = SceneManager.GetActiveScene();
-            if (scene.path != "Assets/Scenes/Scene_A.unity" && scene.path != "Assets/Scenes/Scene_B.unity")
+            if (scene.path != "Assets/Scenes/Scene_A.unity" && scene.path != "Assets/Scenes/Scene_B.unity"
+                && scene.path != "Assets/Scenes/SciFi.unity")
                 yield break;
 
             SceneManager.SetActiveScene(SceneManager.CreateScene("MapGameplayTestCleanup"));

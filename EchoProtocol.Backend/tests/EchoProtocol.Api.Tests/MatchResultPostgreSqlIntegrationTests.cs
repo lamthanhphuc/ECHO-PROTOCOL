@@ -2027,10 +2027,13 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         await using var scope = await PostgresScope.CreateAsync();
         var seed = await scope.SeedLoadoutAsync();
         Assert.True((await EquipLoadoutAsync(
+            scope, seed.UserId, "CHARACTER", seed.CharacterOneId)).IsSuccess);
+        Assert.True((await EquipLoadoutAsync(
             scope, seed.UserId, "TEAM_TOOL_1", seed.TeamToolId)).IsSuccess);
 
         await using var reloaded = scope.CreateDbContext();
         var result = await CreateLoadoutService(reloaded).GetCurrentAsync(seed.UserId);
+        Assert.Equal(seed.CharacterOneId, result.Data!.Character?.ItemId);
         Assert.Equal(seed.TeamToolId, Assert.Single(result.Data!.TeamTools).ItemId);
     }
 

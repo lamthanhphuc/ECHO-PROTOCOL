@@ -827,6 +827,56 @@ public sealed class MatchAuthorityServiceTests
     }
 
     [Fact]
+    public async Task BoundNonHostCannotStartOrFreezeLobbyRoster()
+    {
+        await using var db = CreateDb();
+        var service = CreateService(db);
+        var host = Guid.NewGuid();
+        var peer = Guid.NewGuid();
+        const string room = "start-authority-room";
+        var matchId = await CreateBoundHostMatch(service, host, room);
+        await BindAsync(service, host, peer, matchId, room, 2);
+        var request = V2Request();
+        var expectedRoster = await db.MatchPlayerBindings.AsNoTracking()
+            .OrderBy(player => player.FusionActorNumber).Select(player => player.UserId).ToArrayAsync();
+
+        var refused = await service.StartV2Async(peer, matchId, request, default);
+
+        Assert.False(refused.IsSuccess);
+        Assert.Equal(ErrorCodes.MatchAuthorityForbidden, refused.ErrorCode);
+        var lobby = await db.MatchAuthorityBindings.AsNoTracking().SingleAsync();
+        Assert.Equal(MatchAuthorityStatus.Lobby, lobby.Status);
+        Assert.Null(lobby.StartedAtUtc);
+        var roster = await db.MatchPlayerBindings.AsNoTracking()
+            .OrderBy(player => player.FusionActorNumber).ToArrayAsync();
+        Assert.Equal(expectedRoster, roster.Select(player => player.UserId));
+        Assert.All(roster, player => Assert.False(player.Participated));
+
+        var accepted = await service.StartV2Async(host, matchId, request, default);
+        Assert.True(accepted.IsSuccess);
+        var started = await db.MatchAuthorityBindings.AsNoTracking().SingleAsync();
+        Assert.Equal(MatchAuthorityStatus.InMatch, started.Status);
+        Assert.NotNull(started.StartedAtUtc);
+        Assert.Equal(expectedRoster, await db.MatchPlayerBindings.AsNoTracking()
+            .Where(player => player.Participated).OrderBy(player => player.FusionActorNumber)
+            .Select(player => player.UserId).ToArrayAsync());
+
+        var replayService = CreateService(db, now: Now.AddSeconds(5));
+        var repeated = await replayService.StartV2Async(host, matchId, request, default);
+        var conflicting = await replayService.StartV2Async(host, matchId, V2Request(difficulty: "HARD"), default);
+        Assert.True(repeated.IsSuccess);
+        Assert.False(conflicting.IsSuccess);
+        Assert.Equal(ErrorCodes.MatchSessionConflict, conflicting.ErrorCode);
+        var after = await db.MatchAuthorityBindings.AsNoTracking().SingleAsync();
+        Assert.Equal((started.Status, started.StartedAtUtc, started.Difficulty, started.MapId, started.UpdatedAtUtc),
+            (after.Status, after.StartedAtUtc, after.Difficulty, after.MapId, after.UpdatedAtUtc));
+        Assert.Equal(expectedRoster, await db.MatchPlayerBindings.AsNoTracking()
+            .Where(player => player.Participated).OrderBy(player => player.FusionActorNumber)
+            .Select(player => player.UserId).ToArrayAsync());
+        Assert.Equal(expectedRoster.Length, await db.MatchPlayerBindings.CountAsync());
+    }
+
+    [Fact]
     public async Task RejectedStartDoesNotFreezeRoster()
     {
         await using var db = CreateDb();
@@ -2009,9 +2059,9 @@ public sealed class MatchAuthorityServiceTests
     }
 
     private static MatchAuthorityService CreateService(AppDbContext db, bool remoteEnabled = false, AEDV02PilotSettings? pilot = null,
-        bool? gameplayTestEnabled = null)
+        bool? gameplayTestEnabled = null, DateTimeOffset? now = null)
     {
-        var time = new FixedTimeProvider(Now);
+        var time = new FixedTimeProvider(now ?? Now);
         var settings = Options.Create(new MatchAuthoritySettings
         {
             ProofSigningKey = "test-proof-key-that-is-at-least-32-bytes",
