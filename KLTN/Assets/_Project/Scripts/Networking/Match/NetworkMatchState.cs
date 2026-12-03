@@ -3845,7 +3845,8 @@ namespace EchoProtocol.Networking
 
         private Zone2NetworkCommandResult ValidateZone2Requester(PlayerRef requester, Component target, float maxDistance)
         {
-            if (target == null) return Zone2NetworkCommandResult.InvalidTarget;
+            if (target == null || !target.gameObject.activeInHierarchy)
+                return Zone2NetworkCommandResult.InvalidTarget;
             if (!requester.IsRealPlayer || Runner == null
                 || !Runner.TryGetPlayerObject(requester, out var playerObject)
                 || playerObject == null || !playerObject.IsValid || playerObject.InputAuthority != requester
@@ -3856,23 +3857,49 @@ namespace EchoProtocol.Networking
                 return Zone2NetworkCommandResult.InvalidRequester;
 
             Vector3 requesterPosition = playerObject.transform.position;
-            float closestSqrDistance = float.PositiveInfinity;
-            bool foundCollider = false;
-            foreach (var targetCollider in target.GetComponentsInChildren<Collider>(true))
+            float closestSqrDistance;
+            if (target is Collider requiredCollider)
             {
-                if (targetCollider == null || !targetCollider.enabled) continue;
-                foundCollider = true;
-                float sqrDistance = (targetCollider.ClosestPoint(requesterPosition) - requesterPosition).sqrMagnitude;
-                if (sqrDistance < closestSqrDistance) closestSqrDistance = sqrDistance;
+                if (!TryGetInteractionDistanceSquared(requiredCollider, requesterPosition, out closestSqrDistance))
+                    return Zone2NetworkCommandResult.InvalidTarget;
             }
-            if (!foundCollider)
+            else
             {
-                closestSqrDistance = (target.transform.position - requesterPosition).sqrMagnitude;
+                var colliders = target.GetComponentsInChildren<Collider>(true);
+                closestSqrDistance = float.PositiveInfinity;
+                foreach (var targetCollider in colliders)
+                {
+                    if (TryGetInteractionDistanceSquared(targetCollider, requesterPosition, out var sqrDistance))
+                        closestSqrDistance = Mathf.Min(closestSqrDistance, sqrDistance);
+                }
+
+                // Some legacy interaction anchors are authored without colliders.
+                if (colliders.Length == 0)
+                    closestSqrDistance = (target.transform.position - requesterPosition).sqrMagnitude;
+                else if (!float.IsFinite(closestSqrDistance))
+                    return Zone2NetworkCommandResult.InvalidTarget;
             }
             float distance = Mathf.Max(0.1f, maxDistance);
-            return closestSqrDistance <= distance * distance
+            return float.IsFinite(closestSqrDistance) && closestSqrDistance <= distance * distance
                 ? Zone2NetworkCommandResult.Accepted
                 : Zone2NetworkCommandResult.OutOfRange;
+        }
+
+        private static bool TryGetInteractionDistanceSquared(Collider collider, Vector3 position, out float distance)
+        {
+            distance = float.PositiveInfinity;
+            if (!collider || !collider.enabled || !collider.gameObject.activeInHierarchy
+                || !(collider is BoxCollider or SphereCollider or CapsuleCollider
+                    || collider is MeshCollider { convex: true } mesh && mesh.sharedMesh)
+                || !float.IsFinite(position.sqrMagnitude))
+                return false;
+
+            Vector3 size = collider.bounds.size;
+            if (!float.IsFinite(size.sqrMagnitude) || size.x <= 0f || size.y <= 0f || size.z <= 0f)
+                return false;
+
+            distance = (collider.ClosestPoint(position) - position).sqrMagnitude;
+            return float.IsFinite(distance);
         }
 
         private bool TryValidateRelayCommand(PlayerRef requester, RelaySlot slot, out Component target)
