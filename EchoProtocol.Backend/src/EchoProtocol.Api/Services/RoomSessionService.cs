@@ -26,11 +26,7 @@ public sealed class RoomSessionService(AppDbContext db, IOptions<MatchAuthorityS
                 ? ServiceResult<RoomSessionResponse>.Success(Map(existing))
                 : Deny<RoomSessionResponse>("Request ID already used");
         var now = DateTime.UtcNow;
-        await db.RoomSessions.Where(x => x.ClosedAtUtc == null && x.LeaseExpiresAtUtc <= now
-                && (x.HostUserId == host || x.FusionSessionName == name))
-            .ExecuteUpdateAsync(update => update
-                .SetProperty(x => x.ClosedAtUtc, now)
-                .SetProperty(x => x.CloseReason, "ROOM_LEASE_EXPIRED"), ct);
+        await CloseExpiredAsync(db, db.RoomSessions.Where(x => x.HostUserId == host || x.FusionSessionName == name), now, now, ct);
         var room = new RoomSession { Id = Guid.NewGuid(), CreateRequestId = request.RequestId,
             FusionSessionName = name, Region = region, HostUserId = host, CreatedAtUtc = now,
             LeaseExpiresAtUtc = now.AddSeconds(settings?.Value.LeaseLifetimeSeconds ?? 45) };
@@ -47,6 +43,31 @@ public sealed class RoomSessionService(AppDbContext db, IOptions<MatchAuthorityS
         }
         return ServiceResult<RoomSessionResponse>.Success(Map(room));
     }
+
+    internal static Task<int> CloseExpiredAsync(
+        AppDbContext db, IQueryable<RoomSession> rooms, DateTime cutoff, DateTime now, CancellationToken ct) =>
+        rooms.Where(room => room.ClosedAtUtc == null && room.LeaseExpiresAtUtc <= cutoff &&
+                !db.MatchAuthorityBindings.Any(match => match.MatchId == room.CurrentMatchId &&
+                    match.Status != MatchAuthorityStatus.Ended && match.LeaseExpiresAtUtc > cutoff))
+            .ExecuteUpdateAsync(update => update
+                .SetProperty(room => room.ClosedAtUtc, now)
+                .SetProperty(room => room.CloseReason, "ROOM_LEASE_EXPIRED"), ct);
+
+    internal static async Task<bool> CanAssignHostAsync(
+        AppDbContext db, RoomSession room, Guid host, DateTime now, CancellationToken ct)
+    {
+        if (room.HostUserId == host) return true;
+        var otherRooms = db.RoomSessions.Where(other => other.HostUserId == host && other.Id != room.Id);
+        await CloseExpiredAsync(db, otherRooms, now, now, ct);
+        return !await otherRooms.AnyAsync(other => other.ClosedAtUtc == null, ct);
+    }
+
+    internal static bool IsHostReservationConflict(DbUpdateException exception) =>
+        exception.InnerException is Npgsql.PostgresException
+        {
+            SqlState: Npgsql.PostgresErrorCodes.UniqueViolation,
+            ConstraintName: "IX_RoomSessions_HostUserId"
+        };
 
     public async Task<ServiceResult<RoomSessionResponse>> ActivateAsync(Guid host, Guid id, ActivateRoomRequest? request, CancellationToken ct)
     {
@@ -114,11 +135,13 @@ public sealed class RoomSessionService(AppDbContext db, IOptions<MatchAuthorityS
         }
         else if (match.HostUserId != host || match.Status == MatchAuthorityStatus.Ended || match.LeaseExpiresAtUtc <= now)
             return Deny<RoomSessionResponse>("Current match Host authority required", ErrorCodes.MatchAuthorityForbidden);
+        if (!await CanAssignHostAsync(db, room, host, now, ct))
+            return Deny<RoomSessionResponse>("New Host already owns another room");
+
         room.HostUserId = host;
         room.LeaseExpiresAtUtc = now.AddSeconds(settings?.Value.LeaseLifetimeSeconds ?? 45);
         try { await db.SaveChangesAsync(ct); }
-        catch (DbUpdateException ex) when (completedMatchId.HasValue && (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation }
-            || db.Database.ProviderName?.Contains("Sqlite", StringComparison.Ordinal) == true))
+        catch (DbUpdateException ex) when (IsHostReservationConflict(ex))
         {
             return Deny<RoomSessionResponse>("New Host already owns another room");
         }

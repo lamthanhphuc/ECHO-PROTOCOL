@@ -6,7 +6,6 @@ using EchoProtocol.Api.Entities;
 using EchoProtocol.Api.Enums;
 using EchoProtocol.Api.Services.Interfaces;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
 
 namespace EchoProtocol.Api.Services;
@@ -227,7 +226,8 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
     }
 
     public Task<ServiceResult<MatchAuthorityResponse>> TakeoverAsync(Guid newHostUserId, Guid matchId, TakeoverMatchAuthorityRequest request, CancellationToken cancellationToken) =>
-        WithMatchLockAsync(matchId, () => TakeoverAsyncCore(newHostUserId, matchId, request, cancellationToken), cancellationToken);
+        WithMatchLockAsync(matchId, () => TakeoverAsyncCore(newHostUserId, matchId, request, cancellationToken),
+            cancellationToken, lockRoom: true);
 
     private async Task<ServiceResult<MatchAuthorityResponse>> TakeoverAsyncCore(
         Guid newHostUserId,
@@ -245,8 +245,13 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
                 "Match not found",
                 ErrorCodes.MatchNotFound);
         }
-        if (await IsRoomClosedAsync(match, cancellationToken))
-            return Failure<MatchAuthorityResponse>("Room was closed by Admin", ErrorCodes.MatchAuthorityForbidden);
+        RoomSession? room = null;
+        if (match.RoomSessionId is Guid roomId)
+        {
+            room = await _db.RoomSessions.SingleOrDefaultAsync(item => item.Id == roomId, cancellationToken);
+            if (room is null || room.ClosedAtUtc is not null || room.CurrentMatchId != matchId)
+                return Failure<MatchAuthorityResponse>("Room authority unavailable", ErrorCodes.MatchAuthorityForbidden);
+        }
 
         if (match.Status == MatchAuthorityStatus.Ended)
         {
@@ -303,36 +308,22 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
 
         var now = UtcNow();
 
-        if (match.HostUserId == newHostUserId)
+        var alreadyHost = match.HostUserId == newHostUserId;
+        if (alreadyHost && match.LeaseExpiresAtUtc <= now)
         {
-            if (match.LeaseExpiresAtUtc <= now)
-            {
-                return Failure<MatchAuthorityResponse>(
-                    "Match authority lease expired",
-                    ErrorCodes.MatchLeaseExpired);
-            }
-
-            match.LeaseExpiresAtUtc =
-                now.AddSeconds(_settings.LeaseLifetimeSeconds);
-            match.UpdatedAtUtc = now;
-            candidate.FusionActorNumber =
-                request.FusionActorNumber;
-            candidate.LastSeenAtUtc = now;
-
-            await _db.SaveChangesAsync(cancellationToken);
-
-            return ServiceResult<MatchAuthorityResponse>.Success(
-                Map(match),
-                "Host authority already assigned");
+            return Failure<MatchAuthorityResponse>("Match authority lease expired", ErrorCodes.MatchLeaseExpired);
         }
 
-        if (match.LeaseExpiresAtUtc > now)
+        if (!alreadyHost && match.LeaseExpiresAtUtc > now)
         {
             return Failure<MatchAuthorityResponse>(
                 "Current Host authority lease is still active",
                 ErrorCodes.MatchAuthorityTakeoverNotReady);
         }
-        var previousHost = match.Players.SingleOrDefault(item =>
+        if (room is not null && !await RoomSessionService.CanAssignHostAsync(_db, room, newHostUserId, now, cancellationToken))
+            return Failure<MatchAuthorityResponse>("New Host already owns another room", ErrorCodes.Conflict);
+
+        var previousHost = alreadyHost ? null : match.Players.SingleOrDefault(item =>
             item.UserId == match.HostUserId
             && item.DisconnectedAtUtc == null);
 
@@ -342,8 +333,6 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
             previousHost.LastSeenAtUtc = now;
         }
 
-        IDbContextTransaction? actorReuseTransaction = null;
-
         try
         {
             // With the PostgreSQL partial unique index, the old Host must be
@@ -352,12 +341,8 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
             if (previousHost is not null
                 && previousHost.FusionActorNumber
                     == request.FusionActorNumber
-                && _db.Database.IsRelational() && _db.Database.CurrentTransaction == null)
+                && _db.Database.IsRelational())
             {
-                actorReuseTransaction =
-                    await _db.Database.BeginTransactionAsync(
-                        cancellationToken);
-
                 await _db.SaveChangesAsync(
                     cancellationToken);
             }
@@ -370,14 +355,13 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
             match.LeaseExpiresAtUtc =
                 now.AddSeconds(_settings.LeaseLifetimeSeconds);
             match.UpdatedAtUtc = now;
+            if (room is not null)
+            {
+                room.HostUserId = newHostUserId;
+                room.LeaseExpiresAtUtc = match.LeaseExpiresAtUtc;
+            }
 
             await _db.SaveChangesAsync(cancellationToken);
-
-            if (actorReuseTransaction is not null)
-            {
-                await actorReuseTransaction.CommitAsync(
-                    cancellationToken);
-            }
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -385,23 +369,19 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
                 "Host authority changed concurrently; retry against current authority state",
                 ErrorCodes.MatchAuthorityTakeoverNotReady);
         }
+        catch (DbUpdateException exception) when (RoomSessionService.IsHostReservationConflict(exception))
+        {
+            return Failure<MatchAuthorityResponse>("New Host already owns another room", ErrorCodes.Conflict);
+        }
         catch (DbUpdateException)
         {
             return Failure<MatchAuthorityResponse>(
                 "Migrated Host actor remap conflicted with the active roster",
                 ErrorCodes.MatchPlayerBindingConflict);
         }
-        finally
-        {
-            if (actorReuseTransaction is not null)
-            {
-                await actorReuseTransaction.DisposeAsync();
-            }
-        }
-
         return ServiceResult<MatchAuthorityResponse>.Success(
             Map(match),
-            "Host authority transferred");
+            alreadyHost ? "Host authority already assigned" : "Host authority transferred");
     }
 
     public Task<ServiceResult<MatchAuthorityResponse>> RelinquishAsync(
@@ -1105,13 +1085,21 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
     }
 
     private async Task<ServiceResult<T>> WithMatchLockAsync<T>(Guid matchId,
-        Func<Task<ServiceResult<T>>> action, CancellationToken cancellationToken)
+        Func<Task<ServiceResult<T>>> action, CancellationToken cancellationToken, bool lockRoom = false)
     {
-        if (_db.Database.ProviderName != "Npgsql.EntityFrameworkCore.PostgreSQL") return await action();
+        var postgres = _db.Database.IsNpgsql();
+        if (!postgres && !(lockRoom && _db.Database.IsRelational())) return await action();
         await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
-        await _db.MatchAuthorityBindings.FromSqlInterpolated(
-            $"SELECT * FROM \"MatchAuthorityBindings\" WHERE \"MatchId\" = {matchId} FOR UPDATE")
-            .LoadAsync(cancellationToken);
+        if (postgres)
+        {
+            if (lockRoom)
+                await _db.RoomSessions.FromSqlInterpolated(
+                    $"SELECT * FROM \"RoomSessions\" WHERE \"Id\" = (SELECT \"RoomSessionId\" FROM \"MatchAuthorityBindings\" WHERE \"MatchId\" = {matchId}) FOR UPDATE")
+                    .LoadAsync(cancellationToken);
+            await _db.MatchAuthorityBindings.FromSqlInterpolated(
+                $"SELECT * FROM \"MatchAuthorityBindings\" WHERE \"MatchId\" = {matchId} FOR UPDATE")
+                .LoadAsync(cancellationToken);
+        }
         var result = await action();
         if (result.IsSuccess) await transaction.CommitAsync(cancellationToken);
         return result;
