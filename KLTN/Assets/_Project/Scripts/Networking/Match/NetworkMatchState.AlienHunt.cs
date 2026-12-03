@@ -80,14 +80,10 @@ namespace EchoProtocol.Networking
             if (!HasValidNetworkObject() || (kind != HuntKind.Meat && kind != HuntKind.Jerrycan)) return;
             if (Object.HasStateAuthority)
             { if (TryGetLocalRequester(out var player)) TryDebugHuntItem(player, kind); }
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
             else RpcDebugHuntItem(kind);
-#endif
         }
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
         [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
         private void RpcDebugHuntItem(HuntKind kind, RpcInfo info = default) => TryDebugHuntItem(info.Source, kind);
-#endif
         private void TryDebugHuntItem(PlayerRef player, HuntKind kind)
         {
             if (!Object.HasStateAuthority || IsEnded || !HuntReady ||
@@ -112,15 +108,9 @@ namespace EchoProtocol.Networking
                 if (TryGetLocalRequester(out var player))
                     TryDebugCompleteNextFurnace(player, count);
             }
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-            else
-            {
-                RpcDebugCompleteNextFurnace(count);
-            }
-#endif
+            else RpcDebugCompleteNextFurnace(count);
         }
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
         [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
         private void RpcDebugCompleteNextFurnace(
             int count,
@@ -128,7 +118,6 @@ namespace EchoProtocol.Networking
         {
             TryDebugCompleteNextFurnace(info.Source, count);
         }
-#endif
 
         private void TryDebugCompleteNextFurnace(
             PlayerRef player,
@@ -147,7 +136,7 @@ namespace EchoProtocol.Networking
             if (authority?.CanUseReleaseMatchCheats != true) return;
             authority.MarkPhase8DebugEvidenceInvalid(player, "DEBUG_HUNT_FURNACE");
 #endif
-            AlienHuntMission.Instance?.DebugCompleteNextFurnace(count);
+            AlienHuntMission.Instance?.DebugCompleteNextFurnace(count, player);
         }
 
 #endif

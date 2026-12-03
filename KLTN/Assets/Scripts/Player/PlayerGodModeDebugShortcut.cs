@@ -26,7 +26,7 @@ public sealed class PlayerGodModeDebugShortcut : MonoBehaviour
     private void Update()
     {
 #if !UNITY_EDITOR && !DEVELOPMENT_BUILD
-        if (EchoProtocol.Networking.Authority.MatchAuthorityRuntime.Instance?.CanUseReleaseMatchCheats != true)
+        if (EchoProtocol.Networking.Authority.MatchAuthorityRuntime.Instance?.CanRequestReleaseMatchCheats != true)
         {
             EchoProtocol.UI.HUD.HUD3DWorldMarker.ShowDebugAlienDirection = false;
             EchoProtocol.UI.HUD.HUD3DWorldMarker.ShowDebugStalkerDirection = false;
@@ -61,7 +61,9 @@ public sealed class PlayerGodModeDebugShortcut : MonoBehaviour
                 && !(UnityEngine.EventSystems.EventSystem.current != null
                     && UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject != null
                     && UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject.GetComponentInParent<UnityEngine.UI.InputField>() != null))
-                FindAnyObjectByType<Zone3ConvoyController>()?.ToggleDebugFastConvoy();
+            {
+                NetworkMatchState.Instance?.RequestDebugToggleEscortSpeed();
+            }
             return;
         }
 

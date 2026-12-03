@@ -84,8 +84,10 @@ namespace EchoProtocol.Salvage
         }
         public static bool EnemySafe(Vector3 point)
         { var r=Instance;return SalvageSite.IsActive&&r!=null&&r.Site!=null&&r.Site.ContainsEnemySafePosition(point); }
-        public static bool ProtectedFromEnemies(GameObject player)=>SalvageSite.IsActive&&Instance!=null
-            && (Instance.Phase!=SalvagePhase.InDay||EnemySafe(player.transform.position));
+        public static bool ProtectedFromEnemies(GameObject player) =>
+            SalvageSite.IsActive && Instance != null && player != null
+            && (Instance.Phase != SalvagePhase.InDay || EnemySafe(player.transform.position)
+                || (player.TryGetComponent<NetworkPlayerLifeState>(out var life) && !life.CanInitiateAction));
         public static int MainEnemyLimit(int level,int crew,int rooms)=>Math.Min(rooms>=8?3:2,
             Math.Min(crew<=2?2:3,level<5?1:level<8?2:3));
         public static int MinionLimit(int level,int crew)=>Math.Min(crew<=2?4:6,level<3?2:level<5?3:level<8?4:6);

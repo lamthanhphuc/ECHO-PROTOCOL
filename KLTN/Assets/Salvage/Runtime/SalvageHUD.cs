@@ -188,14 +188,17 @@ namespace EchoProtocol.Salvage
             }
             if (Time.unscaledTime < _refreshAt) return;
             _refreshAt = Time.unscaledTime + .1f;
-            var localPlayer=_run.Player(seat);
-            bool aimVisible=!_terminal.gameObject.activeSelf&&!_journal.gameObject.activeSelf
-                &&localPlayer!=null&&localPlayer.GetComponent<NetworkPlayerLifeState>()?.CanInitiateAction==true;
+            var localPlayer = _run.Player(seat);
+            var localLife = localPlayer != null ? localPlayer.GetComponent<NetworkPlayerLifeState>() : null;
+            bool aimVisible = !_terminal.gameObject.activeSelf && !_journal.gameObject.activeSelf
+                && localLife?.CanInitiateAction == true;
             _aim.gameObject.SetActive(aimVisible);
             _aimDot.color=_run.PhysicsHeldIndex(seat)>=0?new Color(.3f,1,.6f):HUDPresentationStyle.Ink;
             _missionRoot.gameObject.SetActive(!_terminal.gameObject.activeSelf && !_journal.gameObject.activeSelf);
             _mission.text = Choose($"THU HỒI • Ngày {_run.Cycle}\nTiền phải kiếm: {_run.SoldThisCycle:N0}/{_run.Quota:N0}\n$ {_run.Funds:N0}  •  [J] Chi tiết",
                 $"SALVAGE • Day {_run.Cycle}\nSales target: {_run.SoldThisCycle:N0}/{_run.Quota:N0}\n$ {_run.Funds:N0}  •  [J] Details");
+            if (_run.CanGiveUpRescue(localLife))
+                _mission.text += Choose("\n[ESC] Từ bỏ cứu hộ", "\n[ESC] Give up on rescue");
             int local = _run.Seat(_run.Runner.LocalPlayer);
             _journalText.text = Choose(
                 $"Ngày {_run.Cycle}\nTiền phải kiếm: {_run.SoldThisCycle:N0}/{_run.Quota:N0}\n$ {_run.Funds:N0}\n\nĐưa hàng về căn cứ và bán đủ mục tiêu mỗi ngày.\nĐạt mục tiêu để sang ngày tiếp theo.\n\nNgày vừa qua: mang về $ {_run.LastDayRecovered:N0} • mất $ {_run.LastDayLost:N0}\nĐang mang: {_run.Weight(local):0.#} kg.",
@@ -279,7 +282,7 @@ namespace EchoProtocol.Salvage
                 BindLocalizedLabel(Label(_demoPanel, "Title", new Vector2(24, -20), new Vector2(582, 40), 22),
                     "LỆNH DEMO THU HỒI", "SALVAGE DEMO COMMANDS");
                 var commands = Label(_demoPanel, "Commands", new Vector2(24, -67), new Vector2(582, 83), 16);
-                commands.text = "day 8\ncargo small|medium|large|id 2\nquota near\nenemy spawn flyer|walker";
+                commands.text = "day 8\ncargo small|medium|large|<id> 2\nquota near\nenemy spawn flyer|walker";
                 var input = Panel("Input", _demoPanel, new Vector2(0, 1), new Vector2(24, -158), new Vector2(446, 38));
                 _demoInput = input.gameObject.AddComponent<InputField>();
                 _demoInput.targetGraphic = input.GetComponent<Image>();
@@ -307,8 +310,14 @@ namespace EchoProtocol.Salvage
         private void RunDemoCommand()
         {
             if (_run == null || string.IsNullOrWhiteSpace(_demoInput.text)) return;
-            _demoFeedback.text = _run.ExecuteDemoCommand(_demoInput.text);
+            _run.RequestDemoCommand(_demoInput.text);
             _demoInput.text = string.Empty;
+        }
+
+        internal void ShowDemoFeedback(SalvageRunState run, string feedback)
+        {
+            if (_run == run && _demoPanel != null && _demoPanel.gameObject.activeSelf)
+                _demoFeedback.text = feedback;
         }
 
         private async void LeaveCheckpointRecovery()
@@ -339,8 +348,35 @@ namespace EchoProtocol.Salvage
         }
         private void DepartOrReturn()
         {
-            if (_run == null || _run.IsFinished) return;
-            _run.Request(_run.Phase == SalvagePhase.InDay ? SalvageCommand.Return : SalvageCommand.Depart);
+            var run = _run;
+            if (run == null || run.IsFinished) return;
+            if (run.Phase != SalvagePhase.InDay)
+            {
+                run.Request(SalvageCommand.Depart);
+                CloseTerminal();
+                return;
+            }
+
+            int cycle = run.Cycle;
+            int mapRevision = run.MapRevision;
+            EchoProtocol.UI.GameUIFeedback.Instance.Confirm(
+                Choose("KẾT THÚC NGÀY?", "END THIS DAY?"),
+                () =>
+                {
+                    int remaining = run != null && run.Object != null && run.Object.IsValid
+                        ? Mathf.Max(0, run.Quota - run.SoldThisCycle) : 0;
+                    return remaining > 0
+                        ? Choose($"Còn thiếu $ {remaining:N0} chỉ tiêu. Sau khi về căn cứ, đội có 45 giây để bán hàng. Hàng bỏ lại sẽ mất.",
+                            $"The sales target is $ {remaining:N0} short. The team will have 45 seconds to sell at base. Cargo left behind will be lost.")
+                        : Choose("Cả đội sẽ về căn cứ. Hàng bỏ lại sẽ mất.",
+                            "The team will return to base. Cargo left behind will be lost.");
+                },
+                () =>
+                {
+                    if (run != null && run == _run && run.Object != null && run.Object.IsValid
+                        && run.Phase == SalvagePhase.InDay && run.Cycle == cycle && run.MapRevision == mapRevision)
+                        run.Request(SalvageCommand.Return, cycle, mapRevision);
+                }, Choose("KẾT THÚC NGÀY", "END DAY"));
         }
         private void ConfirmEndRun()
         {

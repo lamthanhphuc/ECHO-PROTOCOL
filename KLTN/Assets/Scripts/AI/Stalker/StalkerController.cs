@@ -565,7 +565,7 @@ namespace EchoProtocol.AI.Stalker
             return true;
         }
 
-        internal void LeaveSalvageBaseEntrance(EchoProtocol.Salvage.SalvageSite site)
+        internal void AbandonSalvageTarget(EchoProtocol.Salvage.SalvageSite site)
         {
             _attackController.ClearActiveEpisode();
             ClearTargetContext();

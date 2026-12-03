@@ -1,6 +1,7 @@
 using EchoProtocol.Networking;
 using EchoProtocol.Networking.Authority;
 using EchoProtocol.Voice;
+using EchoProtocol.Salvage;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
@@ -17,7 +18,7 @@ namespace EchoProtocol.UI
         private GameObject _overlay;
         private Button _lobby;
         private Button _mainMenu;
-        private Button _resume, _options;
+        private Button _resume, _options, _giveUpRescue;
         private RectTransform _panel;
         private RectTransform _footer;
         private bool _transitioning;
@@ -50,6 +51,7 @@ namespace EchoProtocol.UI
                 GameLanguage.Choose("Trận đấu vẫn tiếp diễn", "The match continues");
             if (_resume != null) _resume.GetComponentInChildren<Text>(true).text = GameLanguage.Choose("Tiếp tục", "Resume");
             if (_options != null) _options.GetComponentInChildren<Text>(true).text = GameLanguage.Choose("Cài đặt", "Options");
+            _giveUpRescue.GetComponentInChildren<Text>(true).text = GameLanguage.Choose("Từ bỏ cứu hộ", "Give up on rescue");
             _lobby.GetComponentInChildren<Text>(true).text = GameLanguage.Choose("Đưa cả đội về phòng chờ", "Return team to lobby");
             _mainMenu.GetComponentInChildren<Text>(true).text = GameLanguage.Choose("Về màn hình chính", "Exit to main menu");
             _footer.GetComponent<Text>().text = GameLanguage.Choose("ESC · Tiếp tục", "ESC · Resume");
@@ -63,7 +65,7 @@ namespace EchoProtocol.UI
                 return;
             }
 
-            UpdateMenuLayout();
+            if (_overlay != null && _overlay.activeSelf) UpdateMenuLayout();
             var keyboard = Keyboard.current;
             if (keyboard == null) return;
             if (_lock.IsLocked)
@@ -121,6 +123,34 @@ namespace EchoProtocol.UI
             if (settings.OpenFromGameplayMenu(_lock, () =>
                 { if (this != null && _lock.IsLocked && _overlay != null) _overlay.SetActive(true); }))
                 _overlay.SetActive(false);
+        }
+
+        private static NetworkPlayerLifeState LocalSalvageLife(SalvageRunState run)
+        {
+            var runner = NetworkBootstrap.Instance?.Runner;
+            return run != null && runner != null && runner.IsRunning && run.Runner == runner
+                && runner.TryGetPlayerObject(runner.LocalPlayer, out var player) && player != null
+                ? player.GetComponent<NetworkPlayerLifeState>() : null;
+        }
+
+        private void ConfirmGiveUpRescue()
+        {
+            var run = SalvageRunState.Instance;
+            var life = LocalSalvageLife(run);
+            if (!SalvageSite.IsActive || run == null || !run.CanGiveUpRescue(life)) return;
+            uint downing = life.TransitionOrdinal;
+            int mapRevision = run.MapRevision;
+            GameUIFeedback.Instance.Confirm(GameLanguage.Choose("Từ bỏ cứu hộ?", "Give up on rescue?"),
+                () => GameLanguage.Choose(
+                    "Bạn sẽ chuyển sang theo dõi. Bạn hồi sinh với 10 HP nếu đồng đội sống sót đưa đội về căn cứ.",
+                    "You will switch to spectating. You respawn with 10 HP if your surviving team returns to base."),
+                () =>
+                {
+                    if (run == null || run != SalvageRunState.Instance || !run.CanGiveUpRescue(life)
+                        || life.TransitionOrdinal != downing || run.MapRevision != mapRevision) return;
+                    Close();
+                    run.Request(SalvageCommand.GiveUpRescue, unchecked((int)downing), mapRevision);
+                }, GameLanguage.Choose("Từ bỏ cứu hộ", "Give up on rescue"));
         }
 
         private void ConfirmExit(bool lobby)
@@ -192,6 +222,7 @@ namespace EchoProtocol.UI
             Label(panel.transform, GameLanguage.Choose("Trận đấu vẫn tiếp diễn", "The match continues"), 14, 62, 24).gameObject.name = "MenuSubtitle";
             _resume = MenuButton(panel.transform, GameLanguage.Choose("Tiếp tục", "Resume"), 108, Close);
             _options = MenuButton(panel.transform, GameLanguage.Choose("Cài đặt", "Options"), 170, OpenSettings);
+            _giveUpRescue = MenuButton(panel.transform, "", 244, ConfirmGiveUpRescue);
             _lobby = MenuButton(panel.transform, GameLanguage.Choose("Đưa cả đội về phòng chờ", "Return team to lobby"), 244, () => ConfirmExit(true));
             _mainMenu = MenuButton(panel.transform, GameLanguage.Choose("Về màn hình chính", "Exit to main menu"), IsHost ? 306 : 244, () => ConfirmExit(false));
             _footer = Label(panel.transform, "ESC · " + GameLanguage.Choose("Tiếp tục", "Resume"), 12, 376, 22).rectTransform;
@@ -201,12 +232,17 @@ namespace EchoProtocol.UI
 
         private void UpdateMenuLayout()
         {
-            if (_panel == null || _lobby == null || _mainMenu == null || _footer == null) return;
+            if (_panel == null || _lobby == null || _mainMenu == null || _footer == null || _giveUpRescue == null) return;
             bool host = IsHost;
+            var run = SalvageSite.IsActive ? SalvageRunState.Instance : null;
+            bool showGiveUp = run != null && run.CanGiveUpRescue(LocalSalvageLife(run));
+            float offset = showGiveUp ? 62 : 0;
+            _giveUpRescue.gameObject.SetActive(showGiveUp);
             _lobby.gameObject.SetActive(host);
-            ((RectTransform)_mainMenu.transform).anchoredPosition = new Vector2(0, host ? -306 : -244);
-            _footer.anchoredPosition = new Vector2(0, host ? -376 : -314);
-            _panel.sizeDelta = new Vector2(480, host ? 414 : 352);
+            ((RectTransform)_lobby.transform).anchoredPosition = new Vector2(0, -244 - offset);
+            ((RectTransform)_mainMenu.transform).anchoredPosition = new Vector2(0, (host ? -306 : -244) - offset);
+            _footer.anchoredPosition = new Vector2(0, (host ? -376 : -314) - offset);
+            _panel.sizeDelta = new Vector2(480, (host ? 414 : 352) + offset);
             var bounds = ((RectTransform)_overlay.transform).rect;
             _panel.localScale = Vector3.one * Mathf.Min(1f,
                 Mathf.Max(.1f, (bounds.width - 32) / 480),

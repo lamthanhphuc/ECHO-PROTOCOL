@@ -763,9 +763,9 @@ namespace EchoProtocol.AI.Stalker.Networking
                 && EchoProtocol.Salvage.SalvageRunState.Instance is { Site: { } site }
                 && ResolveReplicatedTarget() is { IsRealPlayer: true } targetPlayer
                 && Runner.TryGetPlayerObject(targetPlayer, out var target) && target != null
-                && site.ContainsEnemySafePosition(target.transform.position))
+                && EchoProtocol.Salvage.SalvageRunState.ProtectedFromEnemies(target.gameObject))
             {
-                controller.LeaveSalvageBaseEntrance(site);
+                controller.AbandonSalvageTarget(site);
             }
 
             var frameBuilt = lifecycle != null

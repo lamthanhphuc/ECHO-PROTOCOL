@@ -14,17 +14,44 @@ namespace EchoProtocol.Networking
         [Networked] public float FloodedEscortSpeed { get; private set; }
         private TickTimer _floodedChargeLease;
 
-        public bool ToggleDebugFloodedEscortSpeed()
+#if UNITY_EDITOR || DEVELOPMENT_BUILD || UNITY_STANDALONE_WIN
+        public void RequestDebugToggleEscortSpeed()
         {
-            if (!HasValidNetworkObject() || !Object.HasStateAuthority || IsEnded || !FloodedMapMission.Instance
-                || !TryGetLocalRequester(out var actor) || !TryResolveActivePlayer(actor, out var life)
-                || !life.DebugGodMode) return false;
+            if (!HasValidNetworkObject()) return;
+            if (Object.HasStateAuthority)
+            {
+                if (TryGetLocalRequester(out var actor)) TryDebugToggleEscortSpeed(actor);
+            }
+            else RpcDebugToggleEscortSpeed();
+        }
+
+        [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+        private void RpcDebugToggleEscortSpeed(RpcInfo info = default) => TryDebugToggleEscortSpeed(info.Source);
+
+        private void TryDebugToggleEscortSpeed(PlayerRef actor)
+        {
+            if (!Object.HasStateAuthority || IsEnded || !TryResolveActivePlayer(actor, out var life)) return;
+            if (FloodedMapMission.Instance != null)
+            {
+                if (life.DebugGodMode) ToggleDebugFloodedEscortSpeed(actor);
+            }
+            else FindAnyObjectByType<Zone3ConvoyController>()?.ToggleDebugFastConvoy(actor);
+        }
+
+        private bool ToggleDebugFloodedEscortSpeed(PlayerRef actor)
+        {
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR && !DEVELOPMENT_BUILD
+            var authority = MatchAuthorityRuntime.Instance;
+            if (authority?.CanUseReleaseMatchCheats != true) return false;
+            authority.MarkPhase8DebugEvidenceInvalid(actor, "DEBUG_FAST_CONVOY");
+#endif
             FloodedDebugFastEscort = !FloodedDebugFastEscort;
             EchoProtocol.UI.GameUIFeedback.Instance.Toast(EchoProtocol.Settings.GameLanguage.Choose(
                 FloodedDebugFastEscort ? "Tốc độ đĩa bay thử nghiệm ×20" : "Tốc độ đĩa bay bình thường ×5",
                 FloodedDebugFastEscort ? "Test escort speed ×20" : "Normal escort speed ×5"));
             return true;
         }
+#endif
 
         public void RequestFloodedExit()
         {

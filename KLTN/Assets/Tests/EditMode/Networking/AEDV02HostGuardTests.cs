@@ -10,27 +10,33 @@ namespace EchoProtocol.Networking.Tests
     public sealed class AEDV02HostGuardTests
     {
         [Test]
-        public void ReleaseGodModeIsLocalToAnApprovedTestMatch()
+        public void ReleaseGodModeRoutesToStateAuthorityAndRespectsTheTestMatchPolicy()
         {
             var source = File.ReadAllText("Assets/_Project/Scripts/Networking/Player/NetworkPlayerLifeState.cs");
-            StringAssert.IsMatch(@"#if UNITY_EDITOR \|\| DEVELOPMENT_BUILD\s+RpcRequestDebugGodModeToggle\(\);\s+#endif", source);
+            StringAssert.IsMatch(@"RpcRequestDebugGodModeToggle\(\);\s*\}\s*\[Rpc\(RpcSources.InputAuthority, RpcTargets.StateAuthority\)\]", source);
             int toggle = source.IndexOf("private void ToggleDebugGodModeAuthoritative", StringComparison.Ordinal);
             int guard = source.IndexOf("#if !UNITY_EDITOR && !DEVELOPMENT_BUILD", toggle, StringComparison.Ordinal);
             Assert.That(guard, Is.GreaterThanOrEqualTo(0));
             var release = source.Substring(guard, source.IndexOf("#endif", guard, StringComparison.Ordinal) - guard);
             StringAssert.Contains("CanUseReleaseMatchCheats != true", release);
             StringAssert.Contains("!authority.V02GodModeAllowed", release);
+            StringAssert.Contains("balance.IsTestOnly", release);
             StringAssert.Contains("return;", release);
         }
 
         [Test]
-        public void ReleaseCheatsRequireAnAuthoritativeTestOnlyMatch()
+        public void ReleaseCheatsRequireAnAuthenticatedHostInActiveGameplay()
         {
             const string networking = "Assets/_Project/Scripts/Networking/";
             var runtime = File.ReadAllText(networking + "Authority/MatchAuthorityRuntime.cs");
-            StringAssert.IsMatch(
-                @"CanUseReleaseMatchCheats\s*=>\s*HasStateAuthority && TryGetRemoteFixedBalance\(out var balance\) && balance.IsTestOnly &&\s*NetworkMatchState.Instance is \{ Status: NetworkMatchStatus.Running \}",
-                runtime);
+            int start = runtime.IndexOf("internal bool CanUseReleaseMatchCheats", StringComparison.Ordinal);
+            Assert.That(start, Is.GreaterThanOrEqualTo(0));
+            var release = runtime.Substring(start, runtime.IndexOf("#endif", start, StringComparison.Ordinal) - start);
+            StringAssert.Contains("HasStateAuthority && CanRequestReleaseMatchCheats", release);
+            StringAssert.Contains("!AuthSession.IsAuthenticated", release);
+            StringAssert.Contains("match.Status == NetworkMatchStatus.Running && match.IsGameplayReleased", release);
+            StringAssert.Contains("run.CanOpenDemoCommands && !run.IsFinished && !run.IsOpeningBlocked", release);
+            StringAssert.DoesNotContain("IsTestOnly", release);
             var life = File.ReadAllText(networking + "Player/NetworkPlayerLifeState.cs");
             StringAssert.IsMatch(
                 @"SetDebugTeamToolAuthoritative\(\s*int toolId\)\s*\{\s*#if !UNITY_EDITOR && !DEVELOPMENT_BUILD\s*if \(MatchAuthorityRuntime.Instance\?\.CanUseReleaseMatchCheats != true\) return;",
@@ -38,7 +44,7 @@ namespace EchoProtocol.Networking.Tests
             var match = File.ReadAllText(networking + "Match/NetworkMatchState.cs");
             foreach (var zone in new[] { 2, 3 })
                 StringAssert.IsMatch(
-                    @"bool DebugSkipToZone" + zone + @"\(\)\s*\{\s*#if !UNITY_EDITOR && !DEVELOPMENT_BUILD\s*if \(MatchAuthorityRuntime.Instance\?\.CanUseReleaseMatchCheats != true\) return false;",
+                    @"bool DebugSkipToZone" + zone + @"\(PlayerRef actor\)\s*\{\s*#if !UNITY_EDITOR && !DEVELOPMENT_BUILD\s*if \(MatchAuthorityRuntime.Instance\?\.CanUseReleaseMatchCheats != true\) return false;",
                     match);
         }
 

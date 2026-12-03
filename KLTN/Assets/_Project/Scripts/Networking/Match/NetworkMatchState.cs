@@ -1935,17 +1935,17 @@ namespace EchoProtocol.Networking
         }
 
 #if UNITY_EDITOR || DEVELOPMENT_BUILD || UNITY_STANDALONE_WIN
-        public bool DebugSkipToZone3()
+        private bool DebugSkipToZone3(PlayerRef actor)
         {
 #if !UNITY_EDITOR && !DEVELOPMENT_BUILD
             if (MatchAuthorityRuntime.Instance?.CanUseReleaseMatchCheats != true) return false;
 #endif
             if (!HasValidNetworkObject() || !Object.HasStateAuthority || IsEnded) return false;
-            if (FloodedMapMission.Instance != null && CurrentPhase != NetworkMatchPhase.CoreObjective
+            if (CurrentPhase != NetworkMatchPhase.CoreObjective
                 && CurrentPhase != NetworkMatchPhase.Zone2Objective) return false;
 
 #if !UNITY_EDITOR && !DEVELOPMENT_BUILD
-            MatchAuthorityRuntime.Instance.MarkPhase8DebugEvidenceInvalid(Runner.LocalPlayer, "DEBUG_SKIP_ZONE2");
+            MatchAuthorityRuntime.Instance.MarkPhase8DebugEvidenceInvalid(actor, "DEBUG_SKIP_ZONE2");
 #endif
             ResetZone2AuthoritativeState();
             SecurityTerminalDiscovered = true;
@@ -1963,7 +1963,8 @@ namespace EchoProtocol.Networking
             _zone3ChargeNoiseTimer = TickTimer.None;
             _zone3ChargeNoiseSequence = 0;
             CurrentPhase = NetworkMatchPhase.Zone3FindFrigate;
-            LastActor = Runner != null ? Runner.LocalPlayer : PlayerRef.None;
+            LastActor = actor;
+            MatchAuthorityRuntime.Instance?.RecordObjectiveContribution(actor);
             AdvancePhaseOrdinal();
             TeleportGameplayPlayersAuthoritative(
                 NetworkMatchPhase.Zone3FindFrigate);
@@ -1972,7 +1973,7 @@ namespace EchoProtocol.Networking
             return true;
         }
 
-        private bool DebugSkipToZone2()
+        private bool DebugSkipToZone2(PlayerRef actor)
         {
 #if !UNITY_EDITOR && !DEVELOPMENT_BUILD
             if (MatchAuthorityRuntime.Instance?.CanUseReleaseMatchCheats != true) return false;
@@ -1987,7 +1988,7 @@ namespace EchoProtocol.Networking
             if (CurrentPhase != NetworkMatchPhase.CoreObjective) return false;
 
 #if !UNITY_EDITOR && !DEVELOPMENT_BUILD
-            MatchAuthorityRuntime.Instance.MarkPhase8DebugEvidenceInvalid(Runner.LocalPlayer, "DEBUG_SKIP_ZONE1");
+            MatchAuthorityRuntime.Instance.MarkPhase8DebugEvidenceInvalid(actor, "DEBUG_SKIP_ZONE1");
 #endif
             var debugSkipStartedAt = Time.realtimeSinceStartup;
 
@@ -2015,7 +2016,11 @@ namespace EchoProtocol.Networking
             if (!TryAdvancePhase(
                     NetworkMatchPhase.CoreObjective,
                     NetworkMatchPhase.Zone2Objective,
-                    "DEBUG_SKIP_ZONE1", () => TeleportGameplayPlayersAuthoritative(NetworkMatchPhase.Zone2Objective)))
+                    "DEBUG_SKIP_ZONE1", () =>
+                    {
+                        MatchAuthorityRuntime.Instance?.RecordObjectiveContribution(actor);
+                        TeleportGameplayPlayersAuthoritative(NetworkMatchPhase.Zone2Objective);
+                    }))
             {
                 return false;
             }
@@ -2028,47 +2033,29 @@ namespace EchoProtocol.Networking
             return true;
         }
 
-        public void RequestDebugSkipToZone2()
-        {
-            if (!HasValidNetworkObject())
-                return;
+        public void RequestDebugSkipToZone2() => RequestDebugSkip(false);
 
+        public void RequestDebugSkipToZone3() => RequestDebugSkip(true);
+
+        private void RequestDebugSkip(bool toZone3)
+        {
+            if (!HasValidNetworkObject()) return;
             if (Object.HasStateAuthority)
-                DebugSkipToZone2();
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-            else
-                RpcDebugSkipToZone2();
-#endif
+            {
+                if (TryGetLocalRequester(out var actor)) TryDebugSkip(actor, toZone3);
+            }
+            else RpcDebugSkip(toZone3);
         }
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
         [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
-        private void RpcDebugSkipToZone2()
-        {
-            DebugSkipToZone2();
-        }
-#endif
+        private void RpcDebugSkip(bool toZone3, RpcInfo info = default) => TryDebugSkip(info.Source, toZone3);
 
-        public void RequestDebugSkipToZone3()
+        private void TryDebugSkip(PlayerRef actor, bool toZone3)
         {
-            if (!HasValidNetworkObject())
-                return;
-
-            if (Object.HasStateAuthority)
-                DebugSkipToZone3();
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-            else
-                RpcDebugSkipToZone3();
-#endif
+            if (!TryResolveActivePlayer(actor, out _)) return;
+            if (toZone3) DebugSkipToZone3(actor);
+            else DebugSkipToZone2(actor);
         }
-
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-        [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
-        private void RpcDebugSkipToZone3()
-        {
-            DebugSkipToZone3();
-        }
-#endif
 
 #endif
 

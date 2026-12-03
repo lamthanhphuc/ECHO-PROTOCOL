@@ -117,9 +117,26 @@ namespace EchoProtocol.Networking.Authority
             return snapshot != null;
         }
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR && !DEVELOPMENT_BUILD
-        internal bool CanUseReleaseMatchCheats =>
-            HasStateAuthority && TryGetRemoteFixedBalance(out var balance) && balance.IsTestOnly &&
-            NetworkMatchState.Instance is { Status: NetworkMatchStatus.Running };
+        internal bool CanUseReleaseMatchCheats => HasStateAuthority && CanRequestReleaseMatchCheats;
+
+        internal bool CanRequestReleaseMatchCheats
+        {
+            get
+            {
+                if (!AuthSession.IsAuthenticated) return false;
+
+                if (EchoProtocol.Salvage.SalvageSite.IsActive)
+                {
+                    var run = EchoProtocol.Salvage.SalvageRunState.Instance;
+                    return run != null && run.CanOpenDemoCommands && !run.IsFinished && !run.IsOpeningBlocked
+                        && !run.CloudLoading && !run.CloudRecoveryRequired;
+                }
+
+                var match = NetworkMatchState.Instance;
+                return match != null && match.Object != null && match.Object.IsValid
+                    && match.Status == NetworkMatchStatus.Running && match.IsGameplayReleased;
+            }
+        }
 #endif
         private NetworkBootstrap _bootstrap;
         private float _nextLeaseRenewal;

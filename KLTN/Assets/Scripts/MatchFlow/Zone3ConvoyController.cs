@@ -40,7 +40,7 @@ namespace EchoProtocol.Networking
         public const float NormalSpeedMultiplier = 5f;
         public const float DebugSpeedMultiplier = 20f;
 
-        public bool ToggleDebugFastConvoy()
+        public bool ToggleDebugFastConvoy(PlayerRef actor)
         {
             var runner = NetworkBootstrap.Instance != null ? NetworkBootstrap.Instance.Runner : null;
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR && !DEVELOPMENT_BUILD
@@ -50,11 +50,10 @@ namespace EchoProtocol.Networking
             if (!Debug.isDebugBuild) return false;
 #endif
             if (runner == null || !runner.IsRunning || !runner.IsServer || !runner.IsSceneAuthority
-                || RemoteFixedBalanceSnapshot.Current?.IsTestOnly != true
                 || UnityEngine.SceneManagement.SceneManager.GetActiveScene().name != LobbyManager.GameSceneName)
                 return false;
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR && !DEVELOPMENT_BUILD
-            authority.MarkPhase8DebugEvidenceInvalid(runner.LocalPlayer, "DEBUG_FAST_CONVOY");
+            authority.MarkPhase8DebugEvidenceInvalid(actor, "DEBUG_FAST_CONVOY");
 #endif
             DebugFastConvoy = !DebugFastConvoy;
             EchoProtocol.UI.GameUIFeedback.Instance.Toast(EchoProtocol.Settings.GameLanguage.Choose(

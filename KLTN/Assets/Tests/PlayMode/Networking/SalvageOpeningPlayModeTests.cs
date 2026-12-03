@@ -178,4 +178,221 @@ public sealed class SalvageOpeningPlayModeTests
     private static Type GameType(string name) => Type.GetType(name + ", Assembly-CSharp", true);
     private static object Read(Component target, string name) => target.GetType().GetProperty(name).GetValue(target);
 }
+
+public sealed class SalvageCoopCommandPlayModeTests
+{
+    private const BindingFlags InstanceMembers = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+    private NetworkRunner _host, _client;
+    private NetworkProjectConfig _config;
+    private NetworkProjectConfig.PeerModes _previousPeerMode;
+    private Scene _scene, _previousScene;
+    private PropertyInfo _userId, _isAuthenticated;
+    private bool _savedAuthenticated;
+    private string _savedUser, _checkpointPath;
+
+    [UnityTest, Explicit("Requires a configured Photon Fusion application and two peers.")]
+    public IEnumerator HostAndClientCanGiveUpAndOnlyTheCurrentDayCanBeEnded()
+    {
+        _previousScene = SceneManager.GetActiveScene();
+        _scene = SceneManager.CreateScene("Salvage_SciFi");
+        Assert.That(SceneManager.SetActiveScene(_scene), Is.True);
+        var site = new GameObject("Salvage test base").AddComponent(GameType("EchoProtocol.Salvage.SalvageSite"));
+        foreach (string field in new[] { "CrewSpawn", "ReturnPoint", "TerminalPoint" })
+            site.GetType().GetField(field).SetValue(site, site.transform);
+        var station = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Salvage/Resources/Salvage/SalvageStation.prefab");
+        site.GetType().GetField("StationPrefab").SetValue(site, station.GetComponent<NetworkObject>());
+        var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        floor.transform.position = Vector3.down * .5f;
+        floor.transform.localScale = new Vector3(100, 1, 100);
+
+        string owner = Guid.NewGuid().ToString("D");
+        _userId = GameType("EchoProtocol.Auth.AuthSession").GetProperty("CurrentUserId");
+        _savedUser = (string)_userId.GetValue(null);
+        _userId.SetValue(null, owner);
+        _isAuthenticated = GameType("EchoProtocol.Auth.AuthSession").GetProperty("IsAuthenticated");
+        _savedAuthenticated = (bool)_isAuthenticated.GetValue(null);
+        _isAuthenticated.SetValue(null, true);
+
+        _config = NetworkProjectConfig.Global;
+        _previousPeerMode = _config.PeerMode;
+        _config.PeerMode = NetworkProjectConfig.PeerModes.Multiple;
+        string room = "salvage-command-qa-" + Guid.NewGuid().ToString("N");
+        var peerScene = SceneRef.FromIndex(SceneUtility.GetBuildIndexByScenePath("Assets/Scenes/AfterCredit.unity"));
+        _host = new GameObject("Salvage test host").AddComponent<NetworkRunner>();
+        var hostStart = _host.StartGame(new StartGameArgs
+        {
+            GameMode = GameMode.Host, SessionName = room, Config = _config, IsVisible = false, PlayerCount = 2, Scene = peerScene
+        });
+        yield return WaitFor(() => hostStart.IsCompleted, "Fusion host start");
+        Assert.That(hostStart.Result.Ok, Is.True, hostStart.Result.ToString());
+
+        _client = new GameObject("Salvage test client").AddComponent<NetworkRunner>();
+        var clientStart = _client.StartGame(new StartGameArgs
+        {
+            GameMode = GameMode.Client, SessionName = room, Config = _config, EnableClientSessionCreation = false, Scene = peerScene
+        });
+        yield return WaitFor(() => clientStart.IsCompleted, "Fusion client start");
+        Assert.That(clientStart.Result.Ok, Is.True, clientStart.Result.ToString());
+        Assert.That(_client.IsServer, Is.False);
+        yield return WaitFor(() => !_host.IsSceneManagerBusy && !_client.IsSceneManagerBusy, "peer scenes loaded");
+        SceneManager.SetActiveScene(_scene);
+        _host.MoveToRunnerScene(floor);
+
+        var hostPlayer = SpawnPlayer(_host.LocalPlayer, owner, Vector3.zero);
+        var clientPlayer = SpawnPlayer(_client.LocalPlayer, Guid.NewGuid().ToString("D"), Vector3.right * 2);
+        var runType = GameType("EchoProtocol.Salvage.SalvageRunState");
+        var runPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Salvage/Resources/Salvage/SalvageRun.prefab");
+        var hostObject = _host.Spawn(runPrefab.GetComponent<NetworkObject>(), Vector3.zero);
+        var hostRun = hostObject.GetComponent(runType);
+        _checkpointPath = (string)runType.GetProperty("CheckpointPath", InstanceMembers).GetValue(hostRun);
+        NetworkObject clientObject = null;
+        yield return WaitFor(() => _client.TryFindObject(hostObject.Id, out clientObject), "client run replica");
+        var clientRun = clientObject.GetComponent(runType);
+        var lifeType = GameType("EchoProtocol.Networking.NetworkPlayerLifeState");
+        var hostLife = hostPlayer.GetComponent(lifeType);
+        var clientHostLife = clientPlayer.GetComponent(lifeType);
+        NetworkObject clientProxy = null;
+        yield return WaitFor(() => _client.TryFindObject(clientPlayer.Id, out clientProxy), "client player replica");
+        var clientLife = clientProxy.GetComponent(lifeType);
+        Assert.That(clientProxy.HasInputAuthority, Is.True);
+
+        var ledger = runType.GetField("_ledger", InstanceMembers).GetValue(hostRun);
+        Assert.That(Call(ledger, "Depart", 2), Is.True);
+        runType.GetProperty("DayTimer", InstanceMembers).SetValue(hostRun, TickTimer.CreateFromSeconds(_host, 90));
+        runType.GetProperty("MapRevision", InstanceMembers).SetValue(hostRun, 1);
+        Call(hostRun, "Publish");
+        yield return WaitFor(() => (int)Call(clientRun, "Seat", _client.LocalPlayer) >= 0
+            && Read(clientRun, "Phase").ToString() == "InDay", "client active day and seat");
+        int day = (int)Read(clientRun, "Cycle");
+        int map = (int)Read(clientRun, "MapRevision");
+
+        Call(clientRun, "RequestDemoCommand", "quota near");
+        yield return WaitFor(() => (int)Read(clientRun, "SoldThisCycle") == (int)Read(clientRun, "Quota") - 1,
+            "client demo request applied by host and replicated");
+
+        Call(clientLife, "RequestDebugGodModeToggle");
+        yield return WaitFor(() => (NetworkBool)Read(clientLife, "DebugGodMode"), "client God Mode replicated");
+        Assert.That((bool)(NetworkBool)Read(hostLife, "DebugGodMode"), Is.False);
+        Call(clientLife, "RequestDebugGodModeToggle");
+        yield return WaitFor(() => !(NetworkBool)Read(clientLife, "DebugGodMode"), "client God Mode toggled off");
+
+        Send(clientRun, "Return", day, map - 1);
+        yield return new WaitForSecondsRealtime(.35f);
+        Assert.That(Read(hostRun, "Phase").ToString(), Is.EqualTo("InDay"), "A stale confirmation ended a different map.");
+        Send(clientRun, "GiveUpRescue", (int)(uint)Read(clientLife, "TransitionOrdinal"), map);
+        yield return new WaitForSecondsRealtime(.35f);
+        Assert.That(Read(clientHostLife, "Status").ToString(), Is.EqualTo("Alive"));
+
+        var outside = new Vector3(18, .2f, 0);
+        var characterController = Array.Find(clientPlayer.GetComponents<Component>(), item => item != null
+            && item.GetType().FullName == "Fusion.NetworkCharacterController");
+        Assert.That(characterController, Is.Not.Null);
+        Call(characterController, "Teleport", (Vector3?)outside, (Quaternion?)Quaternion.identity);
+        Assert.That(runType.GetMethod("ProtectedFromEnemies").Invoke(null, new object[] { clientPlayer.gameObject }), Is.False);
+        Call(clientHostLife, "CommitDown", "SALVAGE_TEST", outside);
+        yield return WaitFor(() => (bool)Read(clientLife, "IsDowned"), "client downed replication");
+        Assert.That(runType.GetMethod("ProtectedFromEnemies").Invoke(null, new object[] { clientPlayer.gameObject }), Is.True);
+        Send(hostRun, "Return", day, map);
+        yield return new WaitForSecondsRealtime(.35f);
+        Assert.That(Read(hostRun, "Phase").ToString(), Is.EqualTo("InDay"), "A downed teammate was skipped before giving up.");
+
+        int downing = unchecked((int)(uint)Read(clientLife, "TransitionOrdinal"));
+        Send(clientRun, "GiveUpRescue", downing - 1, map);
+        yield return new WaitForSecondsRealtime(.35f);
+        Assert.That(Read(clientHostLife, "IsDowned"), Is.True);
+        Send(clientRun, "GiveUpRescue", downing, map);
+        yield return WaitFor(() => (bool)Read(clientLife, "IsEliminated"), "client spectating transition replicated");
+        Assert.That(Read(clientHostLife, "LastTransitionCause").ToString(), Is.EqualTo("GaveUpRescue"));
+        Assert.That(Read(hostLife, "IsEliminated"), Is.False);
+
+        Send(hostRun, "Return", day, map);
+        yield return WaitFor(() => Read(clientRun, "Phase").ToString() == "DaySummary", "host end day replicated");
+        yield return WaitFor(() => (bool)Read(clientLife, "CanInitiateAction"), "client respawn at base");
+        Assert.That((float)Read(clientLife, "Health"), Is.EqualTo(10).Within(.1f));
+
+        ledger.GetType().GetProperty("SoldThisCycle", InstanceMembers).SetValue(ledger, Read(hostRun, "Quota"));
+        Assert.That(Call(ledger, "Depart", 2), Is.True);
+        runType.GetProperty("DayTimer", InstanceMembers).SetValue(hostRun, TickTimer.CreateFromSeconds(_host, 90));
+        runType.GetProperty("MapRevision", InstanceMembers).SetValue(hostRun, 2);
+        Call(hostRun, "Publish");
+        yield return WaitFor(() => Read(clientRun, "Phase").ToString() == "InDay"
+            && (int)Read(clientRun, "MapRevision") == 2, "second day replicated");
+        NetworkObject hostProxy = null;
+        yield return WaitFor(() => _client.TryFindObject(hostPlayer.Id, out hostProxy), "host player replica");
+        var hostClientLife = hostProxy.GetComponent(lifeType);
+        Call(hostLife, "CommitDown", "SALVAGE_TEST", hostPlayer.transform.position);
+        yield return WaitFor(() => (bool)Read(hostClientLife, "IsDowned"), "host downed replication");
+        Send(hostRun, "GiveUpRescue", unchecked((int)(uint)Read(hostLife, "TransitionOrdinal")), 2);
+        yield return WaitFor(() => (bool)Read(hostClientLife, "IsEliminated"), "downed host can give up");
+        Assert.That(Read(clientLife, "IsEliminated"), Is.False);
+
+        var canvas = new GameObject("Salvage confirmation test", typeof(RectTransform), typeof(Canvas));
+        var hud = (UnityEngine.Behaviour)canvas.AddComponent(GameType("EchoProtocol.Salvage.SalvageHUD"));
+        hud.enabled = false;
+        hud.GetType().GetField("_run", InstanceMembers).SetValue(hud, clientRun);
+        var feedback = GameType("EchoProtocol.UI.GameUIFeedback").GetProperty("Instance").GetValue(null);
+        var modal = (GameObject)feedback.GetType().GetField("_modal", InstanceMembers).GetValue(feedback);
+        Call(hud, "DepartOrReturn");
+        Assert.That(modal.activeSelf, Is.True, "End day opens a confirmation.");
+        Call(feedback, "Complete", false);
+        yield return new WaitForSecondsRealtime(.35f);
+        Assert.That(Read(hostRun, "Phase").ToString(), Is.EqualTo("InDay"), "Cancel must keep the day running.");
+        Call(hud, "DepartOrReturn");
+        Assert.That(modal.activeSelf, Is.True);
+        Call(feedback, "Complete", true);
+        yield return WaitFor(() => Read(clientRun, "Phase").ToString() == "DaySummary", "client end day replicated");
+        yield return WaitFor(() => (bool)Read(hostClientLife, "CanInitiateAction"), "host respawn at base");
+        Assert.That((float)Read(hostClientLife, "Health"), Is.EqualTo(10).Within(.1f));
+    }
+
+    [UnityTearDown]
+    public IEnumerator Cleanup()
+    {
+        foreach (var runner in new[] { _client, _host })
+        {
+            if (runner == null) continue;
+            if (runner.IsRunning)
+            {
+                var shutdown = runner.Shutdown();
+                while (!shutdown.IsCompleted) yield return null;
+            }
+            if (runner != null) Object.Destroy(runner.gameObject);
+        }
+        if (_config != null) _config.PeerMode = _previousPeerMode;
+        _userId?.SetValue(null, _savedUser);
+        _isAuthenticated?.SetValue(null, _savedAuthenticated);
+        if (!string.IsNullOrEmpty(_checkpointPath))
+            foreach (string suffix in new[] { "", ".bak", ".tmp" })
+                File.Delete(_checkpointPath + suffix);
+        if (_previousScene.isLoaded) SceneManager.SetActiveScene(_previousScene);
+        if (_scene.isLoaded) yield return SceneManager.UnloadSceneAsync(_scene);
+    }
+
+    private NetworkObject SpawnPlayer(PlayerRef actor, string user, Vector3 position)
+    {
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/PlayerNetwork.prefab");
+        var player = _host.Spawn(prefab.GetComponent<NetworkObject>(), position, Quaternion.identity, actor);
+        _host.SetPlayerObject(actor, player);
+        var state = player.GetComponent(GameType("EchoProtocol.Networking.LobbyPlayerState"));
+        Call(state, "ApplyVerifiedBackendIdentity", user, Guid.Empty);
+        Call(state, "InitializeAuthoritativeSelection", 0, 0, true);
+        Call(state, "MarkGameplaySpawnReadyAuthoritative");
+        return player;
+    }
+
+    private static void Send(Component run, string command, int argument, int serial) =>
+        Call(run, "Request", Enum.Parse(GameType("EchoProtocol.Salvage.SalvageCommand"), command), argument, serial);
+
+    private static IEnumerator WaitFor(Func<bool> predicate, string operation)
+    {
+        float deadline = Time.realtimeSinceStartup + 35f;
+        while (!predicate() && Time.realtimeSinceStartup < deadline) yield return null;
+        Assert.That(predicate(), Is.True, operation);
+    }
+
+    private static Type GameType(string name) => Type.GetType(name + ", Assembly-CSharp", true);
+    private static object Read(object target, string name) => target.GetType().GetProperty(name, InstanceMembers).GetValue(target);
+    private static object Call(object target, string name, params object[] args) =>
+        target.GetType().GetMethod(name, InstanceMembers).Invoke(target, args);
+}
 #endif

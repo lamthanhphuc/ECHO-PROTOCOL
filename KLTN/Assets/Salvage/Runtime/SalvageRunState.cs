@@ -9,7 +9,7 @@ using UnityEngine;
 
 namespace EchoProtocol.Salvage
 {
-    public enum SalvageCommand { Select, Drop, Scan, Sell, Buy, Depart, Return, VoteEnd, Withdraw, SellAll, Grab = 11, Release, BuyPower = 14, Scanner = 16 }
+    public enum SalvageCommand { Select, Drop, Scan, Sell, Buy, Depart, Return, VoteEnd, Withdraw, SellAll, Grab = 11, Release, BuyPower = 14, Scanner = 16, GiveUpRescue = 17 }
 
     public struct SalvageNetCargo : INetworkStruct
     {
@@ -567,16 +567,17 @@ namespace EchoProtocol.Salvage
             if (IsOpeningBlocked) return;
             PlayerRef actor = info.Source;
             int seat = Seat(actor);
-            if (!TryActor(actor, out var player) || seat < 0 || !Enum.IsDefined(typeof(SalvageCommand), code)) return;
+            if (!Enum.IsDefined(typeof(SalvageCommand), code)) return;
+            var command = (SalvageCommand)code;
+            if (seat < 0 || !TryActor(actor, out var player, command == SalvageCommand.GiveUpRescue)) return;
             var crew = Crew[seat]; if (sequence == 0 || sequence <= crew.LastSequence) return;
             crew.LastSequence = sequence; Crew.Set(seat, crew);
-            var command = (SalvageCommand)code;
             if (command == SalvageCommand.Scanner && argument == 1 && !CanUseScanner(player.transform.position))
             {
                 RPC_Feedback(actor, ScannerUnavailableFeedback);
                 return;
             }
-            if (command is not (SalvageCommand.Select or SalvageCommand.Release or SalvageCommand.Drop)
+            if (command is not (SalvageCommand.Select or SalvageCommand.Release or SalvageCommand.Drop or SalvageCommand.GiveUpRescue)
                 && (command != SalvageCommand.Scanner || argument != 0))
             {
                 if (!crew.ActionCooldown.ExpiredOrNotRunning(Runner)) return;
@@ -644,8 +645,18 @@ namespace EchoProtocol.Salvage
                         else if (Phase == SalvagePhase.CycleSummary || Phase == SalvagePhase.Failed) accepted = true;
                     } break;
                 case SalvageCommand.Return:
-                    if (Phase == SalvagePhase.InDay && Site.Contains(player.transform.position) && AllCrewAtBase())
-                    { FinishDay(); accepted = true; } break;
+                    if (Phase != SalvagePhase.InDay || argument != Cycle || serial != MapRevision) break;
+                    if (!Site.Contains(player.transform.position) || !AllCrewAtBase())
+                    { feedback = BaseBlocker(); break; }
+                    FinishDay();
+                    accepted = true;
+                    break;
+                case SalvageCommand.GiveUpRescue:
+                    var life = player.GetComponent<NetworkPlayerLifeState>();
+                    if (serial == MapRevision && unchecked((uint)argument) == life.TransitionOrdinal)
+                        accepted = life.ForceEliminateAuthoritative(
+                            NetworkPlayerLifeTransitionCause.GaveUpRescue, "SALVAGE_GAVE_UP_RESCUE");
+                    break;
                 case SalvageCommand.VoteEnd:
                     if (Phase != SalvagePhase.InDay && Site.Contains(player.transform.position))
                     { crew = Crew[seat]; crew.EndVote = 1; Crew.Set(seat, crew); accepted = true;
@@ -656,7 +667,7 @@ namespace EchoProtocol.Salvage
             }
             RPC_Feedback(actor, feedback ?? (accepted ? "" : ActionRejectedFeedback));
         }
-        private bool TryActor(PlayerRef actor, out NetworkObject player)
+        private bool TryActor(PlayerRef actor, out NetworkObject player, bool givingUpRescue = false)
         {
             player = null;
             if (!Object.HasStateAuthority || NetworkBootstrap.IsHostMigrationReconciliationPending
@@ -664,8 +675,15 @@ namespace EchoProtocol.Salvage
             var state = player.GetComponent<LobbyPlayerState>(); var life = player.GetComponent<NetworkPlayerLifeState>();
             int seat = Seat(actor);
             return seat >= 0 && state != null && state.BackendUserId == Crew[seat].User
-                && state.IsGameplayPlayer && !state.Disconnected && life != null && life.CanInitiateAction;
+                && state.IsGameplayPlayer && !state.Disconnected && life != null
+                && (givingUpRescue ? CanGiveUpRescue(life) : life.CanInitiateAction);
         }
+
+        internal bool CanGiveUpRescue(NetworkPlayerLifeState life) =>
+            Object != null && Object.IsValid && Phase == SalvagePhase.InDay
+            && !IsOpeningBlocked && !CloudLoading && !CloudRecoveryRequired
+            && life != null && life.Runner == Runner && life.IsDowned && !life.IsReviveInProgress;
+
         private bool IsConnected(int seat)
         { var player = Player(seat); var state = player != null ? player.GetComponent<LobbyPlayerState>() : null;
           return state != null && !state.Disconnected; }

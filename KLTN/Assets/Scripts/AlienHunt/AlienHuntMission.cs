@@ -1,3 +1,4 @@
+using EchoProtocol.Networking.Authority;
 using EchoProtocol.Settings;
 using Fusion;
 using UnityEngine;
@@ -308,7 +309,7 @@ namespace EchoProtocol.Networking
             for (int i = 0; i < actors.Length; i++) if (Read(i).Carrier == player) return i;
             return -1;
         }
-        public bool DebugCompleteNextFurnace(int count = FurnaceCapacity)
+        public bool DebugCompleteNextFurnace(int count, PlayerRef player)
         {
             if (!Authority || !Ready || Completed ||
                 (count != 1 && count != FurnaceCapacity))
@@ -362,12 +363,15 @@ namespace EchoProtocol.Networking
                 furnace.BurnRemaining = 0f;
                 WriteFurnace(i, furnace);
 
-                for (int n = 0; n < amount; n++)
+                if (NetworkReady)
                 {
-                    if (NetworkReady)
+                    MatchAuthorityRuntime.Instance?.RecordObjectiveContribution(player);
+                    for (int n = 0; n < amount; n++)
                         Match.RecordHuntBurn(furnaces[i].transform.position);
-                    else
-                        _offlineBurned++;
+                }
+                else
+                {
+                    _offlineBurned += amount;
                 }
 
                 Debug.Log(

@@ -27,6 +27,7 @@ namespace EchoProtocol.Networking
         Escaped = 7,
         ProtectionExpired = 8,
         GhostCatch = 9,
+        GaveUpRescue = 10,
     }
 
     public static class NetworkPlayerLifeStateRules
@@ -851,15 +852,10 @@ namespace EchoProtocol.Networking
                 return;
             }
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
             RpcRequestDebugTeamTool(toolId);
-#endif
         }
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-        [Rpc(
-            RpcSources.InputAuthority,
-            RpcTargets.StateAuthority)]
+        [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
         private void RpcRequestDebugTeamTool(
             int toolId,
             RpcInfo info = default)
@@ -874,7 +870,6 @@ namespace EchoProtocol.Networking
 
             SetDebugTeamToolAuthoritative(toolId);
         }
-#endif
 
         private void SetDebugTeamToolAuthoritative(
             int toolId)
@@ -882,6 +877,9 @@ namespace EchoProtocol.Networking
 #if !UNITY_EDITOR && !DEVELOPMENT_BUILD
             if (MatchAuthorityRuntime.Instance?.CanUseReleaseMatchCheats != true) return;
 #endif
+            if (EchoProtocol.Salvage.SalvageSite.IsActive &&
+                toolId is not (LobbyPlayerState.NoiseMakerToolId or LobbyPlayerState.FirstAidKitToolId or LobbyPlayerState.DoorJammerToolId))
+                return;
             if (DebugGodMode && DebugGodModeUsesNormalTeamTools && IsDebugTeamToolId(toolId))
             {
                 if (!CanInitiateAction || MatchAuthorityRuntime.Instance?.TrySelectV02DebugPickup(
@@ -935,12 +933,9 @@ namespace EchoProtocol.Networking
                 return;
             }
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
             RpcRequestDebugGodModeToggle();
-#endif
         }
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
         [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
         private void RpcRequestDebugGodModeToggle(
             RpcInfo info = default)
@@ -955,7 +950,6 @@ namespace EchoProtocol.Networking
 
             ToggleDebugGodModeAuthoritative();
         }
-#endif
 
         private void ToggleDebugGodModeAuthoritative()
         {
@@ -969,7 +963,8 @@ namespace EchoProtocol.Networking
             var authority = MatchAuthorityRuntime.Instance;
 #if !UNITY_EDITOR && !DEVELOPMENT_BUILD
             if (authority?.CanUseReleaseMatchCheats != true ||
-                (authority.HasAutomaticBalance && !authority.V02GodModeAllowed))
+                (authority.HasAutomaticBalance && !authority.V02GodModeAllowed &&
+                    authority.TryGetRemoteFixedBalance(out var balance) && balance.IsTestOnly))
                 return;
 #endif
             if (!DebugGodMode && authority?.V02GodModeAllowed == true && !CanInitiateAction &&
