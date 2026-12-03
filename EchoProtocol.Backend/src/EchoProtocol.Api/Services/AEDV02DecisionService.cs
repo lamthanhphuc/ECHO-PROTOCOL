@@ -402,8 +402,11 @@ public sealed partial class AEDV02DecisionService(AppDbContext db, AEDV02SourceV
         var terminal = closed ? events.SingleOrDefault(x => x.MatchId == matchId && x.EventType == "MATCH_ENDED" && x.SchemaVersion == "1.1") : null;
         if (closed && terminal == null) return Fail("HOLD_MATCH_TERMINAL_PROOF_MISSING");
         var effectEvent = events.SingleOrDefault(x => x.Id == receipt.EffectEventId && x.MatchId == matchId && x.SchemaVersion == "1.3" && x.EventType == "AED_V02_ACTION_EFFECT");
-        if (effectEvent == null || effectEvent.Ts < decision.CreatedAtUtc || effectEvent.Ts > decision.ExpiresAtUtc.AddSeconds(20) &&
-            decision.ChangedKey is not ("SupportTool" or "ResourceGrade" or "Zone1MinionCap" or "Zone2MinionCap" or "Zone3AdaptiveMinionCap")) return Fail("HOLD_EFFECT_NOT_ACCEPTED");
+        var effectDeadline = decision.ExpiresAtUtc.AddSeconds(20);
+        if (effectEvent == null || !EvidenceIsAfterApproval(effectEvent, decision, effectDeadline) ||
+            (effectEvent.Ts > effectDeadline &&
+                decision.ChangedKey is not ("SupportTool" or "ResourceGrade" or "Zone1MinionCap" or "Zone2MinionCap" or "Zone3AdaptiveMinionCap")))
+            return Fail("HOLD_EFFECT_NOT_ACCEPTED");
         if (terminal != null && (effectEvent.EventSequence >= terminal.EventSequence || effectEvent.Ts > terminal.Ts)) return Fail("HOLD_EFFECT_AFTER_MATCH_END");
         AEDV02EffectSource? effect;
         try { effect = JsonSerializer.Deserialize<AEDV02EffectSource>(effectEvent.ValueJson["data"]["effect"].ToJson()); } catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidCastException) { return Fail("AED_V02_EFFECT_INVALID"); }

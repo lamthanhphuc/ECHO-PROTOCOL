@@ -430,9 +430,10 @@ public sealed partial class ScenarioServiceTests
     }
 
     [Theory, Trait("Category", "AEDV02")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task V02_RealApproval_PreMatchTwoSamePhaseWindowsAndObservedReceipts(bool pilot)
+    [InlineData(false, 0)]
+    [InlineData(true, 0)]
+    [InlineData(true, 5)]
+    public async Task V02_RealApproval_PreMatchTwoSamePhaseWindowsAndObservedReceipts(bool pilot, int hostClockBehind)
     {
         await using var f = await ValidV02Fixture();
         var scenario = (await f.Service.ResolvePreMatchAsync(f.HostId, f.MatchId, AdaptiveRequest())).Data!;
@@ -475,7 +476,8 @@ public sealed partial class ScenarioServiceTests
         Assert.True(approval2.IsSuccess, approval2.Message);
         Assert.True(approval2.Data!.ApprovalStatus == "APPROVED", approval2.Data.ReasonCode);
         Assert.Equal(2, approval2.Data.PlanRevision);
-        var effect2 = V02Effect(f, events, approval2.Data, "StalkerFusionRuntime", AEDV02Key.ChaseSpeed, 2401, events.Count + 1, Now);
+        var effect2 = V02Effect(f, events, approval2.Data, "StalkerFusionRuntime", AEDV02Key.ChaseSpeed, 2401, events.Count + 1,
+            Now.AddSeconds(-hostClockBehind));
         events.Add(effect2);
         var receipt2 = new AEDV02ReceiptRequest(Guid.NewGuid(), effect2.Id, 2, plan2.Fingerprint(), 2401);
         Assert.Equal("AED_V02_HOST_REQUIRED", (await service.ConfirmAsync(Guid.NewGuid(), f.MatchId, request2.DecisionId, receipt2)).Message);

@@ -224,7 +224,8 @@ namespace EchoProtocol.Networking
             revision = AEDV02PlanRevision; return true;
         }
 
-        internal bool RestoreConfirmedAutomaticV02(MatchAuthorityRuntime authority, AEDV02DecisionResultDto approved)
+        internal bool RestoreConfirmedAutomaticV02(MatchAuthorityRuntime authority, AEDV02DecisionResultDto approved,
+            bool reconcile = false)
         {
             if (Object == null || !Object.IsValid || !Object.HasStateAuthority || !authority.HasAutomaticBalance) return false;
             if (approved == null)
@@ -233,7 +234,8 @@ namespace EchoProtocol.Networking
                 ResetV02ReplicatedState();
                 return true;
             }
-            if (approved.applyStatus != "APPLIED" || approved.approvalStatus != "APPROVED" ||
+            if ((approved.applyStatus != "APPLIED" && !(reconcile && approved.applyStatus == "FAILED_EFFECT")) ||
+                approved.approvalStatus != "APPROVED" ||
                 approved.matchId != authority.MatchId.ToString("D") || approved.planRevision <= 0 ||
                 !Guid.TryParse(approved.decisionId, out var decisionId) || approved.stalkerValues?.Length != 6)
                 return false;

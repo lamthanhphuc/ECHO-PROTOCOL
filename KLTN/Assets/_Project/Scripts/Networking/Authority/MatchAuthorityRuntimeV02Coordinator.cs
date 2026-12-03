@@ -415,12 +415,23 @@ namespace EchoProtocol.Networking.Authority
             if (!HasStateAuthority || state == null) return;
             RetryV02Aborts();
             if (_v02PendingApproval != null && _v02CommitSource != null &&
-                (state.IsEnded && _v02Receipt == null || _bootstrap.Runner.Tick.Raw - _v02CommitSource.AppliedTick > _bootstrap.Runner.TickRate * 60))
+                _bootstrap.Runner.Tick.Raw - _v02CommitSource.AppliedTick > _bootstrap.Runner.TickRate * 60)
+            {
+                if (!_v02ReceiptBusy && Time.unscaledTime >= _v02NextReceiptAt)
+                {
+                    if (state.IsEnded)
+                    {
+                        QueueV02Abort(MatchId, _v02PendingRequest);
+                        ClearV02PendingDecision();
+                    }
+                    else ReconcileV02RevisionAsync(state);
+                }
+                return;
+            }
+            if (state.IsEnded && _v02PendingApproval != null && _v02Receipt == null)
             {
                 QueueV02Abort(MatchId, _v02PendingRequest);
-                if (_v02PendingChangedKeys.Contains(AEDV02Key.Zone3AdaptiveMinionCap)) V02Zone3SpawnEntitled = false;
-                V02Log("EFFECT_FAILED", "HOLD_EFFECT_RECONCILIATION_DEADLINE", _v02PendingApproval);
-                _v02PendingRequest = null; _v02PendingApproval = null; _v02Receipt = null; _v02CommitSource = null;
+                ClearV02PendingDecision();
             }
             if (state.IsEnded) { if (_v02Receipt != null) TickV02Receipt(state); return; }
             if (_v02PendingApproval != null) { TickV02Receipt(state); return; }
@@ -435,6 +446,78 @@ namespace EchoProtocol.Networking.Authority
                 source.phaseName, source, source.sceneManifestFingerprint);
             if (!AttachV02Placement(state, previous, next, request)) return;
             ApplyV02DecisionAsync(state, request, null);
+        }
+
+        private async void ReconcileV02RevisionAsync(NetworkMatchState state)
+        {
+            _v02ReceiptBusy = true;
+            _v02NextReceiptAt = Time.unscaledTime + 2f;
+            var match = MatchId;
+            int generation = _v02CoordinatorGeneration;
+            var approval = _v02PendingApproval;
+            try
+            {
+                // The receipt deadline has expired. Let the backend classify the recorded commit as
+                // FAILED_EFFECT when it has proof, or ABORTED when it does not.
+                var api = new AEDV02ApiService(AuthRuntime.EnsureExists().Client);
+                var aborted = await api.Abort(match, Guid.Parse(approval.decisionId));
+                if (!IsCurrentV02Reconciliation(state, match, generation)) return;
+                var message = aborted?.Data?.message ?? aborted?.Message;
+                if (!(aborted?.IsSuccess == true && aborted.Data?.success == true) &&
+                    message != "AED_V02_APPLIED_CANNOT_ABORT")
+                {
+                    V02Log("RECONCILIATION_PENDING", message ?? "HOLD_BACKEND_UNAVAILABLE", approval);
+                    return;
+                }
+
+                var response = await api.ConfirmedRevision(match, reconcile: true);
+                if (!IsCurrentV02Reconciliation(state, match, generation)) return;
+                var head = response?.Data?.data?.revision;
+                if (!IsSuccessful(response) || head == null)
+                {
+                    V02Log("RECONCILIATION_PENDING", "HOLD_BACKEND_REVISION_UNAVAILABLE", approval);
+                    return;
+                }
+
+                bool samePlan = state.TryReadV02Plan(match, out var current, out int revision) &&
+                    revision == head.planRevision && current.Fingerprint() == head.planFingerprint;
+                if (!samePlan && (!state.IsV02SafeWindow() || !state.RestoreConfirmedAutomaticV02(this, head, reconcile: true)))
+                {
+                    V02Log("RECONCILIATION_PENDING", "HOLD_REVISION_RESTORE", head);
+                    return;
+                }
+
+                if (head.applyStatus == "APPLIED")
+                    V02Log("APPLY_RECEIPT", head.reasonCode, head);
+                V02Log("REVISION_RECONCILED", head.applyStatus, head);
+                ClearV02PendingDecision(head.applyStatus == "APPLIED" && head.decisionId == approval.decisionId);
+                _v02EvaluatedSource = null;
+                _v02NextWorldTick = 0;
+                _v02NextSourcePollTick = 0;
+                HoldV02Source("HOLD_REVISION_RECONCILED", true);
+            }
+            catch (Exception ex)
+            {
+                if (IsCurrentV02Reconciliation(state, match, generation))
+                    V02Log("RECONCILIATION_PENDING", ex.GetType().Name, approval);
+            }
+            finally
+            {
+                if (generation == _v02CoordinatorGeneration) _v02ReceiptBusy = false;
+            }
+        }
+
+        private bool IsCurrentV02Reconciliation(NetworkMatchState state, Guid match, int generation) =>
+            generation == _v02CoordinatorGeneration && MatchId == match && HasStateAuthority &&
+            state != null && state == NetworkMatchState.Instance && !state.IsEnded;
+
+        private void ClearV02PendingDecision(bool applied = false)
+        {
+            if (!applied && _v02PendingChangedKeys.Contains(AEDV02Key.Zone3AdaptiveMinionCap)) V02Zone3SpawnEntitled = false;
+            _v02PendingRequest = null;
+            _v02PendingApproval = null;
+            _v02Receipt = null;
+            _v02CommitSource = null;
         }
 
         public bool BeginV02Boundary(NetworkMatchState state, string targetPhase, Action continueTransition)

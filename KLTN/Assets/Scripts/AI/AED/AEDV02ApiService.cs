@@ -96,10 +96,11 @@ namespace EchoProtocol.AI.AED
     {
         private readonly ApiClient _client;
         public AEDV02ApiService(ApiClient client) { _client = client ?? throw new ArgumentNullException(nameof(client)); }
-        public Task<ApiResult<ApiResponse<AEDV02ConfirmedRevisionDto>>> ConfirmedRevision(Guid match)
+        public Task<ApiResult<ApiResponse<AEDV02ConfirmedRevisionDto>>> ConfirmedRevision(Guid match, bool reconcile = false)
         {
             var completion = new TaskCompletionSource<ApiResult<ApiResponse<AEDV02ConfirmedRevisionDto>>>();
-            _client.GetJson<ApiResponse<AEDV02ConfirmedRevisionDto>>($"/api/matches/{match:D}/aed-v02/confirmed-revision",
+            var query = reconcile ? "?reconcile=true" : string.Empty;
+            _client.GetJson<ApiResponse<AEDV02ConfirmedRevisionDto>>($"/api/matches/{match:D}/aed-v02/confirmed-revision{query}",
                 true, result => completion.TrySetResult(result));
             return completion.Task;
         }

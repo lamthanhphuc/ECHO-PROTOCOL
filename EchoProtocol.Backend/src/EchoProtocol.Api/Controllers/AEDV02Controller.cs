@@ -20,7 +20,7 @@ public sealed class AEDV02Controller(AppDbContext db, AEDV02SourceVerifier sourc
     TimeProvider clock, IOptions<AEDV02PilotSettings> settings, ITelemetryEventRepository telemetry, IMemoryCache cache) : ControllerBase
 {
     [HttpGet("confirmed-revision")]
-    public async Task<IActionResult> ConfirmedRevision(Guid matchId, CancellationToken ct)
+    public async Task<IActionResult> ConfirmedRevision(Guid matchId, CancellationToken ct, [FromQuery] bool reconcile = false)
     {
         if (!TryUser(out var user)) return Unauthorized();
         var binding = await db.MatchAuthorityBindings.AsNoTracking().SingleOrDefaultAsync(x => x.MatchId == matchId, ct);
@@ -30,7 +30,8 @@ public sealed class AEDV02Controller(AppDbContext db, AEDV02SourceVerifier sourc
             binding.Status != MatchAuthorityStatus.InMatch || binding.LeaseExpiresAtUtc <= clock.GetUtcNow().UtcDateTime)
             return Conflict();
         var row = await db.AEDV02Decisions.AsNoTracking().Where(x => x.MatchId == matchId &&
-            x.ApplyStatus == "APPLIED" && x.ReceiptId != null && x.StalkerValuesJson != null)
+            x.StalkerValuesJson != null && (x.ApplyStatus == "APPLIED" && x.ReceiptId != null ||
+                reconcile && x.ApplyStatus == "FAILED_EFFECT"))
             .OrderByDescending(x => x.PlanRevision).FirstOrDefaultAsync(ct);
         return Ok(ApiResponse<object>.Ok(new { revision = row == null ? null : AEDV02DecisionService.Map(row, true) }));
     }
