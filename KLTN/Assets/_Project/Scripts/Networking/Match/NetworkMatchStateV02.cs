@@ -21,6 +21,36 @@ namespace EchoProtocol.Networking
         [Networked] public int AEDV02SupplySpawnedMask { get; private set; }
         [Networked] public int AEDV02SupplyMaterializedMask { get; private set; }
         [Networked, Capacity(12)] private NetworkArray<double> AEDV02ResolvedValues => default;
+        [Networked] private NetworkString<_512> AEDV02HudChanges { get; set; }
+        [Networked] private NetworkString<_128> AEDV02HudReason { get; set; }
+        [Networked] private NetworkString<_64> AEDV02HudWindow { get; set; }
+
+        private bool HasV02HudMatch(Guid matchId) => Object != null && Object.IsValid && !IsEnded &&
+            AEDV02PlanRevision > 0 && matchId != Guid.Empty && AEDV02MatchId.ToString() == matchId.ToString("D");
+
+        internal bool TryReadV02Hud(Guid matchId, out string changes, out string reason, out string window)
+        {
+            changes = reason = window = string.Empty;
+            if (!HasV02HudMatch(matchId)) return false;
+            changes = AEDV02HudChanges.ToString();
+            reason = AEDV02HudReason.ToString();
+            window = AEDV02HudWindow.ToString();
+            return true;
+        }
+
+        internal void SetV02HudChanges(Guid matchId, string changes)
+        {
+            if (HasV02HudMatch(matchId) && Object.HasStateAuthority)
+                AEDV02HudChanges = changes;
+        }
+
+        internal void PublishV02HudStatus(Guid matchId, string reason)
+        {
+            if (!HasV02HudMatch(matchId) || !Object.HasStateAuthority) return;
+            string window = V02SafeWindowBlocker();
+            if (AEDV02HudReason != reason) AEDV02HudReason = reason;
+            if (AEDV02HudWindow != window) AEDV02HudWindow = window;
+        }
 
         internal bool TryReadV02ResolvedValue(Guid matchId, AEDV02Plan plan, AEDV02Key key, out double value)
         {
@@ -63,6 +93,7 @@ namespace EchoProtocol.Networking
         [Networked] private int RefillingMedkitZones { get; set; }
         [Networked] private TickTimer MedkitRefillTimer { get; set; }
         [Networked] private int MedkitSupplyZone { get; set; }
+        [Networked, Capacity(3 * ZoneMedkitTarget)] private NetworkArray<int> RecentMedkitSpawnMarkers => default;
         private int _nextMedkitSupplyCheck;
 
         private void TickMultiplayerMedkitSupply()
@@ -92,7 +123,7 @@ namespace EchoProtocol.Networking
                 MedkitRefillTimer = TickTimer.CreateFromSeconds(Runner, ZoneMedkitRefillSeconds);
             int spawnCount = initial ? ZoneMedkitTarget : refilling && MedkitRefillTimer.Expired(Runner) ? 1 : 0;
             int available = EchoProtocol.TeamTools.TeamToolWorldSpawn.MaintainZoneMedkits(Runner,
-                _teamToolPickupCatalog, zone, ZoneMedkitTarget, spawnCount, V02SupplySpacing);
+                _teamToolPickupCatalog, zone, ZoneMedkitTarget, spawnCount, V02SupplySpacing, RecentMedkitSpawnMarkers);
             if (available < 0) return;
 
             if (initial)
@@ -206,6 +237,10 @@ namespace EchoProtocol.Networking
             AEDV02ResolvedChaseSpeed = 0;
             AEDV02HasRelativeValues = false;
             AEDV02SupplySpawnedMask = AEDV02SupplyMaterializedMask = 0;
+            AEDV02HudChanges = default;
+            AEDV02HudReason = default;
+            AEDV02HudWindow = default;
+            for (int i = 0; i < RecentMedkitSpawnMarkers.Length; i++) RecentMedkitSpawnMarkers.Set(i, 0);
             _v02BoundaryPending = false; _v02BoundaryTarget = null;
             _v02LoggedMatch = Guid.Empty; _v02LoggedRevision = 0;
             _v02NextSupplyAttempt = 0; _v02SupplyZone = 0;

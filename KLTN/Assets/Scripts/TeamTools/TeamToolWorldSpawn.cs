@@ -447,15 +447,16 @@ namespace EchoProtocol.TeamTools
         }
 
         internal static int MaintainZoneMedkits(NetworkRunner runner, TeamToolPickupCatalog catalog,
-            int zone, int targetCount, int maximumSpawns, float spacing)
+            int zone, int targetCount, int maximumSpawns, float spacing, NetworkArray<int> recentSpawns)
         {
             const int toolId = LobbyPlayerState.FirstAidKitToolId;
             if (catalog == null || !EchoProtocol.AI.AED.AEDV02SceneSource.TryLoad(out var manifest, out _) ||
                 !UnityEngine.SceneManagement.SceneManager.GetSceneByPath(manifest.ScenePath).isLoaded)
                 return -1;
 
-            var markers = manifest.Markers.Where(x => x.Kind == "TOOL" && x.Zone == zone &&
-                x.AllowedToolIds.Contains(toolId)).ToDictionary(x => x.Id, StringComparer.Ordinal);
+            var markers = manifest.Markers.Select((marker, index) => (Marker: marker, Id: index + 1))
+                .Where(x => x.Marker.Kind == "TOOL" && x.Marker.Zone == zone && x.Marker.AllowedToolIds.Contains(toolId))
+                .ToDictionary(x => x.Marker.Id, StringComparer.Ordinal);
             var existingMedkits = UnityEngine.Object.FindObjectsByType<NetworkTeamToolPickup>(FindObjectsInactive.Exclude)
                 .Where(pickup => pickup.Runner == runner && pickup.Object != null && pickup.Object.IsValid &&
                     pickup.ToolId == toolId && pickup.IsAvailableWorldSource && !pickup.MonsterToolCarrierId.IsValid &&
@@ -467,39 +468,69 @@ namespace EchoProtocol.TeamTools
                 return available;
             var entryPosition = new Vector3((float)entry.X, (float)entry.Y, (float)entry.Z);
 
-            var points = UnityEngine.Object.FindObjectsByType<TeamToolSpawnPoint>(FindObjectsInactive.Exclude)
-                .Where(point => point.gameObject.scene.path == manifest.ScenePath && point.Zone == (TeamToolSpawnZone)zone &&
-                    markers.TryGetValue(EchoProtocol.AI.AED.AEDV02SceneSource.MarkerId(point.transform), out var marker) &&
-                    point.TryGetSpawnPosition(out var position) &&
-                    manifest.TryIsInsideSafeRoom(marker.X, marker.Y, marker.Z, out var markerInside) && !markerInside &&
-                    manifest.TryIsInsideSafeRoom(position.x, position.y, position.z, out var positionInside) && !positionInside &&
-                    Math.Pow(position.x - marker.X, 2) + Math.Pow(position.z - marker.Z, 2) <= .75 * .75 &&
-                    Math.Abs(position.y - marker.Y) <= 1 &&
-                    TryV02EntryPath(entryPosition, position, out var path) &&
-                    manifest.TryValidatePlacementPath(path, doors, out _)).ToArray();
+            var pointMarkers = UnityEngine.Object.FindObjectsByType<TeamToolSpawnPoint>(FindObjectsInactive.Exclude)
+                .Where(point => point.gameObject.scene.path == manifest.ScenePath && point.Zone == (TeamToolSpawnZone)zone)
+                .Select(point => (Point: point, Id: EchoProtocol.AI.AED.AEDV02SceneSource.MarkerId(point.transform)))
+                .Where(x => markers.ContainsKey(x.Id))
+                .ToDictionary(x => x.Point, x => markers[x.Id]);
+            var points = pointMarkers.Where(x =>
+                {
+                    var point = x.Key;
+                    var marker = x.Value.Marker;
+                    return point.TryGetSpawnPosition(out var position) &&
+                        manifest.TryIsInsideSafeRoom(marker.X, marker.Y, marker.Z, out var markerInside) && !markerInside &&
+                        manifest.TryIsInsideSafeRoom(position.x, position.y, position.z, out var positionInside) && !positionInside &&
+                        Math.Pow(position.x - marker.X, 2) + Math.Pow(position.z - marker.Z, 2) <= .75 * .75 &&
+                        Math.Abs(position.y - marker.Y) <= 1 &&
+                        TryV02EntryPath(entryPosition, position, out var path) &&
+                        manifest.TryValidatePlacementPath(path, doors, out _);
+                }).Select(x => x.Key).ToArray();
             var usedPoints = new HashSet<TeamToolSpawnPoint>();
             var positions = existingMedkits.Select(pickup => pickup.transform.position).ToList();
             var roomUse = new Dictionary<int, int>();
             var medkitMarkers = existingMedkits.ToLookup(pickup =>
                 pickup.V02SourceMarkerId ?? EchoProtocol.AI.AED.AEDV02SceneSource.MarkerId(pickup.transform));
-            foreach (var point in points)
+            foreach (var entryPoint in pointMarkers)
             {
-                int existingInRoom = medkitMarkers[EchoProtocol.AI.AED.AEDV02SceneSource.MarkerId(point.transform)].Count();
+                var point = entryPoint.Key;
+                int existingInRoom = medkitMarkers[entryPoint.Value.Marker.Id].Count();
                 if (existingInRoom == 0) continue;
                 roomUse.TryGetValue(point.RoomId, out int count);
                 roomUse[point.RoomId] = count + existingInRoom;
                 usedPoints.Add(point);
             }
+            // Medkit replenishment shares the route with regular tools. Use a separate clearance
+            // so tools in adjacent rooms don't exclude most of the medkit points.
+            float medkitSpacing = Mathf.Clamp(spacing, 1f, 2f);
+            int historyStart = (zone - 1) * targetCount;
             for (int i = 0; i < maximumSpawns && available < targetCount; i++)
             {
-                if (!TryPlanTool(catalog, points, (TeamToolSpawnZone)zone, toolId, usedPoints, positions, roomUse, spacing, out var plan))
+                if (!TryPlanTool(catalog, points, (TeamToolSpawnZone)zone, toolId, usedPoints, positions, roomUse,
+                    medkitSpacing, out var plan, point => MedkitSpawnRecency(recentSpawns, historyStart, targetCount, pointMarkers[point].Id)))
                     break;
                 var spawned = SpawnPlannedTool(runner, plan);
                 if (spawned == null) break;
+                RememberMedkitSpawn(recentSpawns, historyStart, targetCount, pointMarkers[plan.Point].Id);
                 MatchAuthorityRuntime.Instance.RecordPhase8ToolSpawn(spawned.Id, toolId, zone, runner.Tick.Raw, medkitSupply: true);
                 available++;
             }
             return available;
+        }
+
+        private static int MedkitSpawnRecency(NetworkArray<int> history, int start, int length, int marker)
+        {
+            for (int i = 0; i < length; i++)
+                if (history.Get(start + i) == marker) return length - i;
+            return 0;
+        }
+
+        private static void RememberMedkitSpawn(NetworkArray<int> history, int start, int length, int marker)
+        {
+            int last = 0;
+            while (last < length - 1 && history.Get(start + last) != marker) last++;
+            for (int i = last; i > 0; i--)
+                history.Set(start + i, history.Get(start + i - 1));
+            history.Set(start, marker);
         }
 
         private static bool TryPlanTool(
@@ -511,7 +542,8 @@ namespace EchoProtocol.TeamTools
             List<Vector3> positions,
             Dictionary<int, int> roomUseCount,
             float spacing,
-            out SpawnPlan plan)
+            out SpawnPlan plan,
+            Func<TeamToolSpawnPoint, int> spawnRecency = null)
         {
             plan = default;
 
@@ -530,6 +562,7 @@ namespace EchoProtocol.TeamTools
 
             int minimumRoomUse =
                 int.MaxValue;
+            int minimumRecency = int.MaxValue;
 
             for (int i = 0;
                  i < points.Length;
@@ -560,13 +593,15 @@ namespace EchoProtocol.TeamTools
                     point.RoomId,
                     out int count);
 
-                if (count < minimumRoomUse)
+                int recency = spawnRecency?.Invoke(point) ?? 0;
+                if (recency < minimumRecency || recency == minimumRecency && count < minimumRoomUse)
                 {
+                    minimumRecency = recency;
                     minimumRoomUse = count;
                     candidates.Clear();
                 }
 
-                if (count == minimumRoomUse)
+                if (recency == minimumRecency && count == minimumRoomUse)
                 {
                     candidates.Add(point);
                 }

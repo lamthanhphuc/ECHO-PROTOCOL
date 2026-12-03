@@ -35,7 +35,12 @@ namespace EchoProtocol.Networking.Authority
             if (decision?.applyStatus != "APPLIED" || decision.resolvedValues?.Length != 12 ||
                 decision.planRevision <= _v02HudReceiptedRevision) return;
             var values = decision.resolvedValues;
+            var state = IsHostBinding ? NetworkMatchState.Instance : null;
+            if (_v02HudChanges.Count == 0 && state != null &&
+                state.TryReadV02Hud(MatchId, out var history, out _, out _) && history.Length > 0)
+                _v02HudChanges.AddRange(history.Split('\n'));
             if (_v02HudReceiptedValues != null)
+            {
                 for (int i = 0; i < values.Length; i++)
                 {
                     if (Math.Abs(values[i] - _v02HudReceiptedValues[i]) < .0001) continue;
@@ -44,7 +49,9 @@ namespace EchoProtocol.Networking.Authority
                     _v02HudChanges.Add("rev " + decision.planRevision + "  " + label + ": " +
                         HudValue(_v02HudReceiptedValues[i]) + " -> " + HudValue(values[i]) + "  [receipt verified]");
                 }
-            while (_v02HudChanges.Count > 4) _v02HudChanges.RemoveAt(0);
+                while (_v02HudChanges.Count > 4) _v02HudChanges.RemoveAt(0);
+                state?.SetV02HudChanges(MatchId, string.Join("\n", _v02HudChanges));
+            }
             _v02HudReceiptedValues = (double[])values.Clone();
             _v02HudReceiptedRevision = decision.planRevision;
         }
@@ -89,6 +96,7 @@ namespace EchoProtocol.Networking.Authority
         private ulong _v02HudSceneHandle = ulong.MaxValue;
         private float _v02HudNextStalkerScanAt;
         private float _v02HudNextWorldScanAt;
+        private float _v02HudNextStatusPublishAt;
 
         internal static bool V02HudToggleChord(bool zeroPressed, bool controlHeld, bool shiftHeld) =>
             zeroPressed && controlHeld && shiftHeld;
@@ -128,9 +136,15 @@ namespace EchoProtocol.Networking.Authority
                 _v02HudLifecycle = "UNKNOWN";
                 _v02HudTriggerAt = _v02HudAppliedAt = null;
                 _v02HudReceipt = _v02HudLastAdjustment = "UNVERIFIED";
+                _v02HudNextStatusPublishAt = 0;
                 InvalidateV02HudWorldReferences();
             }
             if (MatchId == Guid.Empty || state == null || state.IsEnded) return;
+            if (HasStateAuthority && Time.unscaledTime >= _v02HudNextStatusPublishAt)
+            {
+                _v02HudNextStatusPublishAt = Time.unscaledTime + .5f;
+                state.PublishV02HudStatus(MatchId, V02SourceHoldReason ?? _v02HudReason);
+            }
             if (_v02HudVisible && Time.unscaledTime >= _v02HudNextWorldScanAt)
             {
                 _v02HudNextWorldScanAt = Time.unscaledTime + 1f;
@@ -274,14 +288,23 @@ namespace EchoProtocol.Networking.Authority
             if (!_v02HudDetailed)
             {
                 const float width = 580f;
-                string window = NetworkMatchState.Instance?.V02SafeWindowBlocker() ?? "UNKNOWN";
+                string changes = string.Empty;
+                string now = IsHostBinding ? V02SourceHoldReason ?? _v02HudReason : "UNKNOWN";
+                string window = "UNKNOWN";
+                if (state != null && state.TryReadV02Hud(MatchId, out changes, out var hostReason, out var hostWindow))
+                {
+                    if (hostReason.Length > 0) now = hostReason;
+                    if (hostWindow.Length > 0) window = hostWindow;
+                }
+                else if (IsHostBinding && state != null)
+                    window = state.V02SafeWindowBlocker();
                 string[] lines =
                 {
                     "AED  /  " + mode + "  /  Ctrl+Shift+9 details",
-                    "Applied changes:\n" + (_v02HudChanges.Count == 0 ? "No in-match receipt yet" : string.Join("\n", _v02HudChanges)),
+                    "Applied changes:\n" + (changes.Length == 0 ? "No in-match receipt yet" : changes),
                     "Stalker live:\n" + string.Join("\n", HudConsumerValues(HudStalker(), IsHostBinding)
                         .Select((value, i) => HudStalkerLabel(HudStalkerKeys[i]) + ": " + HudValue(value))),
-                    "Now: " + HudWindowLabel(V02SourceHoldReason ?? _v02HudReason),
+                    "Now: " + HudWindowLabel(now),
                     "Safe window: " + HudWindowLabel(window),
                     "Values above have application receipts; gameplay effect needs observation."
                 };
@@ -298,7 +321,7 @@ namespace EchoProtocol.Networking.Authority
                     float y = 12f;
                     for (int i = 0; i < lines.Length; i++)
                     {
-                        label.normal.textColor = i == 1 && _v02HudSuccess != "UNKNOWN" ? Color.yellow : Color.white;
+                        label.normal.textColor = i == 1 && changes.Length > 0 ? Color.yellow : Color.white;
                         GUI.Label(new Rect(12, y, width - 24f, heights[i]), lines[i], label);
                         y += heights[i];
                     }

@@ -56,6 +56,46 @@ namespace EchoProtocol.Networking.Tests
             Assert.That(type.GetMethod("TryReadV02Plan").Invoke(state, new object[] { match, null, 0 }), Is.EqualTo(false));
             Set(state, "AEDV02PlanFingerprint", plan.Fingerprint());
             Assert.That(type.GetMethod("TryReadV02Plan").Invoke(state, new object[] { Guid.NewGuid(), null, 0 }), Is.EqualTo(false));
+
+            const BindingFlags internalMethod = BindingFlags.Instance | BindingFlags.NonPublic;
+            const string history = "rev 2  Detect time (s): 1.25 -> 1.38  [receipt verified]";
+            var readHud = type.GetMethod("TryReadV02Hud", internalMethod);
+            type.GetMethod("SetV02HudChanges", internalMethod).Invoke(state, new object[] { match, history });
+            type.GetMethod("PublishV02HudStatus", internalMethod).Invoke(state, new object[] { match, "APPROVED_REV02_PILOT" });
+            var hud = new object[] { match, null, null, null };
+            Assert.That(readHud.Invoke(state, hud), Is.True);
+            Assert.That(hud[1], Is.EqualTo(history));
+            Assert.That(hud[2], Is.EqualTo("APPROVED_REV02_PILOT"));
+            Assert.That(hud[3], Is.Not.Empty);
+            Assert.That(readHud.Invoke(state, new object[] { Guid.NewGuid(), null, null, null }), Is.False);
+
+            var historyProperty = type.GetProperty("RecentMedkitSpawnMarkers", internalMethod);
+            var medkitHistory = (NetworkArray<int>)historyProperty.GetValue(state);
+            var supply = Type.GetType("EchoProtocol.TeamTools.TeamToolWorldSpawn, Assembly-CSharp", true);
+            const BindingFlags supplyMethod = BindingFlags.Static | BindingFlags.NonPublic;
+            var remember = supply.GetMethod("RememberMedkitSpawn", supplyMethod);
+            var recency = supply.GetMethod("MedkitSpawnRecency", supplyMethod);
+            int zoneSize = medkitHistory.Length / 3;
+            remember.Invoke(null, new object[] { medkitHistory, 0, zoneSize, 42 });
+            remember.Invoke(null, new object[] { medkitHistory, 0, zoneSize, 43 });
+            remember.Invoke(null, new object[] { medkitHistory, 0, zoneSize, 42 });
+            Assert.That(recency.Invoke(null, new object[] { medkitHistory, 0, zoneSize, 42 }), Is.EqualTo(zoneSize));
+            Assert.That(recency.Invoke(null, new object[] { medkitHistory, 0, zoneSize, 43 }), Is.EqualTo(zoneSize - 1));
+            Assert.That(recency.Invoke(null, new object[] { medkitHistory, 0, zoneSize, 44 }), Is.EqualTo(0));
+            Assert.That(medkitHistory.Get(2), Is.Zero);
+            Assert.That(recency.Invoke(null, new object[] { medkitHistory, zoneSize, zoneSize, 42 }), Is.EqualTo(0));
+
+            type.GetMethod("ResetV02ReplicatedState", internalMethod).Invoke(state, null);
+            Assert.That(recency.Invoke(null, new object[] { medkitHistory, 0, zoneSize, 42 }), Is.EqualTo(0));
+            var nextMatch = Guid.NewGuid();
+            Set(state, "AEDV02MatchId", nextMatch.ToString("D"));
+            Set(state, "AEDV02PlanRevision", 1);
+            hud[0] = nextMatch;
+            Assert.That(readHud.Invoke(state, hud), Is.True);
+            Assert.That(hud[1], Is.Empty);
+            Assert.That(hud[2], Is.Empty);
+            Assert.That(hud[3], Is.Empty);
+
             _runner.Despawn(spawned);
         }
 
