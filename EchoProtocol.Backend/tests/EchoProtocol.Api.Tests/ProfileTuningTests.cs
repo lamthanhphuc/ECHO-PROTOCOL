@@ -66,6 +66,7 @@ public sealed partial class ScenarioServiceTests
         Assert.Empty(fixture.Db.ProfileTuningVersions);
         var data = JsonSerializer.SerializeToElement(preview.Data);
         var after = data.GetProperty("After");
+        Assert.Equal(2, after.GetProperty("Scores").GetArrayLength());
         Assert.Equal(20, after.GetProperty("CountedNoise").GetInt32());
         Assert.Equal(70m, after.GetProperty("Scores")[1].GetProperty("UpdatedScore").GetDecimal());
         Assert.Equal(0, after.GetProperty("ThirtyDayHistoryWeight").GetDouble());

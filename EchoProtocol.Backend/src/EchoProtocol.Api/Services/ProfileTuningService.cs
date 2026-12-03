@@ -137,8 +137,7 @@ public sealed class ProfileTuningService(AppDbContext db, IOptions<PlayerAIProfi
         var count = value.NoiseTypes.Sum(type => sample.NoiseCounts.GetValueOrDefault(type));
         var inputs = new (PlayerAIDimension Dimension, decimal Raw)[]
         {
-            (PlayerAIDimension.Survival, sample.Survived ? 100 : 0), (PlayerAIDimension.Noise, count),
-            (PlayerAIDimension.Objective, sample.CompletedObjective ? 100 : 0), (PlayerAIDimension.ToolUsage, sample.ToolsUsed)
+            (PlayerAIDimension.Survival, sample.Survived ? 100 : 0), (PlayerAIDimension.Noise, count)
         };
         var scores = inputs.Select(x =>
         {

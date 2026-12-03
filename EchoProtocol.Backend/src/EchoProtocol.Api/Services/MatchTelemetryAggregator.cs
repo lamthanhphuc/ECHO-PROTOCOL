@@ -182,46 +182,14 @@ public sealed class MatchTelemetryAggregator : IMatchTelemetryAggregator
             complete,
             Fingerprint(behaviorEvents.Select(x => x.SemanticFingerprint)));
 
-        var objectiveOpportunity = documents.Any(x => x.EventType == "CORE_PLACED");
-        var toolOpportunity = documents.Any(x => x.EventType == "TEAM_TOOL_USED"
-            && x.UserId.HasValue);
-
-        AggregatedMetric BehaviorMetric(
-            PlayerAIDimension dimension,
-            decimal? value,
-            bool opportunity,
-            IEnumerable<string> fingerprints)
-        {
-            var availability = !complete || !opportunity
-                ? MetricAvailability.Unavailable
-                : MetricAvailability.Available;
-
-            return new AggregatedMetric(
-                dimension,
-                availability == MetricAvailability.Available ? value : null,
-                availability,
-                !complete
-                    ? "SOURCE_COVERAGE_INCOMPLETE"
-                    : !opportunity
-                        ? "OPPORTUNITY_NOT_OBSERVED"
-                        : "ACCEPTED_MATCH_EVENTS",
-                Fingerprint(fingerprints));
-        }
-
         var metrics = new Dictionary<PlayerAIDimension, AggregatedMetric>
         {
             [PlayerAIDimension.Survival] = survival,
             [PlayerAIDimension.Noise] = noise,
-            [PlayerAIDimension.Objective] = BehaviorMetric(
-                PlayerAIDimension.Objective,
-                coreEvents.Length > 0 ? 100m : 0m,
-                objectiveOpportunity,
-                coreEvents.Select(x => x.SemanticFingerprint)),
-            [PlayerAIDimension.ToolUsage] = BehaviorMetric(
-                PlayerAIDimension.ToolUsage,
-                toolEvents.Length,
-                toolOpportunity,
-                toolEvents.Select(x => x.SemanticFingerprint))
+            [PlayerAIDimension.Objective] = new(PlayerAIDimension.Objective, null,
+                MetricAvailability.Unavailable, "PROFILE_DIMENSION_DEFERRED", Fingerprint([])),
+            [PlayerAIDimension.ToolUsage] = new(PlayerAIDimension.ToolUsage, null,
+                MetricAvailability.Unavailable, "PROFILE_DIMENSION_DEFERRED", Fingerprint([]))
         };
         var researchEnabled = TryReadBoolean(starts[0].ValueJson, "context", "researchCaptureEnabled", out var enabled) && enabled;
 

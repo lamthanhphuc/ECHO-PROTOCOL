@@ -122,10 +122,11 @@ public sealed class PlayerAIProfileTests
 
         var result = await aggregator.AggregateAsync(fixture.MatchId, fixture.UserId);
 
-        Assert.True(result.Metrics.ContainsKey(PlayerAIDimension.Objective),
-            string.Join(',', result.Reasons));
-        Assert.Equal(100m, result.Metrics[PlayerAIDimension.Objective].RawValue);
-        Assert.Equal(1m, result.Metrics[PlayerAIDimension.ToolUsage].RawValue);
+        foreach (var dimension in new[] { PlayerAIDimension.Objective, PlayerAIDimension.ToolUsage })
+        {
+            Assert.Equal(MetricAvailability.Unavailable, result.Metrics[dimension].Availability);
+            Assert.Null(result.Metrics[dimension].RawValue);
+        }
         Assert.Equal(1, result.BehaviorSignals!.CorePlacements);
         Assert.Equal(1, result.BehaviorSignals.TeamToolsUsed);
         Assert.True(result.BehaviorSignals.SourceComplete);
@@ -146,7 +147,7 @@ public sealed class PlayerAIProfileTests
             fixture.Db, new FakeTelemetryRepository(events), TestPolicy())
             .AggregateAsync(fixture.MatchId, fixture.UserId);
 
-        Assert.Equal(1m, result.Metrics[PlayerAIDimension.ToolUsage].RawValue);
+        Assert.Null(result.Metrics[PlayerAIDimension.ToolUsage].RawValue);
         Assert.Equal(1, result.BehaviorSignals!.TeamToolsUsed);
     }
 
@@ -178,9 +179,8 @@ public sealed class PlayerAIProfileTests
             fixture.Db, new FakeTelemetryRepository(events), TestPolicy())
             .AggregateAsync(fixture.MatchId, fixture.UserId);
 
-        Assert.Equal(MetricAvailability.Available,
-            result.Metrics[PlayerAIDimension.Objective].Availability);
-        Assert.Equal(0m, result.Metrics[PlayerAIDimension.Objective].RawValue);
+        Assert.Null(result.Metrics[PlayerAIDimension.Objective].RawValue);
+        Assert.Equal(0, result.BehaviorSignals!.CorePlacements);
     }
 
     [Fact, Trait("Category", "M4PlayerAIProfile")]
@@ -418,10 +418,15 @@ public sealed class PlayerAIProfileTests
     }
 
     [Fact, Trait("Category", "M4PlayerAIProfile")]
-    public async Task OldProfileStillBuildsSnapshot()
+    public async Task SnapshotDoesNotTreatHistoricalOptionalScoresAsCompetence()
     {
         await using var fixture = await ProfileFixture.CreateAsync();
-        fixture.Db.PlayerAIProfiles.Add(ExistingProfile(fixture.UserId));
+        var existing = ExistingProfile(fixture.UserId);
+        existing.ObjectiveScore = 100m;
+        existing.ToolUsageScore = 40m;
+        existing.ObjectiveStatus = existing.ToolUsageStatus = ProfileDimensionStatus.Active;
+        existing.ObjectiveSampleCount = existing.ToolUsageSampleCount = 1;
+        fixture.Db.PlayerAIProfiles.Add(existing);
         await fixture.Db.SaveChangesAsync();
 
         var built = await new AdaptiveInputSnapshotBuilder(fixture.Db, TimeProvider.System)
@@ -429,6 +434,10 @@ public sealed class PlayerAIProfileTests
 
         Assert.Equal("V2", built.Snapshot.FingerprintVersion);
         Assert.Equal("UNAVAILABLE", built.Snapshot.ObjectiveAggregationStatus);
+        Assert.Equal("UNAVAILABLE", built.Snapshot.ToolUsageAggregationStatus);
+        Assert.Null(built.Snapshot.ObjectiveMeanObservedScore);
+        Assert.Null(built.Snapshot.ToolUsageMeanObservedScore);
+        Assert.Equal(100m, (await fixture.Db.PlayerAIProfiles.AsNoTracking().SingleAsync()).ObjectiveScore);
         Assert.Contains("\"objective\"", built.Snapshot.Players.Single().DeferredDimensionsJson);
     }
 

@@ -8,9 +8,7 @@ import { formatAdminDate } from "@/lib/utils/format";
 
 const fields = [
   ["survivalAlpha", "Trọng số trận mới · Sinh tồn", .001, 1, .001], ["noiseAlpha", "Trọng số trận mới · Tiếng ồn", .001, 1, .001],
-  ["objectiveAlpha", "Trọng số trận mới · Mục tiêu", .001, 1, .001], ["toolUsageAlpha", "Trọng số trận mới · Công cụ", .001, 1, .001],
   ["noiseMin", "Tiếng ồn tối thiểu", 0, 99999, 1], ["noiseMax", "Tiếng ồn tối đa", 1, 100000, 1],
-  ["toolUsageMax", "Số lượt công cụ tại điểm tối đa", 1, 100000, 1],
   ["objectiveTimeMin", "Thời gian mục tiêu thấp (giây)", 0, 7199, 1],
   ["objectiveTimeMax", "Thời gian mục tiêu cao (giây)", 1, 7200, 1],
   ["historyMatches", "Số trận tối thiểu", 3, 30, 1], ["historyOpportunities", "Số tình huống đã hoàn tất tối thiểu", 8, 200, 1],
@@ -28,7 +26,7 @@ const dimensionLabels: Record<string, string> = { Survival: "Sinh tồn", Noise:
 export function ProfileTuningForm({ data }: { data: ProfileTuningData }) {
   const router = useRouter();
   const [settings, setSettings] = useState(data.settings);
-  const [sample, setSample] = useState({ survived: true, completedObjective: true, toolsUsed: 3, objectiveSeconds: 300, previousScore: 60 as number | null });
+  const [sample, setSample] = useState({ survived: true, objectiveSeconds: 300, previousScore: 60 as number | null });
   const [noiseCounts, setNoiseCounts] = useState<Record<string, number>>({ SPRINT: 20 });
   const [preview, setPreview] = useState<{
     before: ProfileTuningProjection;
@@ -49,7 +47,7 @@ export function ProfileTuningForm({ data }: { data: ProfileTuningData }) {
       const response = await fetch(publish ? "/api/bff/admin/ai-profile" : "/api/bff/admin/ai-profile/preview", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(publish ? { settings, expectedVersion: data.version, previewFingerprint: preview?.previewFingerprint }
-          : { settings, ...sample, noiseCounts }),
+          : { settings, ...sample, noiseCounts, completedObjective: false, toolsUsed: 0 }),
       });
       const payload = await response.json();
       if (!response.ok || !payload.success) throw new Error(payload.message || "Không lưu được cấu hình.");
@@ -68,7 +66,7 @@ export function ProfileTuningForm({ data }: { data: ProfileTuningData }) {
   }}>
     <Panel>
       <h2 className="text-lg font-semibold">Công thức đang dùng</h2>
-      <p className="muted my-3 text-sm">{data.publishedAtUtc ? "Xuất bản lúc " + formatAdminDate(data.publishedAtUtc) : "Đang dùng công thức mặc định."}</p>
+      <p className="muted my-3 text-sm">{data.publishedAtUtc ? "Xuất bản lúc " + formatAdminDate(data.publishedAtUtc) : "Chưa có phiên bản được xuất bản. Các giá trị bên dưới dùng để xem trước."}</p>
       {data.version && <details className="muted mb-3 text-sm"><summary>Mã phiên bản</summary><code className="code">{data.version}</code></details>}
       <p className="muted mb-3 text-sm">Công thức mới áp dụng khi tạo hồ sơ. Hồ sơ đã có tiếp tục dùng công thức của mình. Nếu cần xử lý lại một trận, mở chi tiết trận để xem thao tác và trạng thái xử lý.</p>
       <p className="muted mb-3 text-sm">Trọng số càng lớn thì kết quả trận mới càng ảnh hưởng đến điểm hồ sơ.</p>
@@ -96,14 +94,13 @@ export function ProfileTuningForm({ data }: { data: ProfileTuningData }) {
         </div>)}
       </fieldset></details>
       <fieldset disabled={busy} className="mt-4 grid gap-3 sm:grid-cols-3">
-        {([["toolsUsed", "Lượt dùng công cụ", 100000], ["objectiveSeconds", "Thời gian hoàn thành mục tiêu (giây)", 7200], ["previousScore", "Điểm hồ sơ trước trận", 100]] as const)
+        {([["objectiveSeconds", "Thời gian hoàn thành mục tiêu (giây)", 7200], ["previousScore", "Điểm hồ sơ trước trận", 100]] as const)
           .map(([key, label, max]) => <label className="admin-field" key={key}>{label}
             <input className="input" type="number" min={0} max={max} required={key !== "previousScore"} value={sample[key] ?? ""}
               onChange={(e) => { setSample({ ...sample, [key]: e.target.value === "" ? null : e.target.valueAsNumber }); setPreview(null); }} />
           </label>)}
-        {([["survived", "Sống sót"], ["completedObjective", "Hoàn thành mục tiêu"]] as const).map(([key, label]) =>
-          <label className="flex gap-2 text-sm" key={key}><input type="checkbox" checked={sample[key]}
-            onChange={(e) => { setSample({ ...sample, [key]: e.target.checked }); setPreview(null); }} />{label}</label>)}
+        <label className="flex gap-2 text-sm"><input type="checkbox" checked={sample.survived}
+          onChange={(e) => { setSample({ ...sample, survived: e.target.checked }); setPreview(null); }} />Sống sót</label>
       </fieldset>
       <button className="button button-secondary mt-4" type="submit" value="preview" disabled={busy}>Xem trước ảnh hưởng</button>
       {preview && <div className="mt-4 grid gap-4 sm:grid-cols-2" role="status">

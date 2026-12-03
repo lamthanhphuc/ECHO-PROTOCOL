@@ -30,23 +30,23 @@ test("policy changes during review reload current documents without redirect loo
   await request.post(fixture, { data: {} });
   await context.addCookies([{ name: "echo_session", value: token(), url: "http://127.0.0.1:3421" }]);
   await page.goto("/agreements");
-  await request.post(fixture, { data: { version: "renewed-version" } });
-  for (const checkbox of await page.getByRole("checkbox").all()) await checkbox.check();
   const submit = page.getByRole("button", { name: "Xác nhận và tiếp tục" });
-  const isSubmission = (response: import("@playwright/test").Response) =>
-    new URL(response.url()).pathname === "/api/bff/agreements" && response.request().method() === "POST";
-  const [staleAttempt] = await Promise.all([
-    page.waitForResponse(isSubmission),
-    page.waitForEvent("load"),
-    submit.click(),
-  ]);
-  expect(staleAttempt.status()).toBe(409);
-  await expect(page.getByRole("checkbox").first()).not.toBeChecked();
+  await expect(submit).toBeEnabled();
+  await expect(page.getByText(policies.documents[0].titleVi, { exact: true })).toBeVisible();
+  expect((await request.post(fixture, { data: { version: "renewed-version" } })).ok()).toBe(true);
   for (const checkbox of await page.getByRole("checkbox").all()) await checkbox.check();
-  const [renewal] = await Promise.all([page.waitForResponse(isSubmission), submit.click()]);
-  expect(renewal.request().postDataJSON()).toMatchObject({ bundleVersion: "renewed-version" });
-  expect(renewal.status()).toBe(200);
+  await submit.click();
+  await expect(page.getByText("Renewed agreement fixture", { exact: true })).toBeVisible();
+  await expect(page.getByRole("checkbox").first()).not.toBeChecked();
+  await expect(submit).toBeEnabled();
+  for (const checkbox of await page.getByRole("checkbox").all()) await checkbox.check();
+  await submit.click();
   await expect(page).toHaveURL(/\/dashboard$/);
+  const { data } = await (await request.get(fixture)).json();
+  expect(data.submissions).toEqual([
+    { bundleVersion: policies.bundleVersion, status: 409 },
+    { bundleVersion: "renewed-version", status: 200 },
+  ]);
 });
 
 test("anonymous and expired sessions cannot enter consent or protected portal", async ({ page, context }) => {
