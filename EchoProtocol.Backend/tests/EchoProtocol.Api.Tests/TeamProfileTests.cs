@@ -1,13 +1,21 @@
+using System.Security.Claims;
+using System.Text.Json;
 using EchoProtocol.Api.Configurations;
+using EchoProtocol.Api.Controllers;
 using EchoProtocol.Api.Data;
 using EchoProtocol.Api.Data.Telemetry;
+using EchoProtocol.Api.DTOs.Admin;
 using EchoProtocol.Api.Entities;
 using EchoProtocol.Api.Enums;
 using EchoProtocol.Api.Services;
 using EchoProtocol.Api.Services.Interfaces;
 using EchoProtocol.Api.Services.Models;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MongoDB.Bson;
 using Xunit;
@@ -30,6 +38,66 @@ public sealed class TeamProfileTests
         Assert.Equal(TeamMetricStatus.Available, projection.ObjectiveTimeStatus);
         Assert.Equal(50m, projection.ObjectiveSpeedScore);
         Assert.Equal(100m, projection.SurvivalScore);
+    }
+
+    [Fact, Trait("Category", "M4TeamProfile")]
+    public void AcceptedLifecycleAndAedEvents_PreserveCompletenessAndCoreMetrics()
+    {
+        var matchId = Guid.NewGuid();
+        var events = StandardEvents(matchId).Take(4).Append(
+            Event(matchId, "TEAM_TOOL_LIFECYCLE", 5, BaseTime.AddSeconds(45), new(), null, "1.2"))
+            .Append(Event(matchId, "AED_V02_WORLD_SAMPLE", 6, BaseTime.AddSeconds(50), new(), null, "1.3"))
+            .Append(Event(matchId, "AED_V02_CAPTURE_SEAL", 7, BaseTime.AddSeconds(59),
+                new() { ["data"] = new BsonDocument("exclusion", "NONE") }, null, "1.3"))
+            .Append(MatchEnd(matchId, 8)).ToArray();
+
+        var projection = Project(matchId, events, TestPolicy([PhaseA]));
+
+        Assert.Equal(TelemetryCompleteness.Complete, projection.Completeness);
+        Assert.Equal(30m, projection.ObjectiveTimeSeconds);
+        Assert.Equal(100m, projection.SurvivalScore);
+    }
+
+    [Theory, Trait("Category", "M4TeamProfile")]
+    [InlineData("9.9", "AED_V02_WORLD_SAMPLE", null)]
+    [InlineData("1.2", "PHASE_COMPLETED", null)]
+    [InlineData("1.3", "PHASE_COMPLETED", null)]
+    [InlineData("1.3", "AED_V02_WORLD_SAMPLE", null)]
+    [InlineData("1.3", "AED_V02_CAPTURE_EXCLUDED", "DEBUG_GOD_MODE")]
+    [InlineData("1.3", "AED_V02_CAPTURE_SEAL", "DEBUG_GAMEPLAY")]
+    [InlineData("1.3", "AED_V02_CAPTURE_SEAL", null)]
+    public void UnsupportedOrExcludedTelemetry_RemainsInvalid(string schema, string type, string? exclusion)
+    {
+        var matchId = Guid.NewGuid();
+        var data = exclusion is null ? new BsonDocument() : new BsonDocument("exclusion", exclusion);
+        var events = StandardEvents(matchId).Take(4).Append(
+            Event(matchId, type, 5, BaseTime.AddSeconds(50), new() { ["data"] = data }, null, schema))
+            .Append(MatchEnd(matchId, 6)).ToArray();
+
+        var projection = Project(matchId, events, TestPolicy([PhaseA]));
+
+        Assert.Equal(TeamProfileProcessingStatus.Invalid, projection.ProcessingStatus);
+        Assert.Equal("TELEMETRY_INTEGRITY_INVALID", projection.ProcessingReason);
+        Assert.Null(projection.SurvivalScore);
+    }
+
+    [Theory, Trait("Category", "M4TeamProfile")]
+    [InlineData(6, 50)] // A second document claims the seal's sequence.
+    [InlineData(7, 59)] // AED data follows the seal.
+    [InlineData(5, 61)] // The sample's sequence is valid; the seal occurs after the terminal.
+    public void MixedStreamWithInvalidSealOrdering_RemainsInvalid(long sampleSequence, int sealSeconds)
+    {
+        var matchId = Guid.NewGuid();
+        var events = StandardEvents(matchId).Take(4).Append(
+            Event(matchId, "AED_V02_WORLD_SAMPLE", sampleSequence, BaseTime.AddSeconds(45), new(), null, "1.3"))
+            .Append(Event(matchId, "AED_V02_CAPTURE_SEAL", 6, BaseTime.AddSeconds(sealSeconds),
+                new() { ["data"] = new BsonDocument("exclusion", "NONE") }, null, "1.3"))
+            .Append(MatchEnd(matchId, 8)).ToArray();
+
+        var result = Project(matchId, events, TestPolicy([PhaseA]));
+
+        Assert.Equal(TeamProfileProcessingStatus.Invalid, result.ProcessingStatus);
+        Assert.Null(result.SurvivalScore);
     }
 
     [Fact, Trait("Category", "M4TeamProfile")]
@@ -176,6 +244,130 @@ public sealed class TeamProfileTests
     }
 
     [Fact, Trait("Category", "M4TeamProfile")]
+    public async Task CompletedJobRequeue_ReplacesInvalidProjectionFromSameAcceptedSourceAndPinOnce()
+    {
+        await using var fixture = await TeamFixture.CreateAsync();
+        var db = fixture.Db;
+        var matchId = fixture.MatchId;
+        const string pin = "AI_PROFILE_ADMIN_original";
+        var settlement = await db.MatchResults.Include(row => row.Players).SingleAsync();
+        settlement.Outcome = MatchOutcome.LOSE;
+        settlement.RewardStatus = MatchRewardStatus.Completed;
+        settlement.Players.Single().Survived = false;
+        var wallet = new Wallet { Id = Guid.NewGuid(), UserId = fixture.UserId, Balance = 30, UpdatedAt = BaseTime };
+        db.Wallets.Add(wallet);
+        db.MatchRewardGrants.Add(new MatchRewardGrant
+        {
+            Id = Guid.NewGuid(), MatchId = matchId, UserId = fixture.UserId, WalletId = wallet.Id,
+            CurrencyAmount = 30, ExperiencePointsAwarded = 12, ProcessedAtUtc = BaseTime
+        });
+        db.PlayerProfiles.Add(new PlayerProfile
+        {
+            Id = Guid.NewGuid(), UserId = fixture.UserId, DisplayName = "Test player",
+            ExperiencePoints = 12, LifetimeExperiencePoints = 12, CreatedAt = BaseTime, UpdatedAt = BaseTime
+        });
+        var settings = new ProfileTuning(.5m, .5m, .3m, .3m, 0, 200, 5, ["SPRINT"], 120, 900, 3, 8, 30, 14);
+        foreach (var version in new[] { pin, "AI_PROFILE_ADMIN_newer" })
+            db.ProfileTuningVersions.Add(new ProfileTuningVersion
+            {
+                Version = version, Revision = version == pin ? 1 : 2, PublishedByUserId = fixture.UserId,
+                PublishedAtUtc = BaseTime, SettingsJson = JsonSerializer.Serialize(settings)
+            });
+        db.MatchProfileProcessingJobs.Add(new MatchProfileProcessingJob
+            { MatchId = matchId, ProfileTuningVersion = pin, NextAttemptAtUtc = BaseTime });
+        await db.SaveChangesAsync();
+        fixture.Repository.Set(
+        [
+            MatchStart(matchId, 1),
+            Event(matchId, "TEAM_TOOL_LIFECYCLE", 2, BaseTime.AddSeconds(20), new(), null, "1.2"),
+            Event(matchId, "AED_V02_WORLD_SAMPLE", 3, BaseTime.AddSeconds(30), new(), null, "1.3"),
+            Event(matchId, "AED_V02_CAPTURE_SEAL", 4, BaseTime.AddSeconds(59),
+                new() { ["data"] = new BsonDocument("exclusion", "NONE") }, null, "1.3"),
+            Event(matchId, "MATCH_ENDED", 5, BaseTime.AddSeconds(60),
+                new() { ["data"] = new BsonDocument { ["outcome"] = "FAILURE", ["survivorCount"] = 0 } },
+                "TEAM_ELIMINATED")
+        ]);
+        var playerSettings = Options.Create(new PlayerAIProfileSettings());
+        var teamSettings = Options.Create(new TeamProfileSettings());
+        var tuning = new ProfileTuningService(db, playerSettings, teamSettings, TimeProvider.System);
+        await using var services = new ServiceCollection()
+            .AddScoped(_ => new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+                .UseSqlite(db.Database.GetDbConnection()).Options))
+            .AddSingleton<ITelemetryEventRepository>(fixture.Repository)
+            .AddScoped(sp => new ProfileTuningService(sp.GetRequiredService<AppDbContext>(),
+                playerSettings, teamSettings, TimeProvider.System))
+            .BuildServiceProvider();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        async Task ProcessQueuedJob()
+        {
+            using var worker = new MatchProfilePostProcessingWorker(services.GetRequiredService<IServiceScopeFactory>(),
+                TimeProvider.System, NullLogger<MatchProfilePostProcessingWorker>.Instance);
+            await worker.StartAsync(timeout.Token);
+            try
+            {
+                while ((await db.MatchProfileProcessingJobs.AsNoTracking().SingleAsync(timeout.Token)).Status != "COMPLETED")
+                    await Task.Delay(25, timeout.Token);
+            }
+            finally { await worker.StopAsync(CancellationToken.None); }
+        }
+
+        await ProcessQueuedJob();
+        var prior = await db.TeamProfiles.SingleAsync();
+        var source = prior.SourceFingerprint;
+        var expectedProjection = prior.ProjectionFingerprint;
+        // Reproduce the stored pre-fix projection while retaining the same accepted events and original pin.
+        prior.ProcessingStatus = TeamProfileProcessingStatus.Invalid;
+        prior.ProcessingReason = "TELEMETRY_INTEGRITY_INVALID";
+        prior.TelemetryCompleteness = TelemetryCompleteness.Invalid.ToString();
+        prior.SurvivalScore = null;
+        prior.SurvivalStatus = TeamMetricStatus.Invalid;
+        prior.ProjectionFingerprint = new string('A', 64);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var player = await db.PlayerAIProfiles.AsNoTracking().Select(row => new { row.ProfileRevision, row.NoiseScore }).SingleAsync();
+        var contributions = await db.MatchScores.AsNoTracking().OrderBy(row => row.Id)
+            .Select(row => new { row.Id, row.SemanticFingerprint, row.ContributionStatus }).ToArrayAsync();
+        Assert.NotEmpty(contributions);
+
+        var controller = new AdminController(null!, NullLogger<AdminController>.Instance)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity(
+                    [new Claim(ClaimTypes.NameIdentifier, fixture.UserId.ToString()), new Claim(ClaimTypes.Role, "ADMIN")], "test"))
+            } }
+        };
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            Assert.IsType<OkObjectResult>(await controller.ReprocessProfiles(matchId, tuning, timeout.Token));
+            var queued = await db.MatchProfileProcessingJobs.AsNoTracking().SingleAsync();
+            Assert.Equal("PENDING", queued.Status);
+            Assert.Equal(pin, queued.ProfileTuningVersion);
+            await ProcessQueuedJob();
+            var corrected = await db.TeamProfiles.AsNoTracking().SingleAsync();
+            Assert.Equal(2, corrected.ProcessingRevision);
+            Assert.Equal(source, corrected.SourceFingerprint);
+            Assert.Equal(expectedProjection, corrected.ProjectionFingerprint);
+            Assert.Equal(pin, corrected.NormalizationConfigVersion);
+            Assert.Equal(TeamProfileProcessingStatus.Processed, corrected.ProcessingStatus);
+            Assert.Equal(0m, corrected.SurvivalScore);
+            Assert.Equal(TeamMetricStatus.Available, corrected.SurvivalStatus);
+            Assert.Equal(TeamMetricStatus.Invalid, corrected.ObjectiveTimeStatus);
+            Assert.Null(corrected.ObjectiveTimeSeconds);
+            Assert.Null(corrected.TeamPerformanceScore);
+        }
+        Assert.Equal(player, await db.PlayerAIProfiles.AsNoTracking().Select(row => new { row.ProfileRevision, row.NoiseScore }).SingleAsync());
+        Assert.Equal(contributions, await db.MatchScores.AsNoTracking().OrderBy(row => row.Id)
+            .Select(row => new { row.Id, row.SemanticFingerprint, row.ContributionStatus }).ToArrayAsync());
+        Assert.Equal(30, (await db.Wallets.AsNoTracking().SingleAsync()).Balance);
+        Assert.Equal(12, (await db.PlayerProfiles.AsNoTracking().SingleAsync()).ExperiencePoints);
+        Assert.Equal(12, (await db.MatchRewardGrants.AsNoTracking().SingleAsync()).ExperiencePointsAwarded);
+        var unchanged = await db.MatchResults.AsNoTracking().SingleAsync();
+        Assert.Equal(MatchOutcome.LOSE, unchanged.Outcome);
+        Assert.Equal(MatchRewardStatus.Completed, unchanged.RewardStatus);
+    }
+
+    [Fact, Trait("Category", "M4TeamProfile")]
     public async Task ChangedInvalidEvidence_ReplacesOldAvailableProjection()
     {
         await using var fixture = await TeamFixture.CreateAsync();
@@ -281,10 +473,10 @@ public sealed class TeamProfileTests
 
     private static TelemetryEventDocument Event(
         Guid matchId, string type, long sequence, DateTime timestamp,
-        BsonDocument value, string? reason) => new()
+        BsonDocument value, string? reason, string schema = "1.1") => new()
     {
         Id = Guid.NewGuid(), MatchId = matchId, EventType = type, EventSequence = sequence,
-        Ts = timestamp, ValueJson = value, ReasonCode = reason, SchemaVersion = "1.1",
+        Ts = timestamp, ValueJson = value, ReasonCode = reason, SchemaVersion = schema,
         SemanticFingerprint = new string((char)('0' + (int)(sequence % 10)), 64), IngestedAt = BaseTime
     };
 

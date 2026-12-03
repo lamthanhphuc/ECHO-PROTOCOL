@@ -40,7 +40,7 @@ public static class TeamProfileProjector
         }
 
         if (identityConflict || deduplicated.Any(item => item.MatchId != facts.MatchId) ||
-            deduplicated.Any(item => item.SchemaVersion != SchemaVersion) ||
+            deduplicated.Any(item => !HasSupportedSchema(item)) ||
             deduplicated.Any(item => item.UserId.HasValue && !boundUsers.Contains(item.UserId.Value)) ||
             deduplicated.Any(item => item.EventSequence <= 0) ||
             deduplicated.GroupBy(item => item.EventSequence).Any(group => group.Count() > 1) ||
@@ -71,6 +71,18 @@ public static class TeamProfileProjector
                 "MATCH_ABORTED", TelemetryCompleteness.Complete, null,
                 TeamMetricStatus.Unavailable, null, TeamMetricStatus.Unavailable,
                 null, TeamMetricStatus.Unavailable, sourceFingerprint, policy);
+        }
+
+        var aedEvents = deduplicated.Where(item => item.SchemaVersion == "1.3").ToArray();
+        if (aedEvents.Length > 0 &&
+            (aedEvents[^1].EventType != "AED_V02_CAPTURE_SEAL" ||
+             aedEvents.Count(item => item.EventType == "AED_V02_CAPTURE_SEAL") != 1 ||
+             aedEvents[^1].EventSequence >= terminal.EventSequence || aedEvents[^1].Ts > terminal.Ts))
+        {
+            return FinalizeProjection(facts.MatchId, TeamProfileProcessingStatus.Invalid,
+                "TELEMETRY_INTEGRITY_INVALID", TelemetryCompleteness.Invalid, null,
+                TeamMetricStatus.Invalid, null, TeamMetricStatus.Invalid,
+                null, TeamMetricStatus.Invalid, sourceFingerprint, policy);
         }
 
         if (!TryReadInt32(starts[0].ValueJson, "context", "teamSize", out var teamSize) ||
@@ -182,6 +194,18 @@ public static class TeamProfileProjector
         var ticks = intervals.Sum(item => item.End.Ticks - item.Start.Ticks);
         return ((decimal)ticks / TimeSpan.TicksPerSecond, TeamMetricStatus.Available, "AVAILABLE");
     }
+
+    private static bool HasSupportedSchema(TelemetryEventDocument item) =>
+        item.SchemaVersion switch
+        {
+            SchemaVersion => true,
+            "1.2" => TelemetryV12LifecycleValidator.IsLifecycleEvent(item.EventType),
+            "1.3" => TelemetryV13AEDValidator.IsSourceEvent(item.EventType) &&
+                     item.EventType != "AED_V02_CAPTURE_EXCLUDED" &&
+                     (item.EventType != "AED_V02_CAPTURE_SEAL" ||
+                      TryReadString(item.ValueJson, "data", "exclusion", out var exclusion) && exclusion == "NONE"),
+            _ => false
+        };
 
     private static IReadOnlyList<TelemetryEventDocument> Deduplicate(
         IReadOnlyCollection<TelemetryEventDocument> source,
