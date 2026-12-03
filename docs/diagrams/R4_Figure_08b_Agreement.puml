@@ -1,0 +1,42 @@
+@startuml
+title Authentication and legal agreement — 2 of 2
+skinparam shadowing false
+skinparam dpi 150
+hide footbox
+actor Player
+participant AuthScreenController as Screen
+participant FirstTimeAgreementController as Gate
+participant "Backend API" as Api
+participant AuthApiService as Auth
+Screen -> Gate : Require(mainMenuSceneName)
+Gate -> Api : GET /api/agreements/status (Bearer)
+Api --> Gate : accepted flag and current bundle / hash, or error
+alt status unavailable or invalid
+  Gate --> Player : block access and offer retry
+else accepted for current bundle
+  Gate -> Gate : Finish() / load destination
+else current acceptance required
+  opt bundle absent or stale
+    Gate -> Api : GET /api/agreements/documents
+    Api --> Gate : policy documents and content hash, or error
+    break bundle missing or invalid
+      Gate --> Player : keep access blocked and offer retry
+    end
+  end
+  Gate --> Player : show policies and declarations
+  alt Accept selected with required declarations
+    Player -> Gate : Accept()
+    Gate -> Api : POST /api/agreements/accept (Bearer)
+    Api --> Gate : status or error
+    alt server confirms acceptance
+      Gate -> Gate : Finish() / load destination
+    else stale bundle, invalid declarations or request failure
+      Gate --> Player : keep access blocked and offer retry
+    end
+  else Decline selected
+    Player -> Gate : Decline()
+    Gate -> Auth : LogoutLocal()
+    Gate --> Player : return to Login
+  end
+end
+@enduml

@@ -1,0 +1,129 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<mxfile host="app.diagrams.net" agent="Context diagram source" type="device">
+  <diagram id="R3_Context_System" name="Figure 1 - ECHO PROTOCOL System Context">
+    <mxGraphModel dx="1160" dy="890" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1160" pageHeight="890" background="#ffffff">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="sys" value="ECHO&#10;PROTOCOL" style="html=0;whiteSpace=wrap;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#222222;strokeWidth=2;fontFamily=Arial;fontColor=#111111;spacing=3;rounded=0;shape=ellipse;perimeter=ellipsePerimeter;aspect=fixed;fontSize=28;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="465" y="305" width="230" height="230" as="geometry"/>
+        </mxCell>
+        <mxCell id="guest" value="Guest" style="html=0;whiteSpace=wrap;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#222222;strokeWidth=2;fontFamily=Arial;fontColor=#111111;spacing=3;rounded=0;shape=rectangle;fontSize=20;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="12" y="100" width="150" height="110" as="geometry"/>
+        </mxCell>
+        <mxCell id="player" value="Player&#10;(incl. Host)" style="html=0;whiteSpace=wrap;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#222222;strokeWidth=2;fontFamily=Arial;fontColor=#111111;spacing=3;rounded=0;shape=rectangle;fontSize=20;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="12" y="355" width="150" height="112" as="geometry"/>
+        </mxCell>
+        <mxCell id="admin" value="Administrator" style="html=0;whiteSpace=wrap;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#222222;strokeWidth=2;fontFamily=Arial;fontColor=#111111;spacing=3;rounded=0;shape=rectangle;fontSize=20;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="12" y="671" width="150" height="110" as="geometry"/>
+        </mxCell>
+        <mxCell id="photon" value="Photon Cloud&#10;(Fusion/Voice)" style="html=0;whiteSpace=wrap;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#222222;strokeWidth=2;fontFamily=Arial;fontColor=#111111;spacing=3;rounded=0;shape=rectangle;fontSize=20;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="998" y="172" width="150" height="110" as="geometry"/>
+        </mxCell>
+        <mxCell id="payos" value="payOS" style="html=0;whiteSpace=wrap;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#222222;strokeWidth=2;fontFamily=Arial;fontColor=#111111;spacing=3;rounded=0;shape=rectangle;fontSize=20;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="998" y="550" width="150" height="110" as="geometry"/>
+        </mxCell>
+        <mxCell id="flow1" value="" style="edgeStyle=none;rounded=0;endArrow=block;endFill=1;endSize=7;strokeWidth=2;strokeColor=#222222;exitX=1.000000000;exitY=0.227272727;exitPerimeter=0;entryX=0.253090941;entryY=0.065217391;entryPerimeter=0;" edge="1" source="guest" target="sys" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="445" y="125"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="flow1_label" value="C01 Registration requests,&#10;login credentials,&#10;account details" style="text;html=0;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Arial;fontColor=#111111;fontSize=19;spacing=0;" vertex="1" connectable="0" parent="1">
+          <mxGeometry x="165" y="53" width="280" height="72" as="geometry"/>
+        </mxCell>
+        <mxCell id="flow2" value="" style="edgeStyle=none;rounded=0;endArrow=block;endFill=1;endSize=7;strokeWidth=2;strokeColor=#222222;exitX=0.103298096;exitY=0.195652174;exitPerimeter=0;entryX=1.000000000;entryY=0.772727273;entryPerimeter=0;" edge="1" source="sys" target="guest" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="445" y="185"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="flow2_label" value="C02 Account and login&#10;results, public notices" style="text;html=0;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Arial;fontColor=#111111;fontSize=19;spacing=0;" vertex="1" connectable="0" parent="1">
+          <mxGeometry x="165" y="194" width="280" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="flow3" value="" style="edgeStyle=none;rounded=0;endArrow=block;endFill=1;endSize=7;strokeWidth=2;strokeColor=#222222;exitX=1.000000000;exitY=0.223214286;exitPerimeter=0;entryX=0.019747231;entryY=0.360869565;entryPerimeter=0;" edge="1" source="player" target="sys" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="445" y="380"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="flow3_label" value="C03 Login and room requests,&#10;session choices, gameplay /&#10;voice inputs, purchase requests,&#10;own-account data and consent" style="text;html=0;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Arial;fontColor=#111111;fontSize=19;spacing=0;" vertex="1" connectable="0" parent="1">
+          <mxGeometry x="165" y="277" width="280" height="96" as="geometry"/>
+        </mxCell>
+        <mxCell id="flow4" value="" style="edgeStyle=none;rounded=0;endArrow=block;endFill=1;endSize=7;strokeWidth=2;strokeColor=#222222;exitX=0.007619493;exitY=0.586956522;exitPerimeter=0;entryX=1.000000000;entryY=0.758928571;entryPerimeter=0;" edge="1" source="sys" target="player" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="445" y="440"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="flow4_label" value="C04 Login / session status,&#10;mission state, match results&#10;and rewards, purchase results,&#10;inventory status, account data,&#10;received voice, payment status" style="text;html=0;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Arial;fontColor=#111111;fontSize=19;spacing=0;" vertex="1" connectable="0" parent="1">
+          <mxGeometry x="165" y="450" width="280" height="120" as="geometry"/>
+        </mxCell>
+        <mxCell id="flow5" value="" style="edgeStyle=none;rounded=0;endArrow=block;endFill=1;endSize=7;strokeWidth=2;strokeColor=#222222;exitX=1.000000000;exitY=0.218181818;exitPerimeter=0;entryX=0.103298096;entryY=0.804347826;entryPerimeter=0;" edge="1" source="admin" target="sys" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="445" y="695"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="flow5_label" value="C05 Admin login credentials,&#10;queries, credit-grant requests,&#10;permitted changes,&#10;versioned Fixed configurations" style="text;html=0;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Arial;fontColor=#111111;fontSize=19;spacing=0;" vertex="1" connectable="0" parent="1">
+          <mxGeometry x="165" y="590" width="280" height="96" as="geometry"/>
+        </mxCell>
+        <mxCell id="flow6" value="" style="edgeStyle=none;rounded=0;endArrow=block;endFill=1;endSize=7;strokeWidth=2;strokeColor=#222222;exitX=0.253090941;exitY=0.934782609;exitPerimeter=0;entryX=1.000000000;entryY=0.763636364;entryPerimeter=0;" edge="1" source="sys" target="admin" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="445" y="755"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="flow6_label" value="C06 Authentication results,&#10;records, credit-grant and&#10;configuration results, audit&#10;information, Adaptive evidence" style="text;html=0;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Arial;fontColor=#111111;fontSize=19;spacing=0;" vertex="1" connectable="0" parent="1">
+          <mxGeometry x="165" y="766" width="280" height="96" as="geometry"/>
+        </mxCell>
+        <mxCell id="flow7" value="" style="edgeStyle=none;rounded=0;endArrow=block;endFill=1;endSize=7;strokeWidth=2;strokeColor=#222222;exitX=0.859189384;exitY=0.152173913;exitPerimeter=0;entryX=0.000000000;entryY=0.227272727;entryPerimeter=0;" edge="1" source="sys" target="photon" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="715" y="197"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="flow7_label" value="C07 Session registration /&#10;connection requests,&#10;outbound replicated state,&#10;outbound voice" style="text;html=0;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Arial;fontColor=#111111;fontSize=19;spacing=0;" vertex="1" connectable="0" parent="1">
+          <mxGeometry x="717" y="94" width="280" height="96" as="geometry"/>
+        </mxCell>
+        <mxCell id="flow8" value="" style="edgeStyle=none;rounded=0;endArrow=block;endFill=1;endSize=7;strokeWidth=2;strokeColor=#222222;exitX=0.000000000;exitY=0.772727273;exitPerimeter=0;entryX=0.977647828;entryY=0.352173913;entryPerimeter=0;" edge="1" source="photon" target="sys" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="715" y="257"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="flow8_label" value="C08 Session information,&#10;connection events, incoming&#10;replicated state and voice" style="text;html=0;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Arial;fontColor=#111111;fontSize=19;spacing=0;" vertex="1" connectable="0" parent="1">
+          <mxGeometry x="717" y="266" width="280" height="72" as="geometry"/>
+        </mxCell>
+        <mxCell id="flow9" value="" style="edgeStyle=none;rounded=0;endArrow=block;endFill=1;endSize=7;strokeWidth=2;strokeColor=#222222;exitX=0.973414177;exitY=0.660869565;exitPerimeter=0;entryX=0.000000000;entryY=0.227272727;entryPerimeter=0;" edge="1" source="sys" target="payos" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="715" y="575"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="flow9_label" value="C09 Payment / checkout&#10;requests, status queries" style="text;html=0;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Arial;fontColor=#111111;fontSize=19;spacing=0;" vertex="1" connectable="0" parent="1">
+          <mxGeometry x="717" y="523" width="280" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="flow10" value="" style="edgeStyle=none;rounded=0;endArrow=block;endFill=1;endSize=7;strokeWidth=2;strokeColor=#222222;exitX=0.000000000;exitY=0.772727273;exitPerimeter=0;entryX=0.836781161;entryY=0.869565217;entryPerimeter=0;" edge="1" source="payos" target="sys" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="715" y="635"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="flow10_label" value="C10 Checkout data,&#10;payment-status notifications" style="text;html=0;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Arial;fontColor=#111111;fontSize=19;spacing=0;" vertex="1" connectable="0" parent="1">
+          <mxGeometry x="717" y="645" width="280" height="48" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

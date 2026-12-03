@@ -1,0 +1,74 @@
+@startuml
+title Core Backend services
+skinparam shadowing false
+skinparam dpi 150
+skinparam classAttributeIconSize 0
+skinparam linetype polyline
+hide empty members
+hide circle
+set separator none
+package "EchoProtocol.Api.Services" {
+class MatchAuthorityService {
+  ' + BindPlayerAsync(Guid hostUserId, Guid matchId, BindMatchPlayerRequest request, CancellationToken cancellationToken): Task<ServiceResult<MatchPlayerBindingResponse>>
+  + BindPlayerAsync(…): Task<ServiceResult<MatchPlayerBindingResponse>>
+  ' + TakeoverAsync(Guid newHostUserId, Guid matchId, TakeoverMatchAuthorityRequest request, CancellationToken cancellationToken): Task<ServiceResult<MatchAuthorityResponse>>
+  + TakeoverAsync(…): Task<ServiceResult<MatchAuthorityResponse>>
+}
+class MatchResultService {
+  ' + SubmitAsync( Guid hostUserId, Guid matchId, SubmitMatchResultRequest request, CancellationToken cancellationToken = default): Task<ServiceResult<MatchResultResponse>>
+  + SubmitAsync(…): Task<ServiceResult<MatchResultResponse>>
+  ' + RecoverAsync(Guid adminId, Guid matchId, SubmitMatchResultRequest request, DateTime endedAtUtc, string reason, CancellationToken ct): Task<ServiceResult<MatchResultResponse>>
+  + RecoverAsync(…): Task<ServiceResult<MatchResultResponse>>
+}
+class RewardService {
+  ' + GetForUserAsync( Guid matchId, Guid userId, CancellationToken cancellationToken = default): Task<ServiceResult<RewardMeResponse>>
+  + GetForUserAsync(…): Task<ServiceResult<RewardMeResponse>>
+}
+class PurchaseService {
+  ' + PurchaseAsync( Guid userId, PurchaseRequest request, CancellationToken cancellationToken = default): Task<ServiceResult<PurchaseResponse>>
+  + PurchaseAsync(…): Task<ServiceResult<PurchaseResponse>>
+}
+class PaymentWebhookService {
+  ' + ProcessVerifiedAsync( NormalizedPaymentProviderEvent paymentEvent, CancellationToken cancellationToken = default): Task<ServiceResult<PaymentWebhookResponse>>
+  + ProcessVerifiedAsync(…): Task<ServiceResult<PaymentWebhookResponse>>
+}
+class PaymentFulfillmentService {
+  ' + FulfillAsync( Guid paymentOrderId, CancellationToken cancellationToken = default): Task<ServiceResult<PaymentFulfillmentResponse>>
+  + FulfillAsync(…): Task<ServiceResult<PaymentFulfillmentResponse>>
+}
+class RemoteFixedBalanceAdminService {
+  ' + ActivateVersionAsync( Guid adminUserId, string version, ChangeRemoteFixedActivationRequest request, CancellationToken ct): Task<ServiceResult<RemoteFixedActivationResponse>>
+  + ActivateVersionAsync(…): Task<ServiceResult<RemoteFixedActivationResponse>>
+}
+class AEDV02DecisionService {
+  ' + ConfirmAsync(Guid caller, Guid matchId, Guid decisionId, AEDV02ReceiptRequest receipt, CancellationToken ct = default): Task<ServiceResult<AEDV02DecisionResult>>
+  + ConfirmAsync(…): Task<ServiceResult<AEDV02DecisionResult>>
+  ' + AbortAsync(Guid caller, Guid matchId, Guid decisionId, CancellationToken ct = default, bool mayHaveCommitted = false): Task<ServiceResult<AEDV02DecisionResult>>
+  + AbortAsync(…): Task<ServiceResult<AEDV02DecisionResult>>
+}
+}
+package "EchoProtocol.Api.Services.Interfaces" {
+  interface IMatchAuthorityService
+  interface IMatchResultService
+  interface IPaymentFulfillmentService
+}
+class "AppDbContext" as AppDbContext <<EchoProtocol.Api.Data>>
+MatchAuthorityService ..|> IMatchAuthorityService
+MatchResultService ..|> IMatchResultService
+PaymentFulfillmentService ..|> IPaymentFulfillmentService
+PaymentWebhookService ..> IPaymentFulfillmentService : requests fulfillment
+MatchResultService ..> AppDbContext
+PaymentFulfillmentService ..> AppDbContext
+AEDV02DecisionService ..> AppDbContext
+MatchAuthorityService -[hidden]down-> MatchResultService
+MatchResultService -[hidden]down-> RewardService
+RewardService -[hidden]down-> PurchaseService
+PaymentWebhookService -[hidden]down-> PaymentFulfillmentService
+PaymentFulfillmentService -[hidden]down-> RemoteFixedBalanceAdminService
+RemoteFixedBalanceAdminService -[hidden]down-> AEDV02DecisionService
+MatchAuthorityService -[hidden]right-> PaymentWebhookService
+legend bottom
+  Complete declaration parameters are preserved in the source.
+  Dashed arrows show selected implementation or usage dependencies.
+end legend
+@enduml

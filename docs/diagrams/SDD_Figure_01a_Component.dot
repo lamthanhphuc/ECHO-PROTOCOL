@@ -1,0 +1,34 @@
+// Council 1.1: frozen 85e420d3; component-specific recorded deployment; no fresh runtime claim.
+// Pinned source 9b2d9df28e52bf1bc4cde7836d243629d09aafcb; selected design view.
+// ECHO PROTOCOL SDD | 55b22eaf980bb3ab3869929c26f2848b217352de
+// Adapted from Diagram/SDD/Figure_01_Overall_System_Architecture - Sao chep (2).mmd; verified with Caddyfile, Compose, API controllers and Registration v2. Host and client are roles, not separately deployed game services.
+digraph G {
+ graph [rankdir=TB, bgcolor="white", pad=0.15, nodesep=0.28, ranksep=0.48, fontname="Arial", fontsize=13, splines=polyline, outputorder=edgesfirst, newrank=true];
+ node [shape=box, style=filled, fillcolor="#F8FAFC", color="#43536A", fontname="Arial", fontsize=13, margin="0.12,0.08"];
+ edge [color="#536276", fontname="Arial", fontsize=11, arrowsize=0.65];
+
+ guest [label="Guest / Player / Administrator\nWeb access by role"];
+ player [shape=component,label="«component»\nUnity Windows client (1–4 in match)\nGuest: login / legal gate\nPlayer / Host: gameplay\nHost: StateAuthority; Client: input/presentation"];
+ fusion [shape=component,label="«external component»\nPhoton Cloud: Fusion / Realtime"];
+ voice [shape=component,label="«external component»\nPhoton Cloud: Voice"];
+ browser [label="Browser\nPublic / Player / Admin"];
+ web [shape=component,label="«component»\nNext.js Web / BFF\nServer-side API integration"];
+ api [shape=component,label="«component»\nASP.NET Core API\nIdentity, match, economy, AED"];
+ pg [shape=cylinder,label="«datastore»\nPostgreSQL\nRelational state / ledgers"];
+ mongo [shape=cylinder,label="«datastore»\nMongoDB\nAccepted telemetry"];
+ pay [shape=component,label="«external component»\npayOS"];
+ guest -> browser [label="input / presentation"];
+ {rank=same; player;browser}
+ {rank=same; fusion;voice;web}
+ {rank=same; pg;mongo;pay}
+ player -> fusion [label="Fusion SDK\nasync state / RPC",dir=both];
+ player -> voice [label="Voice SDK\nasync audio",dir=both];
+ browser -> web [label="HTTPS\nsync",dir=both];
+ player -> api [label="HTTPS / JSON; JWT (sync)\nmatch, economy, AED, telemetry",dir=both];
+ web -> api [label="HTTP REST / JSON\nserver-side; sync",dir=both];
+ api -> pg [label="EF Core / Npgsql\nSQL (request/response)",dir=both];
+ api -> mongo [label="MongoDB driver\nbatch / query (request/response)",dir=both];
+ api -> pay [label="HTTPS checkout\nsync"];
+ pay -> api [label="HTTPS signed webhook\nasync",constraint=false];
+
+}

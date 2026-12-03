@@ -1,0 +1,49 @@
+// Pinned source 9b2d9df28e52bf1bc4cde7836d243629d09aafcb; selected design view.
+// ECHO PROTOCOL SDD 2026-11-27.2; inspected 55b22eaf980bb3ab3869929c26f2848b217352de
+// Adapted Figure_20_Match_Result_Reward_LTP.mmd; MatchResultsController, MatchResultService, RewardService.
+digraph Sequence {
+graph [layout=neato, overlap=true, splines=line, bgcolor=white, dpi=240, pad=0.10, outputorder=edgesfirst];
+node [fontname="Arial", fontsize=10, margin="0.06,0.03", color="#384b5b", fontcolor="#15232e"];
+edge [color="#394c5c", arrowsize=0.60, penwidth=0.9];
+a0 [shape=box,style=filled,fillcolor="#E8EEF3",width=1.62,height=0.45,fixedsize=true,pos="0,0!",label="Host / result\noutbox",fontsize=10.5];
+a1 [shape=box,style=filled,fillcolor="#E8EEF3",width=1.62,height=0.45,fixedsize=true,pos="128,0!",label="Result API",fontsize=10.5];
+a2 [shape=box,style=filled,fillcolor="#E8EEF3",width=1.62,height=0.45,fixedsize=true,pos="256,0!",label="Services /\nPostgreSQL",fontsize=10.5];
+a3 [shape=box,style=filled,fillcolor="#E8EEF3",width=1.62,height=0.45,fixedsize=true,pos="384,0!",label="Player result UI",fontsize=10.5];
+s0 [shape=point,width=0.001,label="",style=invis,pos="0,-66!"]; t0 [shape=point,width=0.001,label="",style=invis,pos="128,-66!"];
+s0 -> t0 [style=solid];
+l0 [shape=box,style=filled,fillcolor=white,color=white,penwidth=0,margin="0.01,0.01",label="PUT result (match,\nterminal outcome,\nroster)",pos="64.0,-43!",fontsize=10];
+s1 [shape=point,width=0.001,label="",style=invis,pos="128,-110!"]; t1 [shape=point,width=0.001,label="",style=invis,pos="256,-110!"];
+s1 -> t1 [style=solid];
+l1 [shape=box,style=filled,fillcolor=white,color=white,penwidth=0,margin="0.01,0.01",label="MatchResultService.SubmitAsync",pos="192.0,-99!",fontsize=10];
+s2 [shape=point,width=0.001,label="",style=invis,pos="256,-165!"]; t2 [shape=point,width=0.001,label="",style=invis,pos="128,-165!"];
+s2 -> t2 [style=dashed];
+l2 [shape=box,style=filled,fillcolor=white,color=white,penwidth=0,margin="0.01,0.01",label="Accepted new / exact\nreplay, or rejection",pos="192.0,-148!",fontsize=10];
+s3 [shape=point,width=0.001,label="",style=invis,pos="128,-220!"]; t3 [shape=point,width=0.001,label="",style=invis,pos="256,-220!"];
+s3 -> t3 [style=solid];
+l3 [shape=box,style=filled,fillcolor=white,color=white,penwidth=0,margin="0.01,0.01",label="Accepted result only:\nprofile post-processing",pos="192.0,-203!",fontsize=10];
+s4 [shape=point,width=0.001,label="",style=invis,pos="128,-264!"]; t4 [shape=point,width=0.001,label="",style=invis,pos="256,-264!"];
+s4 -> t4 [style=solid];
+l4 [shape=box,style=filled,fillcolor=white,color=white,penwidth=0,margin="0.01,0.01",label="RewardService.ProcessAsync\n(versioned mode policy)",pos="192.0,-253!",fontsize=10];
+s5 [shape=point,width=0.001,label="",style=invis,pos="256,-319!"]; t5 [shape=point,width=0.001,label="",style=invis,pos="128,-319!"];
+s5 -> t5 [style=dashed];
+l5 [shape=box,style=filled,fillcolor=white,color=white,penwidth=0,margin="0.01,0.01",label="Completed or pending\n(no duplicate grant)",pos="192.0,-302!",fontsize=10];
+s6 [shape=point,width=0.001,label="",style=invis,pos="128,-374!"]; t6 [shape=point,width=0.001,label="",style=invis,pos="0,-374!"];
+s6 -> t6 [style=dashed];
+l6 [shape=box,style=filled,fillcolor=white,color=white,penwidth=0,margin="0.01,0.01",label="Accepted new / replay;\nreward status or error",pos="64.0,-357!",fontsize=10];
+s7 [shape=point,width=0.001,label="",style=invis,pos="384,-418!"]; t7 [shape=point,width=0.001,label="",style=invis,pos="128,-418!"];
+s7 -> t7 [style=solid];
+l7 [shape=box,style=filled,fillcolor=white,color=white,penwidth=0,margin="0.01,0.01",label="GET reward/me (Bearer)",pos="256.0,-407!",fontsize=10];
+s8 [shape=point,width=0.001,label="",style=invis,pos="128,-462!"]; t8 [shape=point,width=0.001,label="",style=invis,pos="256,-462!"];
+s8 -> t8 [style=solid];
+l8 [shape=box,style=filled,fillcolor=white,color=white,penwidth=0,margin="0.01,0.01",label="GetForUserAsync (owner)",pos="192.0,-451!",fontsize=10];
+s9 [shape=point,width=0.001,label="",style=invis,pos="256,-517!"]; t9 [shape=point,width=0.001,label="",style=invis,pos="128,-517!"];
+s9 -> t9 [style=dashed];
+l9 [shape=box,style=filled,fillcolor=white,color=white,penwidth=0,margin="0.01,0.01",label="Confirmed grant or\npending",pos="192.0,-500!",fontsize=10];
+s10 [shape=point,width=0.001,label="",style=invis,pos="128,-561!"]; t10 [shape=point,width=0.001,label="",style=invis,pos="384,-561!"];
+s10 -> t10 [style=dashed];
+l10 [shape=box,style=filled,fillcolor=white,color=white,penwidth=0,margin="0.01,0.01",label="Display confirmed reward or Pending",pos="256.0,-550!",fontsize=10];
+z0 [shape=point,width=0.001,label="",style=invis,pos="0,-579!"]; a0 -> z0 [style=dashed,arrowhead=none,color="#a3adb5",penwidth=0.7];
+z1 [shape=point,width=0.001,label="",style=invis,pos="128,-579!"]; a1 -> z1 [style=dashed,arrowhead=none,color="#a3adb5",penwidth=0.7];
+z2 [shape=point,width=0.001,label="",style=invis,pos="256,-579!"]; a2 -> z2 [style=dashed,arrowhead=none,color="#a3adb5",penwidth=0.7];
+z3 [shape=point,width=0.001,label="",style=invis,pos="384,-579!"]; a3 -> z3 [style=dashed,arrowhead=none,color="#a3adb5",penwidth=0.7];
+}

@@ -1,0 +1,47 @@
+// Pinned source 9b2d9df28e52bf1bc4cde7836d243629d09aafcb; selected design view.
+// ECHO PROTOCOL SDD 2026-11-27.2; inspected 55b22eaf980bb3ab3869929c26f2848b217352de
+// Adapted Figure_09_Host_Start_Match_Sequence.mmd and Figure_19_PreMatch_Adaptive_Candidate_LTP.mmd; LobbyManager.Start flow.
+digraph Sequence {
+graph [layout=neato, overlap=true, splines=line, bgcolor=white, dpi=240, pad=0.10, outputorder=edgesfirst];
+node [fontname="Arial", fontsize=10, margin="0.06,0.03", color="#384b5b", fontcolor="#15232e"];
+edge [color="#394c5c", arrowsize=0.60, penwidth=0.9];
+a0 [shape=box,style=filled,fillcolor="#E8EEF3",width=1.62,height=0.45,fixedsize=true,pos="0,0!",label="Host / LobbyManager",fontsize=10.5];
+a1 [shape=box,style=filled,fillcolor="#E8EEF3",width=1.62,height=0.45,fixedsize=true,pos="128,0!",label="Authority runtime",fontsize=10.5];
+a2 [shape=box,style=filled,fillcolor="#E8EEF3",width=1.62,height=0.45,fixedsize=true,pos="256,0!",label="Backend API",fontsize=10.5];
+a3 [shape=box,style=filled,fillcolor="#E8EEF3",width=1.62,height=0.45,fixedsize=true,pos="384,0!",label="Fusion Runner",fontsize=10.5];
+s0 [shape=point,width=0.001,label="",style=invis,pos="0,-66!"]; t0 [shape=point,width=0.001,label="",style=invis,pos="128,-66!"];
+s0 -> t0 [style=solid];
+l0 [shape=box,style=filled,fillcolor=white,color=white,penwidth=0,margin="0.01,0.01",label="TryStartMatch: validate\nhost, readiness, unique\nroster",pos="64.0,-43!",fontsize=10];
+s1 [shape=point,width=0.001,label="",style=invis,pos="128,-121!"]; t1 [shape=point,width=0.001,label="",style=invis,pos="256,-121!"];
+s1 -> t1 [style=solid];
+l1 [shape=box,style=filled,fillcolor=white,color=white,penwidth=0,margin="0.01,0.01",label="Prepare authority and\nbalance context",pos="192.0,-104!",fontsize=10];
+s2 [shape=point,width=0.001,label="",style=invis,pos="256,-176!"]; t2 [shape=point,width=0.001,label="",style=invis,pos="128,-176!"];
+s2 -> t2 [style=dashed];
+l2 [shape=box,style=filled,fillcolor=white,color=white,penwidth=0,margin="0.01,0.01",label="Locked compatible config;\nSalvageRulesVersion",pos="192.0,-159!",fontsize=10];
+s3 [shape=point,width=0.001,label="",style=invis,pos="128,-242!"]; t3 [shape=point,width=0.001,label="",style=invis,pos="256,-242!"];
+s3 -> t3 [style=solid];
+l3 [shape=box,style=filled,fillcolor=white,color=white,penwidth=0,margin="0.01,0.01",label="If eligible Adaptive:\nscenario/resolve +\nV0.2 pre-match approval",pos="192.0,-219!",fontsize=10];
+s4 [shape=point,width=0.001,label="",style=invis,pos="256,-297!"]; t4 [shape=point,width=0.001,label="",style=invis,pos="128,-297!"];
+s4 -> t4 [style=dashed];
+l4 [shape=box,style=filled,fillcolor=white,color=white,penwidth=0,margin="0.01,0.01",label="Candidate, Fixed\nfallback or rejection",pos="192.0,-280!",fontsize=10];
+s5 [shape=point,width=0.001,label="",style=invis,pos="0,-363!"]; t5 [shape=point,width=0.001,label="",style=invis,pos="128,-363!"];
+s5 -> t5 [style=solid];
+l5 [shape=box,style=filled,fillcolor=white,color=white,penwidth=0,margin="0.01,0.01",label="Revalidate committed\nroster and loading\nattempt",pos="64.0,-340!",fontsize=10];
+s6 [shape=point,width=0.001,label="",style=invis,pos="128,-418!"]; t6 [shape=point,width=0.001,label="",style=invis,pos="256,-418!"];
+s6 -> t6 [style=solid];
+l6 [shape=box,style=filled,fillcolor=white,color=white,penwidth=0,margin="0.01,0.01",label="POST start-v2\n(locked roster/config)",pos="192.0,-401!",fontsize=10];
+s7 [shape=point,width=0.001,label="",style=invis,pos="256,-473!"]; t7 [shape=point,width=0.001,label="",style=invis,pos="128,-473!"];
+s7 -> t7 [style=dashed];
+l7 [shape=box,style=filled,fillcolor=white,color=white,penwidth=0,margin="0.01,0.01",label="Accepted start or\nconflict",pos="192.0,-456!",fontsize=10];
+s8 [shape=point,width=0.001,label="",style=invis,pos="0,-517!"]; t8 [shape=point,width=0.001,label="",style=invis,pos="384,-517!"];
+s8 -> t8 [style=solid];
+l8 [shape=box,style=filled,fillcolor=white,color=white,penwidth=0,margin="0.01,0.01",label="Close room to new joins; load selected scene",pos="192.0,-506!",fontsize=10];
+s9 [shape=point,width=0.001,label="",style=invis,pos="384,-561!"]; t9 [shape=point,width=0.001,label="",style=invis,pos="0,-561!"];
+s9 -> t9 [style=dashed];
+l9 [shape=box,style=filled,fillcolor=white,color=white,penwidth=0,margin="0.01,0.01",label="Scene initialized / failure",pos="192.0,-550!",fontsize=10];
+n10 [shape=box,style="rounded,filled",fillcolor="#F5F5F5",color="#888888",pos="192.0,-608!",label="[Accepted start] release only after valid scene/player initialization.\n[Conflict / load failure] abort or recover; no fabricated result.",fontsize=10];
+z0 [shape=point,width=0.001,label="",style=invis,pos="0,-634!"]; a0 -> z0 [style=dashed,arrowhead=none,color="#a3adb5",penwidth=0.7];
+z1 [shape=point,width=0.001,label="",style=invis,pos="128,-634!"]; a1 -> z1 [style=dashed,arrowhead=none,color="#a3adb5",penwidth=0.7];
+z2 [shape=point,width=0.001,label="",style=invis,pos="256,-634!"]; a2 -> z2 [style=dashed,arrowhead=none,color="#a3adb5",penwidth=0.7];
+z3 [shape=point,width=0.001,label="",style=invis,pos="384,-634!"]; a3 -> z3 [style=dashed,arrowhead=none,color="#a3adb5",penwidth=0.7];
+}

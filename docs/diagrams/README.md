@@ -1,0 +1,15 @@
+# Academic diagram sources
+
+These diagram sources accompany the Council 1.1 reports. The frozen software version is `85e420d393357b2c6ce4bef763ec1728faaf39ca`. Some diagrams describe an earlier design or code snapshot. The Diagram Register records the source baseline and the evidence for each figure. The submission documents and canonical workbook revisions remain on Drive. The two XLSX files in [docs/testing](../testing) are byte-exact snapshots of the Report 5 Test Cases and Unit Test workbooks.
+
+| Source | Reproduction | Export evidence |
+| --- | --- | --- |
+| `.puml` | PlantUML 1.2026.10 on Java 21. Use `java -jar plantuml.jar -charset UTF-8 -tpng FILE.puml` and `-tsvg` for SVG. | The exports dated 2026-12-03 match the embedded images recorded in the Diagram Register. |
+| `SDD_Figure_*.dot` | Graphviz. Use `dot -Gdpi=220 -Tpng FILE.dot -o FILE.png` and `-Tsvg` for SVG. Use `neato -n2` in place of `dot` for Match Initialization and Result Reward. | The Phase 2 archive dated 2026-12-02 retains the matched PNG and SVG exports. Use the original font and Graphviz renderer to reproduce bytes. The earlier independent renderer recorded in the review was Graphviz 2.42.4. |
+| `.drawio` | Open the editable master in diagrams.net and export the page identified in the Diagram Register. The recovered R1 and SDD pages retain their original page IDs. | Some historical figures have no recorded renderer version or exact native re-export. |
+| `Report3/R3_StateMachine_19_AED_Effect.drawio` | Run `python Report3/render_aed.py OUTPUT_DIR` from this directory with Python 3.12, Pillow 13.0.0 and Windows Arial and Arial Bold. | Reproduced the 2026-12-03 PNGs and SVGs for Figures 19(a–c) byte for byte. |
+| `RC_Figure_01_Evaluation_Design.mmd` | Open the original Mermaid flowchart and render with a Mermaid renderer. | The stored PNG matches the Research report. The original Mermaid renderer version was unrecorded. |
+
+The original source of SDD Figure 4 was unavailable at correction time. Its PlantUML file is the reconstructed replacement. The SDD class and authentication panels are the corrected sources for the current report. `R4_Recovered_Embedded_Pages.drawio` and `Shared/R1_Core_Gameplay_Loop.drawio` contain selected original pages from the editable XML embedded in the Report 1 gameplay-loop PNG.
+
+The selected table and foreign-key registers describe the historical Phase 2 scope. The current schema source is the Backend model and migrations. The implementation annex is [Traceability-Delta.csv](../Traceability-Delta.csv). A source path or an export hash alone does not establish human PR review, release qualification or formal acceptance.

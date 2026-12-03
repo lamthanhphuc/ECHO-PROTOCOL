@@ -1,0 +1,46 @@
+Dependent	Principal	Foreign key	Dependent per principal	Principal per dependent	Verified snapshot locus
+RefreshSessions	Users	UserId	0..*	1	L3824 ff.
+UserAgreementAcceptances	Users	UserId	0..*	1	L3937 ff.
+PlayerProfiles	Users	UserId	0..1	1	L3777 ff.
+Wallets	Users	UserId	0..1	1	L3946 ff.
+WalletTransactions	Wallets	WalletId	0..*	1	L3957 ff.
+PurchaseTransactions	ShopItems	ShopItemId	0..*	1	L3797 ff.
+PurchaseTransactions	Users	UserId	0..*	1	L3797 ff.
+PurchaseTransactions	WalletTransactions	WalletTransactionId	0..1	1	L3797 ff.
+InventoryItems	PurchaseTransactions	PurchaseId	0..1	0..1	L3545 ff.
+InventoryItems	ShopItems	ShopItemId	0..*	1	L3545 ff.
+InventoryItems	Users	UserId	0..*	1	L3545 ff.
+PlayerLoadoutItems	Users	UserId	0..*	1	L3757 ff.
+PlayerLoadoutItems	InventoryItems	UserId, InventoryItemId	0..1	1	L3757 ff.
+ProgressionCosmeticGrants	Users	UserId	0..*	1	L3788 ff.
+MatchAuthorityBindings	RemoteFixedBalanceVersions	BalanceVersion	0..*	0..1	L3571 ff.
+MatchAuthorityBindings	Users	HostUserId	0..*	1	L3571 ff.
+MatchAuthorityBindings	RoomSessions	RoomSessionId	0..*	0..1	L3571 ff.
+MatchPlayerBindings	MatchAuthorityBindings	MatchId	0..*	1	L3592 ff.
+MatchPlayerBindings	Users	UserId	0..*	1	L3592 ff.
+MatchResults	MatchAuthorityBindings	MatchId	0..1	1	L3611 ff.
+MatchResults	Users	SubmittedByUserId	0..*	1	L3611 ff.
+MatchResultPlayers	MatchResults	MatchId	0..*	1	L3630 ff.
+MatchResultPlayers	MatchPlayerBindings	MatchId, UserId	0..1	1	L3630 ff.
+MatchRewardGrants	Wallets	WalletId	0..*	1	L3650 ff.
+MatchRewardGrants	MatchResultPlayers	MatchId, UserId	0..1	1	L3650 ff.
+PaymentOrders	Users	UserId	0..*	1	L3725 ff.
+PaymentCheckouts	PaymentOrders	PaymentOrderId	0..1	1	L3689 ff.
+PaymentProviderEvents	PaymentOrders	PaymentOrderId	0..*	0..1	L3736 ff.
+PaymentFulfillments	InventoryItems	InventoryItemId	0..*	0..1	L3700 ff.
+PaymentFulfillments	PaymentOrders	PaymentOrderId	0..1	1	L3700 ff.
+PaymentFulfillments	WalletTransactions	WalletTransactionId	0..1	0..1	L3700 ff.
+PlayerAIProfiles	Users	UserId	0..1	1	L3746 ff.
+TeamProfiles	MatchResults	MatchId	0..1	1	L3926 ff.
+AEDV02Decisions	MatchAuthorityBindings	MatchId	0..*	1	L3471 ff.
+AEDV02VerifiedSources	MatchAuthorityBindings	MatchId	0..*	1	L3495 ff.
+SalvageCheckpoints	MatchAuthorityBindings	MatchId	0..1	1	L3835 ff.
+MatchScores	PlayerAIProfiles	ProfileLineageId	0..*	1	L3669 ff.
+MatchScores	MatchResultPlayers	MatchId, UserId	0..*	1	L3669 ff.
+AdaptiveInputSnapshots	MatchAuthorityBindings	MatchId	0..*	1	L3504 ff.
+ScenarioDecisions	Users	HostUserId	0..*	1	L3882 ff.
+ScenarioDecisions	MatchAuthorityBindings	MatchId	0..*	1	L3882 ff.
+ScenarioDecisions	AdaptiveInputSnapshots	SnapshotId	0..1	1	L3882 ff.
+ScenarioDecisions	ScenarioConfigs	ScenarioConfigId, ScenarioConfigVersion	0..*	1	L3882 ff.
+ScenarioApplyReceipts	ScenarioDecisions	DecisionId	0..1	1	L3865 ff.
+ScenarioApplyReceipts	Users	ReportedByUserId	0..*	1	L3865 ff.

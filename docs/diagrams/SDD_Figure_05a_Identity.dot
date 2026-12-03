@@ -1,0 +1,15 @@
+// Council 1.1: numeric multiplicities verified against candidate Backend src model snapshot; no schema change.
+// Pinned source 9b2d9df28e52bf1bc4cde7836d243629d09aafcb; selected design view.
+digraph G { graph [rankdir=LR,bgcolor=white,pad=.1,nodesep=.18,ranksep=.38,splines=polyline,outputorder=edgesfirst]; node [shape=plain,fontname=Arial,fontsize=12]; edge [color="#536775",arrowsize=.65];
+"Users" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>Users</B></TD></TR><TR><TD ALIGN="LEFT">PK Id</TD></TR></TABLE>>];
+"RefreshSessions" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>RefreshSessions</B></TD></TR><TR><TD ALIGN="LEFT">PK Id</TD></TR><TR><TD ALIGN="LEFT">FK UserId</TD></TR></TABLE>>];
+"UserAgreementAcceptances" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>UserAgreementAcceptances</B></TD></TR><TR><TD ALIGN="LEFT">PK UserId, BundleVersion</TD></TR><TR><TD ALIGN="LEFT">FK UserId</TD></TR></TABLE>>];
+"PlayerProfiles" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>PlayerProfiles</B></TD></TR><TR><TD ALIGN="LEFT">PK Id</TD></TR><TR><TD ALIGN="LEFT">FK UserId</TD></TR></TABLE>>];
+"Wallets" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>Wallets</B></TD></TR><TR><TD ALIGN="LEFT">PK Id</TD></TR><TR><TD ALIGN="LEFT">FK UserId</TD></TR></TABLE>>];
+"ProgressionCosmeticGrants" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>ProgressionCosmeticGrants</B></TD></TR><TR><TD ALIGN="LEFT">PK UserId, RewardKey</TD></TR><TR><TD ALIGN="LEFT">FK UserId</TD></TR></TABLE>>];
+"RefreshSessions" -> "Users" [taillabel="0..*", headlabel="1", labeldistance=1.5, labelangle=28, labelfontname="Arial", labelfontsize=11]; // UserId; L3824 ff.
+"UserAgreementAcceptances" -> "Users" [taillabel="0..*", headlabel="1", labeldistance=1.5, labelangle=28, labelfontname="Arial", labelfontsize=11]; // UserId; L3937 ff.
+"PlayerProfiles" -> "Users" [taillabel="0..1", headlabel="1", labeldistance=1.5, labelangle=28, labelfontname="Arial", labelfontsize=11]; // UserId; L3777 ff.
+"Wallets" -> "Users" [taillabel="0..1", headlabel="1", labeldistance=1.5, labelangle=28, labelfontname="Arial", labelfontsize=11]; // UserId; L3946 ff.
+"ProgressionCosmeticGrants" -> "Users" [taillabel="0..*", headlabel="1", labeldistance=1.5, labelangle=28, labelfontname="Arial", labelfontsize=11]; // UserId; L3788 ff.
+}

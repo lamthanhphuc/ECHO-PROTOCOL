@@ -1,0 +1,48 @@
+@startuml
+title Gameplay and network authority
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam dpi 145
+hide empty members
+package "EchoProtocol.Networking" {
+  class LobbyManager {
+    +CreateRoom(roomName: string, maxPlayers: int = 4): void
+    +JoinRoom(roomName: string): void
+    +SetReady(isReady: bool): void
+    +TryStartMatch(): bool
+  }
+  class LobbyPlayerState {
+    +IsReady: NetworkBool {get; private set}
+    +BackendUserId: NetworkString<_64> {get; private set}
+    +Disconnected: NetworkBool {get; private set}
+  }
+  class NetworkMatchState {
+    +CurrentPhase: NetworkMatchPhase {get; private set}
+    +AEDV02PlanRevision: int {get; private set}
+    +TryCommitV02Authoritative(request: AEDV02DecisionRequestDto, approval: AEDV02DecisionResultDto, out reason: string): bool
+    -TryFloodedExit(actor: PlayerRef): void
+  }
+  class NetworkPlayerLifeState {
+    +Status: NetworkPlayerLifeStatus {get; private set}
+    +CanBeRevived: bool {get}
+  }
+}
+package "EchoProtocol.Networking.Authority" {
+  class MatchAuthorityRuntime {
+    +TryResolveVerifiedBackendUserId(player: PlayerRef, out userId: string): bool
+  }
+}
+class "Fusion.NetworkBehaviour" as FusionBehaviour
+LobbyPlayerState --|> FusionBehaviour
+NetworkMatchState --|> FusionBehaviour
+NetworkPlayerLifeState --|> FusionBehaviour
+LobbyManager ..> LobbyPlayerState : ready / saved identity
+LobbyManager ..> MatchAuthorityRuntime : bound roster and start
+NetworkMatchState ..> NetworkPlayerLifeState : living actor and escape
+NetworkMatchState ..> MatchAuthorityRuntime : bound identity / committed boundary
+note bottom of NetworkMatchState
+  Owns guards for accepted mission progression
+  and authoritative AED commit. Mission scene
+  components supply route-specific interactions.
+end note
+@enduml

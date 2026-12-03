@@ -1,0 +1,94 @@
+@startgantt
+title ECHO PROTOCOL - October baseline
+Project starts 2026-08-05
+printscale weekly
+hide column duration
+<style>
+ganttDiagram {
+  FontSize 14
+  task {
+    FontSize 14
+  }
+  milestone {
+    FontSize 14
+  }
+  separator {
+    FontSize 14
+  }
+  timeline {
+    FontSize 12
+  }
+}
+legend {
+  FontSize 14
+}
+</style>
+' Historical planned windows and milestone dates are unchanged; not actual completion.
+' R2 and V2 are recorded events; the R2 verdict and M1-M6 acceptance remain pending.
+' Revised v2 task dates are unconfirmed. Research Component Parts 1-4 confirmation is pending and undated.
+' Council 1.1 submission is end of week 13. Exact portal cutoff and receipt are unconfirmed.
+[I1 Host/auth + Stalker] as [I1] starts 2026-08-05
+[I1] ends 2026-08-24
+[I1] is colored in LightGray
+[I2 Lobby/Facility (WF-01, WF-02)] as [I2] starts 2026-08-25
+[I2] ends 2026-09-20
+[I2] is colored in LightGray
+[I3 HUD/results (WF-04)] as [I3] starts 2026-09-21
+[I3] ends 2026-09-25
+[I3] is colored in LightGray
+[I4 Wallet/shop + AED (SW-01, SW-04)] as [I4] starts 2026-09-26
+[I4] ends 2026-10-31
+[I4] is colored in LightGray
+[I5 Routes + acceptance] as [I5] starts 2026-11-01
+[I5] ends 2026-12-01
+[I5] is colored in LightGray
+[I6 Release / Council handover] as [I6] starts 2026-12-02
+[I6] ends 2026-12-06
+[I6] is colored in LightGray
+[I1] -> [I2]
+[I2] -> [I3]
+[I3] -> [I4]
+[I4] -> [I5]
+[I5] -> [I6]
+-- Internal gates / demos --
+[M1 Scope/architecture] as [M1] happens 2026-08-24
+[M1] is colored in White/Black
+[M2 Prototype demo] as [M2] happens 2026-09-20
+[M2] is colored in White/Black
+[M3 Playable demo] as [M3] happens 2026-09-25
+[M3] is colored in White/Black
+[M4 Beta / freeze] as [M4] happens 2026-10-31
+[M4] is colored in White/Black
+[Review 2 package] as [R2P] happens 2026-11-07
+[R2P] is colored in White/Black
+[M5 Accept/compare] as [M5] happens 2026-12-01
+[M5] is colored in White/Black
+[R5 research target] as [R5] happens 2026-12-01
+[R5] is colored in White/Black
+[M6 Internal release / handover] as [M6] happens 2026-12-06
+[M6] is colored in White/Black
+' The M6 date is internal. Submission cutoff is undated on the chart.
+[R1-6 + software package] as [R147] happens 2026-12-06
+[R147] is colored in White/Black
+-- Council 1.1 eligibility --
+[Council 1.1 assessment] as [D11] happens 2026-12-07
+[D11] is colored in White/Black
+-- Recorded events --
+[Review 2 held; verdict TBC] as [R2] happens 2026-11-04
+[R2] is colored in Black/Black
+[Registration v2 confirmed] as [V2] happens 2026-11-08
+[V2] is colored in Black/Black
+legend bottom
+I5: WF-01, WF-02, WF-03, WF-04;
+    SW-01, SW-02, SW-03, SW-04.
+WF: 01 Voice; 02 Flooded Grounds; 03 Purge.
+SW: 02 Portal/payOS; 03 Admin/Remote Fixed.
+Council 1.1 submission: end of week 13, portal cutoff TBC.
+07 Dec: assessment scheduled, 16:15-17:15, P.410.
+Report 7 and formal slides: Council 1.2.
+Research Component Parts 1-4: pending, undated.
+Revised v2 task dates unconfirmed.
+Bars planned; M1-M6 acceptance pending.
+Open diamonds: planned/scheduled. Filled: recorded.
+end legend
+@endgantt

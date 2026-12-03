@@ -1,0 +1,178 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<mxfile host="app.diagrams.net" type="device" agent="Web11C controlled orthogonal layout">
+  <diagram id="R3_State_13a_Room" name="Figure 13(a) - Room lifecycle - activation and closure">
+    <mxGraphModel dx="900" dy="1020" grid="1" gridSize="10" guides="1" page="1" pageScale="1" pageWidth="900" pageHeight="1020" background="#ffffff">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="title" value="Room lifecycle - activation and closure" style="html=0;whiteSpace=wrap;fontFamily=Arial;fontColor=#111111;align=center;verticalAlign=middle;spacing=4;strokeWidth=2;fillColor=#ffffff;strokeColor=#111111;text;strokeColor=none;fillColor=none;align=center;fontSize=24;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="10" y="2" width="880" height="38" as="geometry"/>
+        </mxCell>
+        <mxCell id="open" value="Room not closed (ClosedAtUtc is null)" style="html=0;whiteSpace=wrap;fontFamily=Arial;fontColor=#111111;align=center;verticalAlign=middle;spacing=4;strokeWidth=2;fillColor=#ffffff;strokeColor=#111111;swimlane;horizontal=1;startSize=35;rounded=1;arcSize=10;collapsible=0;strokeWidth=1.5;strokeColor=#777777;swimlaneFillColor=#ffffff;fontSize=20;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="50" y="70" width="800" height="620" as="geometry"/>
+        </mxCell>
+        <mxCell id="state2" value="Reserved&#10;ActivatedAtUtc is null" style="html=0;whiteSpace=wrap;fontFamily=Arial;fontColor=#111111;align=center;verticalAlign=middle;spacing=4;strokeWidth=2;fillColor=#ffffff;strokeColor=#111111;rounded=1;arcSize=16;fontSize=21;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="100" y="180" width="350" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="state3" value="Active room&#10;ActivatedAtUtc is set" style="html=0;whiteSpace=wrap;fontFamily=Arial;fontColor=#111111;align=center;verticalAlign=middle;spacing=4;strokeWidth=2;fillColor=#ffffff;strokeColor=#111111;rounded=1;arcSize=16;fontSize=21;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="100" y="430" width="350" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="initial" value="" style="html=0;whiteSpace=wrap;fontFamily=Arial;fontColor=#111111;align=center;verticalAlign=middle;spacing=4;strokeWidth=2;fillColor=#ffffff;strokeColor=#111111;ellipse;fillColor=#111111;fontSize=21;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="265.0" y="115" width="20" height="20" as="geometry"/>
+        </mxCell>
+        <mxCell id="closed" value="Closed&#10;ClosedAtUtc is set" style="html=0;whiteSpace=wrap;fontFamily=Arial;fontColor=#111111;align=center;verticalAlign=middle;spacing=4;strokeWidth=2;fillColor=#ffffff;strokeColor=#111111;rounded=1;arcSize=16;fontSize=21;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="100" y="790" width="350" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="end" value="" style="html=0;whiteSpace=wrap;fontFamily=Arial;fontColor=#111111;align=center;verticalAlign=middle;spacing=4;strokeWidth=2;fillColor=#ffffff;strokeColor=#111111;ellipse;fontSize=21;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="261" y="916" width="28" height="28" as="geometry"/>
+        </mxCell>
+        <mxCell id="end_inner" value="" style="ellipse;fillColor=#111111;strokeColor=#111111;" vertex="1" connectable="0" parent="end">
+          <mxGeometry x="6" y="6" width="16" height="16" as="geometry"/>
+        </mxCell>
+        <mxCell id="closureNote" value="Active / Reserved / Closed are timestamp projections.&#10;Release or closure cannot fabricate a Win or reward." style="html=0;whiteSpace=wrap;fontFamily=Arial;fontColor=#111111;align=center;verticalAlign=middle;spacing=4;strokeWidth=2;fillColor=#ffffff;strokeColor=#111111;text;strokeColor=none;fillColor=none;align=center;fontSize=18;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="475" y="800" width="350" height="120" as="geometry"/>
+        </mxCell>
+        <mxCell id="e1" value="" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;whiteSpace=wrap;strokeColor=#111111;strokeWidth=2;endArrow=open;endFill=0;endSize=10;fontFamily=Arial;fontSize=18;fontColor=#111111;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.5;exitY=1.0;exitPerimeter=0;entryX=0.5;entryY=0.0;entryPerimeter=0;" edge="1" parent="1" source="initial" target="state2">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e2" value="activate [bound Host + live lease; BR-03]&#10;/ record actual region and activation" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;whiteSpace=wrap;strokeColor=#111111;strokeWidth=2;endArrow=open;endFill=0;endSize=10;fontFamily=Arial;fontSize=18;fontColor=#111111;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.5;exitY=1.0;exitPerimeter=0;entryX=0.5;entryY=0.0;entryPerimeter=0;labelWidth=539.0;" edge="1" parent="1" source="state2" target="state3">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="287.5" y="0.0" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e3" value="release / close / expiry cleanup&#10;[authorized or expired lease; BR-02,03]&#10;/ record closure; audit Admin close" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;whiteSpace=wrap;strokeColor=#111111;strokeWidth=2;endArrow=open;endFill=0;endSize=10;fontFamily=Arial;fontSize=18;fontColor=#111111;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.0;exitY=0.580645;exitPerimeter=0;entryX=0.0;entryY=0.5;entryPerimeter=0;labelWidth=745;" edge="1" parent="1" source="open" target="closed">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="30" y="429.99989999999997"/>
+              <mxPoint x="30" y="830"/>
+            </Array>
+            <mxPoint x="407.5" y="20.000049999999987" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e4" value="" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;whiteSpace=wrap;strokeColor=#111111;strokeWidth=2;endArrow=open;endFill=0;endSize=10;fontFamily=Arial;fontSize=18;fontColor=#111111;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.5;exitY=1.0;exitPerimeter=0;entryX=0.5;entryY=0.0;entryPerimeter=0;" edge="1" parent="1" source="closed" target="end">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="R3_State_13b_Match_Binding" name="Figure 13(b) - Match binding lifecycle - one MatchId, one terminal state">
+    <mxGraphModel dx="900" dy="1040" grid="1" gridSize="10" guides="1" page="1" pageScale="1" pageWidth="900" pageHeight="1040" background="#ffffff">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="title" value="Match binding lifecycle - one MatchId, one terminal state" style="html=0;whiteSpace=wrap;fontFamily=Arial;fontColor=#111111;align=center;verticalAlign=middle;spacing=4;strokeWidth=2;fillColor=#ffffff;strokeColor=#111111;text;strokeColor=none;fillColor=none;align=center;fontSize=24;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="10" y="2" width="880" height="38" as="geometry"/>
+        </mxCell>
+        <mxCell id="active" value="Active match binding | Lobby or InMatch" style="html=0;whiteSpace=wrap;fontFamily=Arial;fontColor=#111111;align=center;verticalAlign=middle;spacing=4;strokeWidth=2;fillColor=#ffffff;strokeColor=#111111;swimlane;horizontal=1;startSize=35;rounded=1;arcSize=10;collapsible=0;strokeWidth=1.5;strokeColor=#777777;swimlaneFillColor=#ffffff;fontSize=20;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="50" y="65" width="810" height="570" as="geometry"/>
+        </mxCell>
+        <mxCell id="s" value="" style="html=0;whiteSpace=wrap;fontFamily=Arial;fontColor=#111111;align=center;verticalAlign=middle;spacing=4;strokeWidth=2;fillColor=#ffffff;strokeColor=#111111;ellipse;fillColor=#111111;fontSize=21;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="250" y="115" width="20" height="20" as="geometry"/>
+        </mxCell>
+        <mxCell id="lobby" value="Lobby&#10;MatchAuthorityStatus" style="html=0;whiteSpace=wrap;fontFamily=Arial;fontColor=#111111;align=center;verticalAlign=middle;spacing=4;strokeWidth=2;fillColor=#ffffff;strokeColor=#111111;rounded=1;arcSize=16;fontSize=21;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="80" y="180" width="360" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="match" value="InMatch&#10;MatchAuthorityStatus" style="html=0;whiteSpace=wrap;fontFamily=Arial;fontColor=#111111;align=center;verticalAlign=middle;spacing=4;strokeWidth=2;fillColor=#ffffff;strokeColor=#111111;rounded=1;arcSize=16;fontSize=21;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="80" y="430" width="360" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="ended" value="Ended&#10;MatchAuthorityStatus" style="html=0;whiteSpace=wrap;fontFamily=Arial;fontColor=#111111;align=center;verticalAlign=middle;spacing=4;strokeWidth=2;fillColor=#ffffff;strokeColor=#111111;rounded=1;arcSize=16;fontSize=21;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="80" y="790" width="360" height="75" as="geometry"/>
+        </mxCell>
+        <mxCell id="next" value="Next play creates a NEW MatchId.&#10;The prior published match must be Ended.&#10;The same Ended binding never reopens." style="html=0;whiteSpace=wrap;fontFamily=Arial;fontColor=#111111;align=center;verticalAlign=middle;spacing=4;strokeWidth=2;fillColor=#ffffff;strokeColor=#111111;rounded=0;dashed=1;strokeWidth=1;strokeColor=#777777;fontSize=18;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="480" y="155" width="350" height="120" as="geometry"/>
+        </mxCell>
+        <mxCell id="f" value="" style="html=0;whiteSpace=wrap;fontFamily=Arial;fontColor=#111111;align=center;verticalAlign=middle;spacing=4;strokeWidth=2;fillColor=#ffffff;strokeColor=#111111;ellipse;fontSize=21;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="246" y="911" width="28" height="28" as="geometry"/>
+        </mxCell>
+        <mxCell id="f_inner" value="" style="ellipse;fillColor=#111111;strokeColor=#111111;" vertex="1" connectable="0" parent="f">
+          <mxGeometry x="6" y="6" width="16" height="16" as="geometry"/>
+        </mxCell>
+        <mxCell id="boundary" value="Exact retries reuse accepted records. Invalid start, duplicate active identity, invalid reconnect&#10;or conflicting result leaves the valid binding unchanged. Figure 13(c) refines conditional recovery." style="html=0;whiteSpace=wrap;fontFamily=Arial;fontColor=#111111;align=center;verticalAlign=middle;spacing=4;strokeWidth=2;fillColor=#ffffff;strokeColor=#111111;rounded=0;dashed=1;strokeWidth=1;strokeColor=#777777;fontSize=18;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="20" y="955" width="860" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="e1" value="" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;whiteSpace=wrap;strokeColor=#111111;strokeWidth=2;endArrow=open;endFill=0;endSize=10;fontFamily=Arial;fontSize=18;fontColor=#111111;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.5;exitY=1.0;exitPerimeter=0;entryX=0.5;entryY=0.0;entryPerimeter=0;" edge="1" parent="1" source="s" target="lobby">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e2" value="start [Host, unique ready roster, compatible&#10;pinned context; BR-02,03,17]&#10;/ record start time and participants" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;whiteSpace=wrap;strokeColor=#111111;strokeWidth=2;endArrow=open;endFill=0;endSize=10;fontFamily=Arial;fontSize=18;fontColor=#111111;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.5;exitY=1.0;exitPerimeter=0;entryX=0.5;entryY=0.0;entryPerimeter=0;labelWidth=535;" edge="1" parent="1" source="lobby" target="match">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="287.5" y="12.5" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e3" value="submit result [bound Host, valid lease, roster&#10;and terminal evidence; BR-03,05]&#10;/ store one result and end binding" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;whiteSpace=wrap;strokeColor=#111111;strokeWidth=2;endArrow=open;endFill=0;endSize=10;fontFamily=Arial;fontSize=18;fontColor=#111111;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.5;exitY=1.0;exitPerimeter=0;entryX=0.5;entryY=0.0;entryPerimeter=0;labelWidth=535;" edge="1" parent="1" source="match" target="ended">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="287.5" y="-67.5" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e4" value="end / close [authorized; BR-03,05]&#10;/ end binding without fabricating an outcome" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;whiteSpace=wrap;strokeColor=#111111;strokeWidth=2;endArrow=open;endFill=0;endSize=10;fontFamily=Arial;fontSize=18;fontColor=#111111;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=1.0;exitY=0.5;exitPerimeter=0;entryX=1.0;entryY=0.5;entryPerimeter=0;labelWidth=365;" edge="1" parent="1" source="active" target="ended">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="885" y="350.0"/>
+              <mxPoint x="885" y="827.5"/>
+            </Array>
+            <mxPoint x="-222.5" y="-63.75" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e5" value="" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;whiteSpace=wrap;strokeColor=#111111;strokeWidth=2;endArrow=open;endFill=0;endSize=10;fontFamily=Arial;fontSize=18;fontColor=#111111;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.5;exitY=1.0;exitPerimeter=0;entryX=0.5;entryY=0.0;entryPerimeter=0;" edge="1" parent="1" source="ended" target="f">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="R3_State_13c_Recovery" name="Figure 13(c) - Conditional session recovery - no guaranteed migration">
+    <mxGraphModel dx="900" dy="1080" grid="1" gridSize="10" guides="1" page="1" pageScale="1" pageWidth="900" pageHeight="1080" background="#ffffff">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="title" value="Conditional session recovery - no guaranteed migration" style="html=0;whiteSpace=wrap;fontFamily=Arial;fontColor=#111111;align=center;verticalAlign=middle;spacing=4;strokeWidth=2;fillColor=#ffffff;strokeColor=#111111;text;strokeColor=none;fillColor=none;align=center;fontSize=24;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="10" y="2" width="880" height="38" as="geometry"/>
+        </mxCell>
+        <mxCell id="s" value="" style="html=0;whiteSpace=wrap;fontFamily=Arial;fontColor=#111111;align=center;verticalAlign=middle;spacing=4;strokeWidth=2;fillColor=#ffffff;strokeColor=#111111;ellipse;fillColor=#111111;fontSize=21;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="250" y="80" width="20" height="20" as="geometry"/>
+        </mxCell>
+        <mxCell id="connected" value="InLobby or InMatch&#10;Same authorized session" style="html=0;whiteSpace=wrap;fontFamily=Arial;fontColor=#111111;align=center;verticalAlign=middle;spacing=4;strokeWidth=2;fillColor=#ffffff;strokeColor=#111111;rounded=1;arcSize=16;fontSize=21;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="80" y="150" width="360" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="pending" value="Recovery pending&#10;Reconnect / Host-migration flags" style="html=0;whiteSpace=wrap;fontFamily=Arial;fontColor=#111111;align=center;verticalAlign=middle;spacing=4;strokeWidth=2;fillColor=#ffffff;strokeColor=#111111;rounded=1;arcSize=16;fontSize=21;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="80" y="440" width="360" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="stop" value="Recovery not completed&#10;No valid session resume" style="html=0;whiteSpace=wrap;fontFamily=Arial;fontColor=#111111;align=center;verticalAlign=middle;spacing=4;strokeWidth=2;fillColor=#ffffff;strokeColor=#111111;rounded=1;arcSize=16;fontSize=21;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="80" y="780" width="360" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="end" value="" style="html=0;whiteSpace=wrap;fontFamily=Arial;fontColor=#111111;align=center;verticalAlign=middle;spacing=4;strokeWidth=2;fillColor=#ffffff;strokeColor=#111111;ellipse;fontSize=21;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="246" y="926" width="28" height="28" as="geometry"/>
+        </mxCell>
+        <mxCell id="end_inner" value="" style="ellipse;fillColor=#111111;strokeColor=#111111;" vertex="1" connectable="0" parent="end">
+          <mxGeometry x="6" y="6" width="16" height="16" as="geometry"/>
+        </mxCell>
+        <mxCell id="boundary" value="Disconnected transport is not a life-state transition. Failed recovery cannot create a fresh&#10;participant, progress or terminal settlement. UI-04/UI-06 report failure and allow a safe exit." style="html=0;whiteSpace=wrap;fontFamily=Arial;fontColor=#111111;align=center;verticalAlign=middle;spacing=4;strokeWidth=2;fillColor=#ffffff;strokeColor=#111111;rounded=0;dashed=1;strokeWidth=1;strokeColor=#777777;fontSize=18;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="20" y="995" width="860" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="e1" value="" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;whiteSpace=wrap;strokeColor=#111111;strokeWidth=2;endArrow=open;endFill=0;endSize=10;fontFamily=Arial;fontSize=18;fontColor=#111111;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.5;exitY=1.0;exitPerimeter=0;entryX=0.5;entryY=0.0;entryPerimeter=0;" edge="1" parent="1" source="s" target="connected">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e2" value="connection lost [recoverable; BR-17]&#10;/ fence gameplay and preserve identity/context" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;whiteSpace=wrap;strokeColor=#111111;strokeWidth=2;endArrow=open;endFill=0;endSize=10;fontFamily=Arial;fontSize=18;fontColor=#111111;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.5;exitY=1.0;exitPerimeter=0;entryX=0.5;entryY=0.0;entryPerimeter=0;labelWidth=530;" edge="1" parent="1" source="connected" target="pending">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="285.0" y="-2.5" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e3" value="resume [supported route, valid snapshot,&#10;current identity proof and eligible Host;&#10;BR-02,03,17] / restore same session" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;whiteSpace=wrap;strokeColor=#111111;strokeWidth=2;endArrow=open;endFill=0;endSize=10;fontFamily=Arial;fontSize=18;fontColor=#111111;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=1.0;exitY=0.35;exitPerimeter=0;entryX=1.0;entryY=0.5;entryPerimeter=0;labelWidth=350;" edge="1" parent="1" source="pending" target="connected">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="850" y="475.0"/>
+              <mxPoint x="850" y="195"/>
+            </Array>
+            <mxPoint x="-200.0" y="-215.0" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e4" value="recovery fails / user cancels&#10;[no eligible restoration; BR-02,05,17]&#10;/ stop the attempt; report interruption" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;whiteSpace=wrap;strokeColor=#111111;strokeWidth=2;endArrow=open;endFill=0;endSize=10;fontFamily=Arial;fontSize=18;fontColor=#111111;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.5;exitY=1.0;exitPerimeter=0;entryX=0.5;entryY=0.0;entryPerimeter=0;labelWidth=530;" edge="1" parent="1" source="pending" target="stop">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="285.0" y="2.5" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e5" value="" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;whiteSpace=wrap;strokeColor=#111111;strokeWidth=2;endArrow=open;endFill=0;endSize=10;fontFamily=Arial;fontSize=18;fontColor=#111111;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.5;exitY=1.0;exitPerimeter=0;entryX=0.5;entryY=0.0;entryPerimeter=0;" edge="1" parent="1" source="stop" target="end">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

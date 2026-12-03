@@ -1,0 +1,37 @@
+Table	Source-mapped keys and purpose
+Users	Stores account identity, authentication information, role and account status. PK: Id. Unique indexes: Email; Username.
+RefreshSessions	Stores authentication refresh sessions. PK: Id. FK: (UserId) → Users (Id). Unique indexes: TokenHash.
+UserAgreementAcceptances	Records versioned legal agreement acceptance. PK: UserId, BundleVersion. FK: (UserId) → Users (Id).
+PlayerProfiles	Stores persistent player progression and profile information. PK: Id. FK: (UserId) → Users (Id). Unique indexes: UserId.
+Wallets	Stores persistent ECHO Credits balances. PK: Id. FK: (UserId) → Users (Id). Unique indexes: UserId.
+WalletTransactions	Records wallet debit and credit transactions. PK: Id. FK: (WalletId) → Wallets (Id). ActorAdminUserId is a nullable audit scalar, not a mapped FK. Unique indexes: (WalletId, Type, ReferenceId).
+ShopItems	Stores the virtual item catalogue, pricing and item availability. PK: ItemId.
+PurchaseTransactions	Records validated virtual item purchases. PK: PurchaseId. FK: (ShopItemId) → ShopItems (ItemId); (UserId) → Users (Id); (WalletTransactionId) → WalletTransactions (Id). Unique indexes: WalletTransactionId; (UserId, IdempotencyKey).
+InventoryItems	Stores persistent virtual item ownership. PK: InventoryItemId. FK: (PurchaseId) → PurchaseTransactions (PurchaseId); (ShopItemId) → ShopItems (ItemId); (UserId) → Users (Id). Principal alternate key: (UserId, InventoryItemId). Unique indexes: PurchaseId; (UserId, ShopItemId).
+PlayerLoadoutItems	Stores eligible equipped item selections. PK: UserId, SlotId. FK: (UserId) → Users (Id); (UserId, InventoryItemId) → InventoryItems (UserId, InventoryItemId). Unique indexes: (UserId, InventoryItemId).
+ProgressionCosmeticGrants	Records progression-based cosmetic grants. PK: UserId, RewardKey. FK: (UserId) → Users (Id).
+RoomSessions	Stores backend room lifecycle, session identity and Host information. PK: Id. Unique indexes: CreateRequestId; FusionSessionName and HostUserId (each where ClosedAtUtc IS NULL).
+MatchAuthorityBindings	Stores authoritative match identity, Host binding and selected configuration. PK: MatchId. FK: (BalanceVersion) → RemoteFixedBalanceVersions (Version); (HostUserId) → Users (Id); (RoomSessionId) → RoomSessions (Id). Nullable SalvageRulesVersion (varchar(80)) pins separate Salvage rules; see migration 20261201145736. SalvageRulesVersion has no mapped FK. Unique indexes: (RoomSessionId, RoomMatchRequestId) where RoomMatchRequestId IS NOT NULL.
+MatchPlayerBindings	Associates authenticated players with authorized matches. PK: Id. FK: (MatchId) → MatchAuthorityBindings (MatchId); (UserId) → Users (Id). Principal alternate key: (MatchId, UserId). Unique indexes: JoinProofId; (MatchId, FusionActorNumber) where DisconnectedAtUtc IS NULL.
+MatchResults	Stores accepted authoritative match outcomes. PK: MatchId. FK: (MatchId) → MatchAuthorityBindings (MatchId); (SubmittedByUserId) → Users (Id).
+MatchResultPlayers	Stores participant-specific match results. PK: MatchId, UserId. FK: (MatchId) → MatchResults (MatchId); (MatchId, UserId) → MatchPlayerBindings (MatchId, UserId).
+MatchRewardGrants	Records persistent reward grants for eligible match participants. PK: Id. FK: (WalletId) → Wallets (Id); (MatchId, UserId) → MatchResultPlayers (MatchId, UserId). Unique indexes: (MatchId, UserId).
+RewardConfigurations	Stores configurable reward policy information. PK: Id.
+PaymentOrders	Stores authenticated player payment orders. PK: PaymentOrderId. FK: (UserId) → Users (Id). Unique indexes: FulfillmentReference (non-null); (Provider, ProviderOrderId) where ProviderOrderId non-null; (Provider, ProviderTransactionId) where ProviderTransactionId non-null; (UserId, IdempotencyKey).
+PaymentCheckouts	Stores payment provider checkout information. PK: CheckoutSequenceId. FK: (PaymentOrderId) → PaymentOrders (PaymentOrderId). Unique indexes: PaymentOrderId; (Provider, ProviderOrderId).
+PaymentProviderEvents	Records provider payment events and verification information. PK: PaymentProviderEventId. FK: (PaymentOrderId) → PaymentOrders (PaymentOrderId). Unique indexes: (Provider, ProviderEventId).
+PaymentFulfillments	Records completed eligible payment fulfillment. PK: PaymentOrderId. FK: (InventoryItemId) → InventoryItems (InventoryItemId); (PaymentOrderId) → PaymentOrders (PaymentOrderId); (WalletTransactionId) → WalletTransactions (Id). Unique indexes: FulfillmentReference; WalletTransactionId.
+PlayerAIProfiles	Stores aggregated player behavioral information. PK: UserId. FK: (UserId) → Users (Id). Principal alternate key: ProfileLineageId.
+TeamProfiles	Stores team-level behavioral profiles associated with accepted matches. PK: MatchId. FK: (MatchId) → MatchResults (MatchId).
+AEDV02Decisions	Stores adaptive decision lifecycle records. PK: DecisionId. FK: (MatchId) → MatchAuthorityBindings (MatchId). Unique indexes: ReceiptId; (MatchId, PlanRevision); (MatchId, PhaseOrdinal, DecisionPoint, WindowSequence).
+AEDV02VerifiedSources	Stores verified evidence used by adaptive decision evaluation. PK: Fingerprint. FK: (MatchId) → MatchAuthorityBindings (MatchId).
+AdaptiveConfigurationVersions	Stores versioned adaptive gameplay configurations. PK: Version. Unique indexes: (Compatibility, Revision).
+ProfileTuningVersions	Stores versioned behavioral profile tuning parameters. PK: Version. Unique indexes: Revision.
+RemoteFixedBalanceVersions	Stores versioned Fixed gameplay configurations. PK: Version. Unique indexes: (MapId, Difficulty, ProtocolVersion) where IsActive.
+RemoteFixedBalanceAuditEntries	Stores administrative configuration change records. PK: Id.
+SalvageCheckpoints	Owner-bound state, revision, saved timestamp, failure flag and result evidence. PK/FK: MatchId → MatchAuthorityBindings.MatchId. OwnerId is checked by the application, not a mapped FK.
+MatchScores	PK: Id. FK: ProfileLineageId → PlayerAIProfiles.ProfileLineageId; (MatchId, UserId) → MatchResultPlayers (MatchId, UserId). Unique indexes: (UserId, MatchId, ProfileLineageId, Dimension).
+AdaptiveInputSnapshots	Eligible adaptive input snapshots. PK: SnapshotId; FK: MatchId → MatchAuthorityBindings.
+ScenarioDecisions	PK: DecisionId. FK: HostUserId → Users.Id; MatchId → MatchAuthorityBindings.MatchId; SnapshotId → AdaptiveInputSnapshots.SnapshotId; (ScenarioConfigId, ScenarioConfigVersion) → ScenarioConfigs. Unique indexes: MatchId where IsCurrent; SnapshotId.
+ScenarioApplyReceipts	PK: DecisionId. FK: DecisionId → ScenarioDecisions.DecisionId; ReportedByUserId → Users.Id. Unique indexes: MatchId.
+ScenarioConfigs	Versioned scenario definitions. PK: (ScenarioConfigId, ScenarioConfigVersion). Unique indexes: UnityCompatibilityVersion where IsActive AND IsProductionApproved AND IsFixedFallback.

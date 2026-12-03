@@ -1,0 +1,44 @@
+@startuml
+title Conceptual data model — core business view
+hide empty members
+hide circle
+skinparam linetype polyline
+skinparam shadowing false
+skinparam defaultFontSize 15
+skinparam dpi 155
+entity "Player account" as Account
+entity "Legal acceptance" as Legal
+entity Wallet
+entity "Payment order" as Payment
+entity Purchase
+entity "Shop item" as Item
+entity "Owned item" as Owned
+entity "Private room" as Room
+entity Match
+entity "Match participation" as Participation
+entity "Match outcome" as Outcome
+entity "Reward grant" as Reward
+entity "Salvage checkpoint" as Checkpoint
+entity "Adaptive decision" as Adaptive
+entity "Fixed configuration version" as Fixed
+Account ||--o{ Legal : records >
+Account ||--o| Wallet : may hold >
+Account ||--o{ Payment : places >
+Account ||--o{ Owned : owns >
+Wallet ||--o{ Purchase : funds >
+Item ||--o{ Purchase : is purchased through >
+Item ||--o{ Owned : is represented by >
+Account ||--o{ Participation : participates through >
+Room |o--o{ Match : hosts >
+Fixed |o--o{ Match : is pinned by >
+Match ||--o{ Participation : includes >
+Match ||--o| Outcome : resolves to >
+Match ||--o| Checkpoint : records current >
+Match ||--o{ Adaptive : receives >
+Participation ||--o| Reward : earns if eligible >
+note bottom of Participation
+  A valid started private match has 1–4
+  eligible participants. The association
+  also covers preparation before Start.
+end note
+@enduml
