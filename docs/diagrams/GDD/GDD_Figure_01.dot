@@ -1,0 +1,22 @@
+// Reconstructed from GDD Figure 1 and the inspected Council 1.1 source.
+// Provenance and the original embedded figure are recorded in the Diagram Register.
+digraph figure {
+  graph [bgcolor="white" margin=0.08 pad=0.13 nodesep=0.31 ranksep=0.37 outputorder=edgesfirst];
+  node [shape=box style="rounded,filled" fillcolor="#E8F2F2" color="#3A7480" fontcolor="#133A48" fontsize=16 fontname="Arial" margin="0.18,0.11"];
+  edge [color="#266875" fontcolor="#133A48" fontsize=12 fontname="Arial" arrowsize=0.72];
+  rankdir=TB;
+  lobby [label="Private lobby\nSolo or 2–4 players"];
+  cores [label="Zone 1: Cores\n4 cores, 2 Sector Boxes"];
+  security [label="Zone 2: Security\nTerminal, 4 relays, 2 panels"];
+  ship [label="Zone 3: Transport\nEscort, fuel or charge by map"];
+  result [label="Escape and result\nHost determines Win or Lose"];
+  reward [label="Backend reward\nConfirmed or pending"];
+  {rank=same; lobby; cores; security;}
+  {rank=same; reward; result; ship;}
+  lobby -> cores -> security;
+  security -> ship;
+  reward -> result -> ship [style=invis];
+  lobby -> reward [style=invis];
+  cores -> result [style=invis];
+  ship -> result -> reward [constraint=false];
+}

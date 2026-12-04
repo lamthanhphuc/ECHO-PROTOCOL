@@ -1,0 +1,16 @@
+// Reconstructed from GDD Figure 3 and the inspected Council 1.1 source.
+// Provenance and the original embedded figure are recorded in the Diagram Register.
+digraph figure {
+  graph [bgcolor="white" margin=0.08 pad=0.13 nodesep=0.31 ranksep=0.37 outputorder=edgesfirst];
+  node [shape=box style="rounded,filled" fillcolor="#E8F2F2" color="#3A7480" fontcolor="#133A48" fontsize=16 fontname="Arial" margin="0.18,0.11"];
+  edge [color="#266875" fontcolor="#133A48" fontsize=12 fontname="Arial" arrowsize=0.72];
+  rankdir=TB;
+  start [label="Private lobby: Host starts Expedition (1–4 players)"];
+  power [label="Zone 1: Recover 4 energy cores and deposit 2 per Sector Box"];
+  security [label="Zone 2: Find the Security Terminal and repair relays A1, A2, B1 and B2"];
+  hold [label="Zone 2: Complete Security Hold, authorize and unlock 2 panels"];
+  escort [label="Zone 3: Find and escort the Spacefrigate. Refill with Fuel Cells."];
+  dock [label="Dock and charge: Start Final Hunt and the evacuation countdown"];
+  finish [label="Win if at least one player escapes. Otherwise, lose."];
+  start -> power -> security -> hold -> escort -> dock -> finish;
+}

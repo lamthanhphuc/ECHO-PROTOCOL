@@ -1,0 +1,17 @@
+// Reconstructed from GDD Figure 12 and the inspected Council 1.1 source.
+// Provenance and the original embedded figure are recorded in the Diagram Register.
+digraph figure {
+  graph [bgcolor="white" margin=0.08 pad=0.13 nodesep=0.31 ranksep=0.37 outputorder=edgesfirst];
+  node [shape=box style="rounded,filled" fillcolor="#E8F2F2" color="#3A7480" fontcolor="#133A48" fontsize=16 fontname="Arial" margin="0.18,0.11"];
+  edge [color="#266875" fontcolor="#133A48" fontsize=12 fontname="Arial" arrowsize=0.72];
+  rankdir=LR;
+  player [label="Unity clients (1–4)\nPhoton Fusion"];
+  host [label="Session Host\nAuthoritative gameplay"];
+  api [label="Backend on AWS\nASP.NET Core API"];
+  data [label="Persistent account,\nwallet, inventory and results"];
+  admin [label="Admin Web\nAuthorized operator"];
+  player -> host [label="Fusion inputs / snapshots" dir=both];
+  host -> api [label="Authorized match API" dir=both];
+  admin -> api [label="Admin API"];
+  api -> data [label="reads and writes" dir=both];
+}

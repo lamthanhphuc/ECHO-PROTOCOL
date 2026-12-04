@@ -1,0 +1,60 @@
+{
+  "candidate": "768fbe8261e0ed67e0a9fa2d3c06bc067754c0ed",
+  "previous": "85e420d393357b2c6ce4bef763ec1728faaf39ca",
+  "frameworkCounts": {
+    "Backend": {
+      "passed": 1319,
+      "failed": 0,
+      "notExecuted": 0
+    },
+    "EditMode": {
+      "passed": 2028,
+      "failed": 0,
+      "skipped": 0
+    },
+    "PlayMode": {
+      "passed": 223,
+      "failed": 0,
+      "skipped": 1
+    }
+  },
+  "rawArtifacts": [
+    {
+      "suite": "Backend",
+      "artifact": 15807130234,
+      "run": 47260096754,
+      "sha256": "e94247582fefa3c171ae8fcdc9935829cbddad803859ff79d8237f241bc4eb60",
+      "file": "backend.trx"
+    },
+    {
+      "suite": "EditMode",
+      "artifact": 15807191692,
+      "run": 47260096967,
+      "sha256": "a7eb5bb37b910f4ef2bbf29e4e2e000120e495009266186cc4628f5eacf27f91",
+      "file": "editmode-results.xml"
+    },
+    {
+      "suite": "PlayMode",
+      "artifact": 15808016529,
+      "run": 47260096967,
+      "sha256": "34e77bf4d140d10da0e9724edaca6980f635657679e53e32ab504dc2fc8509ae",
+      "file": "playmode-results.xml"
+    }
+  ],
+  "historicalMappedIds": 79,
+  "reobservedScopedIds": 76,
+  "rawOnlyExactIds": 78,
+  "formalPass": 0,
+  "historicalScopedCI": 79,
+  "workingAllocation": 82,
+  "newDirectScopedIds": [
+    "TC-MF-02-02-03"
+  ],
+  "verifiedScopedFinalIds": 80,
+  "reobservedHistoricalWithScopeNotes": 79,
+  "narrowedCharacterCoverage": [
+    "TC-MF-04-03-01",
+    "TC-SW-01-ST04"
+  ],
+  "scopeNote": "The purchase and loadout IDs retain exact CI evidence for a compatible team tool, which satisfies the respective item-neutral checkpoint. The character reload assertion was removed from the fixture."
+}

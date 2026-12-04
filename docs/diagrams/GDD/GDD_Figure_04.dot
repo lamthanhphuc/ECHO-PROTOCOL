@@ -1,0 +1,23 @@
+// Reconstructed from GDD Figure 4 and the inspected Council 1.1 source.
+// Provenance and the original embedded figure are recorded in the Diagram Register.
+digraph figure {
+  graph [bgcolor="white" margin=0.08 pad=0.13 nodesep=0.31 ranksep=0.37 outputorder=edgesfirst];
+  node [shape=box style="rounded,filled" fillcolor="#E8F2F2" color="#3A7480" fontcolor="#133A48" fontsize=16 fontname="Arial" margin="0.18,0.11"];
+  edge [color="#266875" fontcolor="#133A48" fontsize=12 fontname="Arial" arrowsize=0.72];
+  rankdir=LR;
+  auth [label="Authentication"];
+  agreement [label="Legal agreements\nCheck current version"];
+  menu [label="Main menu"];
+  lobby [label="Private lobby"];
+  game [label="Expedition"];
+  locked [label="Acceptance required\nProtected actions blocked"];
+  setup [label="Shop, inventory\nand settings"];
+  result [label="Match result\nBackend reward status"];
+  auth -> agreement;
+  menu -> lobby -> game;
+  agreement -> menu [label="current"];
+  agreement -> locked [label="declined or outdated"];
+  menu -> setup;
+  game -> result;
+  result -> lobby [label="return or retry"];
+}

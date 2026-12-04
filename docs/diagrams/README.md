@@ -1,6 +1,6 @@
 # Academic diagram sources
 
-These diagram sources accompany the Council 1.1 reports. The frozen software version is `85e420d393357b2c6ce4bef763ec1728faaf39ca`. Some diagrams describe an earlier design or code snapshot. The Diagram Register records the source baseline and the evidence for each figure. The submission documents and canonical workbook revisions remain on Drive. The two XLSX files in [docs/testing](../testing) are byte-exact snapshots of the Report 5 Test Cases and Unit Test workbooks.
+These diagram sources accompany the Council 1.1 reports. The final local Windows candidate is `768fbe8261e0ed67e0a9fa2d3c06bc067754c0ed`. Earlier figures retain their recorded design or implementation baselines, including `85e420d3`. The [Diagram Register](Diagram_Register.xlsx) records source attribution, generated exports and review status. Canonical files and their version history remain on Drive. The two XLSX files in [docs/testing](../testing) are byte-exact snapshots of the canonical Test Report and Unit Test workbooks.
 
 | Source | Reproduction | Export evidence |
 | --- | --- | --- |
@@ -9,6 +9,7 @@ These diagram sources accompany the Council 1.1 reports. The frozen software ver
 | `.drawio` | Open the editable master in diagrams.net and export the page identified in the Diagram Register. The recovered R1 and SDD pages retain their original page IDs. | Some historical figures have no recorded renderer version or exact native re-export. |
 | `Report3/R3_StateMachine_19_AED_Effect.drawio` | Run `python Report3/render_aed.py OUTPUT_DIR` from this directory with Python 3.12, Pillow 13.0.0 and Windows Arial and Arial Bold. | Reproduced the 2026-12-03 PNGs and SVGs for Figures 19(a–c) byte for byte. |
 | `RC_Figure_01_Evaluation_Design.mmd` | Open the original Mermaid flowchart and render with a Mermaid renderer. | The stored PNG matches the Research report. The original Mermaid renderer version was unrecorded. |
+| `GDD/GDD_Figure_*.dot` | Run `dot -Tsvg FILE.dot -o FILE.svg` with Graphviz 2.44.1 and Arial. | The five sources were reconstructed from the GDD on 2026-12-04. The Diagram Register links the corresponding SVGs and identifies the earlier embedded PNGs. |
 
 The original source of SDD Figure 4 was unavailable at correction time. Its PlantUML file is the reconstructed replacement. The SDD class and authentication panels are the corrected sources for the current report. `R4_Recovered_Embedded_Pages.drawio` and `Shared/R1_Core_Gameplay_Loop.drawio` contain selected original pages from the editable XML embedded in the Report 1 gameplay-loop PNG.
 
