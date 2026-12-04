@@ -1,0 +1,57 @@
+@startuml
+hide footbox
+skinparam shadowing false
+skinparam defaultFontName Calibri
+skinparam defaultFontSize 17
+skinparam sequence {
+    ArrowColor #173650
+    LifeLineBorderColor #537089
+    LifeLineBackgroundColor #FFFFFF
+    ParticipantBorderColor #537089
+    ParticipantBackgroundColor #ECF2F7
+    GroupBorderColor #537089
+    GroupBackgroundColor #F1F5F8
+    GroupHeaderFontSize 16
+    MessageAlign center
+}
+participant "Player application" as P
+participant "Commerce API\n+ domain services" as A
+participant payOS as O
+database PostgreSQL as DB
+
+alt Buy a virtual item [BR-11]
+  P -> A : PurchaseAsync(item, idempotency key)
+  A -> DB : find prior purchase; lock wallet
+  DB --> A : replay or eligible balance
+  alt Exact replay / invalid purchase
+    A --> P : original result or rejection
+  else Eligible new purchase
+    A -> DB : SaveChangesAsync() / CommitAsync()\nDebit, ledger, purchase and ownership
+    A --> P : accepted purchase
+  end
+else Top up via payOS [BR-10]
+  P -> A : POST /api/payments/orders
+  A -> DB : CreateAsync(): owner-bound order
+  A --> P : order and approved terms
+  P -> A : POST /api/payments/orders/{id}/checkout
+  A -> O : CreateCheckoutAsync(): create/recover checkout
+  O --> A : checkout URL and provider order
+  A --> P : open hosted checkout
+  O ->> A : POST /api/payments/webhooks/payos
+  A -> A : VerifyAndParseWebhook()
+  alt Invalid signature
+    A --> O : reject; do not process event
+  else Valid signature
+    A -> DB : ProcessVerifiedAsync():\nmatch provider evidence to owner order
+    alt Unmatched or premature event
+      A --> O : reject or defer; no wallet credit
+    else Verified matching PAID order
+      A -> DB : FulfillAsync(): commit credit, ledger\nand fulfillment once
+      DB --> A : accepted or existing fulfillment
+      A --> O : acknowledged event
+    end
+  end
+  P -> A : GET /api/payments/orders/{id}
+  A --> P : owner-scoped payment and fulfillment state
+end
+@enduml

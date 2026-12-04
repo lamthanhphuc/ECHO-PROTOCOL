@@ -1,8 +1,10 @@
 @startuml
 title Gameplay and network authority
+skinparam defaultFontName Calibri
+skinparam defaultFontSize 16
 skinparam shadowing false
 skinparam classAttributeIconSize 0
-skinparam dpi 145
+skinparam dpi 155
 hide empty members
 package "EchoProtocol.Networking" {
   class LobbyManager {
@@ -12,37 +14,32 @@ package "EchoProtocol.Networking" {
     +TryStartMatch(): bool
   }
   class LobbyPlayerState {
-    +IsReady: NetworkBool {get; private set}
-    +BackendUserId: NetworkString<_64> {get; private set}
-    +Disconnected: NetworkBool {get; private set}
+    +IsReady: NetworkBool
+    +BackendUserId: NetworkString<_64>
+    +Disconnected: NetworkBool
   }
   class NetworkMatchState {
-    +CurrentPhase: NetworkMatchPhase {get; private set}
-    +AEDV02PlanRevision: int {get; private set}
-    +TryCommitV02Authoritative(request: AEDV02DecisionRequestDto, approval: AEDV02DecisionResultDto, out reason: string): bool
+    +CurrentPhase: NetworkMatchPhase
+    +AEDV02PlanRevision: int
+    +TryCommitV02Authoritative(…): bool
     -TryFloodedExit(actor: PlayerRef): void
   }
   class NetworkPlayerLifeState {
-    +Status: NetworkPlayerLifeStatus {get; private set}
-    +CanBeRevived: bool {get}
+    +Status: NetworkPlayerLifeStatus
+    +CanBeRevived: bool
   }
 }
 package "EchoProtocol.Networking.Authority" {
   class MatchAuthorityRuntime {
-    +TryResolveVerifiedBackendUserId(player: PlayerRef, out userId: string): bool
+    +TryResolveVerifiedBackendUserId(…): bool
   }
 }
 class "Fusion.NetworkBehaviour" as FusionBehaviour
 LobbyPlayerState --|> FusionBehaviour
 NetworkMatchState --|> FusionBehaviour
 NetworkPlayerLifeState --|> FusionBehaviour
-LobbyManager ..> LobbyPlayerState : ready / saved identity
-LobbyManager ..> MatchAuthorityRuntime : bound roster and start
-NetworkMatchState ..> NetworkPlayerLifeState : living actor and escape
-NetworkMatchState ..> MatchAuthorityRuntime : bound identity / committed boundary
-note bottom of NetworkMatchState
-  Owns guards for accepted mission progression
-  and authoritative AED commit. Mission scene
-  components supply route-specific interactions.
-end note
+LobbyManager ..> LobbyPlayerState : readiness
+LobbyManager ..> MatchAuthorityRuntime : start authority
+NetworkMatchState ..> NetworkPlayerLifeState : life state
+NetworkMatchState ..> MatchAuthorityRuntime : player binding
 @enduml

@@ -1,0 +1,59 @@
+@startuml
+hide footbox
+skinparam shadowing false
+skinparam defaultFontName Calibri
+skinparam defaultFontSize 17
+skinparam sequence {
+    ArrowColor #173650
+    LifeLineBorderColor #537089
+    LifeLineBackgroundColor #FFFFFF
+    ParticipantBorderColor #537089
+    ParticipantBackgroundColor #ECF2F7
+    GroupBorderColor #537089
+    GroupBackgroundColor #F1F5F8
+    GroupHeaderFontSize 16
+    MessageAlign center
+}
+participant "Unity requestor" as C
+participant "Unity Host" as H
+participant "Photon Fusion" as F
+participant "Room / Match API" as A
+
+group Create or join a private session
+  H -> A : POST /api/rooms\nCreateAsync()
+  H -> F : StartGame()
+  H -> A : ActivateAsync() / PrepareMatchAsync()
+  A --> H : match binding
+  C -> F : JoinRoomAsync() / StartGame()
+  C -> A : IssueJoinProofAsync()
+  A --> C : signed join proof
+  C ->> H : SubmitJoinProof()
+  H -> A : BindPlayerAsync()
+  alt Invalid identity or conflicting binding [BR-02]
+    A --> H : reject; retain authorized roster
+  else Verified participant
+    A --> H : participant binding; enable Ready
+  end
+end
+
+H -> A : StartV2Async()
+alt Host, roster or configuration invalid [BR-01, BR-02]
+  A --> H : reject start
+else Start accepted
+  A --> H : authority and pinned configuration
+  H ->> F : LoadScene()
+  F -->> C : synchronized scene transition
+end
+
+opt Host interruption [BR-17]
+  F -->> C : OnHostMigration()
+  C -> F : StartGame(HostMigrationToken)
+  F -->> C : HostMigrationResume(snapshot)
+  C -> A : TakeoverAsync()
+  alt Eligible replacement and reconcilable state
+    A --> C : resumed authority
+  else Unsupported or unrecoverable state
+    A --> C : takeover rejected; terminate safely
+  end
+end
+@enduml

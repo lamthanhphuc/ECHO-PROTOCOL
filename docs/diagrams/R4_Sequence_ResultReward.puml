@@ -1,0 +1,51 @@
+@startuml
+hide footbox
+skinparam shadowing false
+skinparam defaultFontName Calibri
+skinparam defaultFontSize 17
+skinparam sequence {
+    ArrowColor #173650
+    LifeLineBorderColor #537089
+    LifeLineBackgroundColor #FFFFFF
+    ParticipantBorderColor #537089
+    ParticipantBackgroundColor #ECF2F7
+    GroupBorderColor #537089
+    GroupBackgroundColor #F1F5F8
+    GroupHeaderFontSize 16
+    MessageAlign center
+}
+participant "Unity Host" as H
+participant "MatchResultsController" as A
+participant "MatchResultService" as M
+participant "RewardService" as R
+database PostgreSQL as DB
+
+H -> A : PUT /api/matches/{id}/result
+A -> M : SubmitAsync()
+M -> DB : read match, authority and roster
+DB --> M : authority and accepted result, if any
+alt Invalid authority, evidence or conflicting replay [BR-03, BR-09]
+  M --> A : reject outcome
+  A --> H : 4xx; settlement skipped
+else Eligible new outcome or exact replay
+  opt New outcome
+    M -> DB : BeginTransactionAsync()
+    M -> DB : SaveChangesAsync()\nresult, participants and Ended binding
+    M -> DB : CommitAsync()
+  end
+  M --> A : accepted match result
+  A -> R : ProcessAsync(matchId)
+  alt Settlement succeeds or already exists [BR-09]
+    R -> DB : transaction: grants, ledger,\nwallet/profile and Completed status
+    DB --> R : committed or prior grant
+    R --> A : Completed
+  else Settlement unavailable
+    R --> A : Pending; retain accepted result
+  end
+  A --> H : 201 new / 200 exact replay
+end
+note over A,R
+  Exact replay may retry Pending settlement.
+  A unique grant prevents repeated credit.
+end note
+@enduml

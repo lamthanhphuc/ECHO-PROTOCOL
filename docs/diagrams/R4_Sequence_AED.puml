@@ -1,0 +1,55 @@
+@startuml
+hide footbox
+skinparam shadowing false
+skinparam defaultFontName Calibri
+skinparam defaultFontSize 17
+skinparam sequence {
+    ArrowColor #173650
+    LifeLineBorderColor #537089
+    LifeLineBackgroundColor #FFFFFF
+    ParticipantBorderColor #537089
+    ParticipantBackgroundColor #ECF2F7
+    GroupBorderColor #537089
+    GroupBackgroundColor #F1F5F8
+    GroupHeaderFontSize 16
+    MessageAlign center
+}
+participant "Authoritative\nUnity Host" as H
+participant "Participating\nUnity Client" as C
+participant "AEDV02Controller\n+ decision service" as A
+database "Decision ledger\nPostgreSQL" as DB
+
+H -> A : POST /sources
+A -> A : VerifyAsync()
+A --> H : evidence and safe window
+H -> A : POST /decisions / SubmitAsync()
+alt Ineligible, stale or unsafe [BR-08]
+  A --> H : reject / HOLD; Fixed Fallback if appropriate
+else Approved change
+  A -> DB : SaveChangesAsync(): APPROVED / PENDING
+  A --> H : approved plan and revision
+  H -> H : TryCommitV02Authoritative()\nrevalidate safety and publish commit evidence
+  alt Commit or effect cannot be established [BR-16]
+    H -> A : PUT /decisions/{id}/aborted / AbortAsync()
+    A --> H : Aborted, Failed Effect, or hold for possible commit
+  else Matching commit and effect evidence
+    H -> A : PUT /decisions/{id}/applied / ConfirmAsync()
+    A -> DB : match accepted commit, receipt, effect and revision
+    alt Receipt accepted or exact replay
+      A -> DB : SaveChangesAsync(): APPLIED with receipt
+      A --> H : accepted application
+    else Proof absent or inconsistent
+      A --> H : reject / reconcile; keep evidence separate
+    end
+    opt Applicable independent observation
+      C -> A : PUT /decisions/{id}/client-observed
+      A -> DB : SaveChangesAsync(): eligible observation
+      A --> C : recorded or rejected
+    end
+  end
+end
+note over H,DB
+  A receipt records accepted application.
+  Verification additionally needs matching non-neutral evidence.
+end note
+@enduml

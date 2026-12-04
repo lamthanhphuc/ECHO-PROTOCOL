@@ -1,21 +1,18 @@
-// Council 1.1: frozen Windows 768fbe82; component-specific recorded deployment; no fresh runtime claim.
-// Pinned source 9b2d9df28e52bf1bc4cde7836d243629d09aafcb; selected design view.
-// ECHO PROTOCOL SDD | 55b22eaf980bb3ab3869929c26f2848b217352de
-// Source: deploy/aws-lightsail/docker-compose.prod.yml, Caddyfile, CI_CD.md and EC2_OPERATOR_RELEASE.md. Server override contents and deployed image/migration are not asserted.
+// Runtime placement from deploy/aws-lightsail/docker-compose.prod.yml and Caddyfile.
 digraph G {
  graph [rankdir=TB, bgcolor="white", pad=0.15, nodesep=0.28, ranksep=0.48, fontname="Arial", fontsize=13, splines=polyline, outputorder=edgesfirst, newrank=true];
  node [shape=box, style=filled, fillcolor="#F8FAFC", color="#43536A", fontname="Arial", fontsize=13, margin="0.12,0.08"];
  edge [color="#536276", fontname="Arial", fontsize=11, arrowsize=0.65];
 
- subgraph cluster_windows {label="«device» Windows PCs (1–4)";style="rounded";color="#64748B"; client [label="«artifact»\nUnity Windows build\nHost or client role\nWindows Release 768fbe82\nControlled demo; debug retained"];}
+ subgraph cluster_windows {label="«device» Windows PCs (1–4)";style="rounded";color="#64748B"; client [label="«artifact»\nUnity Windows build\nHost or client role"];}
  subgraph cluster_browser {label="«device» User / admin device";style="rounded";color="#64748B";browser [label="«execution environment»\nWeb browser"];}
- subgraph cluster_photon {label="«external node» Photon Cloud";style="rounded";color="#64748B";fusion [label="Fusion / Realtime"];voice [label="Voice"]; {rank=same;fusion;voice}}
- pay [shape=component,label="«external node»\npayOS"];
- subgraph cluster_ec2 {label="«node» AWS EC2 (operator-recorded deployment)";style="rounded";color="#43536A";
-   subgraph cluster_compose {label="«execution environment» Docker Compose / private service network";style="rounded,dashed";color="#64748B";
+ subgraph cluster_photon {label="«external node» Photon Cloud";labelloc=b;style="rounded";color="#64748B";fusion [label="Fusion / Realtime"];voice [label="Voice"]; {rank=same;fusion;voice}}
+ pay [shape=box3d,label="«external node»\npayOS"];
+ subgraph cluster_ec2 {label="«node» AWS EC2";labelloc=b;labeljust=l;style="rounded";color="#43536A";
+   subgraph cluster_compose {label="«execution environment» Docker Compose / private service network";labelloc=b;labeljust=l;style="rounded,dashed";color="#64748B";
    caddy [label="«container» Caddy 2\nPublic 80/443 TCP, 443 UDP"];
-   web [label="«container» Next.js / web:3000\nf39509ee"];
-   api [label="«container» ASP.NET Core / backend:5042\nab14aa5a"];
+   web [label="«container» Next.js / web:3000"];
+   api [label="«container» ASP.NET Core / backend:5042"];
    pg [shape=cylinder,label="«container» PostgreSQL 16\npostgres:5432\nNamed persistent volume"];
    mongo [shape=cylinder,label="«container» MongoDB 8.0\nmongodb:27017\nNamed persistent volume"];
    {rank=same;web;api}
@@ -27,12 +24,12 @@ digraph G {
    api -> mongo [label="Mongo wire/TCP :27017"];
    }
  }
- {rank=same;client;browser;pay}
+ {rank=same;client;browser} {rank=same;caddy;pay} caddy -> pay [style=invis,weight=100];
  client -> caddy [label="HTTPS :443 (API)"];
  browser -> caddy [label="HTTPS :443 (web)"];
  client -> fusion [label="Fusion SDK",dir=both];
  client -> voice [label="Voice SDK",dir=both];
- pay -> caddy [label="HTTPS webhook"];
- api -> pay [label="HTTPS checkout",constraint=false];
+ pay -> caddy [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="2" BGCOLOR="white"><TR><TD>HTTPS webhook</TD></TR></TABLE>>];
+ api -> pay [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="2" BGCOLOR="white"><TR><TD>HTTPS checkout</TD></TR></TABLE>>,constraint=false];
 
 }

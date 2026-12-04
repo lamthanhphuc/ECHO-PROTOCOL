@@ -1,0 +1,49 @@
+@startuml
+hide footbox
+skinparam shadowing false
+skinparam defaultFontName Calibri
+skinparam defaultFontSize 17
+skinparam sequence {
+    ArrowColor #173650
+    LifeLineBorderColor #537089
+    LifeLineBackgroundColor #FFFFFF
+    ParticipantBorderColor #537089
+    ParticipantBackgroundColor #ECF2F7
+    GroupBorderColor #537089
+    GroupBackgroundColor #F1F5F8
+    GroupHeaderFontSize 16
+    MessageAlign center
+}
+actor "Administrator" as D
+participant "Remote Fixed services\nin ASP.NET API" as A
+database PostgreSQL as DB
+participant "Authorized Unity Host" as H
+
+D -> A : CreateVersionAsync()
+A -> DB : SaveChangesAsync(): inactive version and audit
+A --> D : version detail
+
+D -> A : ActivateVersionAsync(version, reason, expected version)
+A -> DB : BeginTransactionAsync(); lock version scope
+DB --> A : target snapshot and current active version
+alt Unauthorized, incompatible or stale [BR-12, BR-14]
+  A --> D : reject; previous activation remains
+else Compatible and current
+  A -> DB : SaveChangesAsync() / CommitAsync()\nactivate target, deactivate prior and audit
+  A --> D : active version
+end
+
+H -> A : StartV2Async()
+A -> DB : read match binding and compatible Fixed version
+DB --> A : previous pin or eligible version
+alt Existing match pin
+  A --> H : stored version and hash
+else Eligible new start [BR-14]
+  A -> DB : SaveChangesAsync(): persist version pin
+  A --> H : return pinned configuration
+end
+note over A,H
+  Rollback reactivates a compatible prior version
+  through the same activation contract.
+end note
+@enduml
