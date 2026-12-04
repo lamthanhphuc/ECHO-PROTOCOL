@@ -67,37 +67,25 @@
             <mxPoint x="295.0" y="0.0" as="offset"/>
           </mxGeometry>
         </mxCell>
-        <mxCell id="e3" value="failure accepted&#10;[valid transition; BR-10]&#10;/ no credit" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;whiteSpace=wrap;strokeColor=#111111;strokeWidth=2;endArrow=open;endFill=0;endSize=10;fontFamily=Arial;fontSize=18;fontColor=#111111;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.0;exitY=1.0;exitPerimeter=0;entryX=0.5;entryY=0.0;entryPerimeter=0;labelWidth=220;" edge="1" parent="1" source="unpaid" target="failed">
+        <mxCell id="e3" value="failure accepted&#10;[valid transition; BR-10]&#10;/ no credit" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;whiteSpace=wrap;strokeColor=#111111;strokeWidth=2;endArrow=open;endFill=0;endSize=10;fontFamily=Arial;fontSize=17;fontColor=#111111;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.05625;exitY=1.0;exitPerimeter=0;entryX=0.20454545454545456;entryY=0.0;entryPerimeter=0;labelWidth=182;" edge="1" parent="1" source="unpaid" target="failed">
           <mxGeometry relative="1" as="geometry">
-            <Array as="points">
-              <mxPoint x="50" y="600"/>
-              <mxPoint x="160" y="600"/>
-            </Array>
-            <mxPoint x="125.0" y="-62.5" as="offset"/>
+            <mxPoint x="103" y="-8" as="offset"/>
           </mxGeometry>
         </mxCell>
         <mxCell id="e4" value="" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;whiteSpace=wrap;strokeColor=#111111;strokeWidth=2;endArrow=open;endFill=0;endSize=10;fontFamily=Arial;fontSize=18;fontColor=#111111;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.5;exitY=1.0;exitPerimeter=0;entryX=0.5;entryY=0.0;entryPerimeter=0;" edge="1" parent="1" source="failed" target="failedf">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>
-        <mxCell id="e5" value="cancellation accepted&#10;[valid transition; BR-10]&#10;/ no credit" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;whiteSpace=wrap;strokeColor=#111111;strokeWidth=2;endArrow=open;endFill=0;endSize=10;fontFamily=Arial;fontSize=18;fontColor=#111111;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.375;exitY=1.0;exitPerimeter=0;entryX=0.5;entryY=0.0;entryPerimeter=0;labelWidth=220;" edge="1" parent="1" source="unpaid" target="cancel">
+        <mxCell id="e5" value="cancellation accepted&#10;[valid transition; BR-10]&#10;/ no credit" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;whiteSpace=wrap;strokeColor=#111111;strokeWidth=2;endArrow=open;endFill=0;endSize=10;fontFamily=Arial;fontSize=17;fontColor=#111111;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.43125;exitY=1.0;exitPerimeter=0;entryX=0.20454545454545456;entryY=0.0;entryPerimeter=0;labelWidth=182;" edge="1" parent="1" source="unpaid" target="cancel">
           <mxGeometry relative="1" as="geometry">
-            <Array as="points">
-              <mxPoint x="350" y="600"/>
-              <mxPoint x="460" y="600"/>
-            </Array>
-            <mxPoint x="125.0" y="-62.5" as="offset"/>
+            <mxPoint x="103" y="-8" as="offset"/>
           </mxGeometry>
         </mxCell>
         <mxCell id="e6" value="" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;whiteSpace=wrap;strokeColor=#111111;strokeWidth=2;endArrow=open;endFill=0;endSize=10;fontFamily=Arial;fontSize=18;fontColor=#111111;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.5;exitY=1.0;exitPerimeter=0;entryX=0.5;entryY=0.0;entryPerimeter=0;" edge="1" parent="1" source="cancel" target="cancelf">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>
-        <mxCell id="e7" value="expiry accepted&#10;[valid transition; BR-10]&#10;/ no credit" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;whiteSpace=wrap;strokeColor=#111111;strokeWidth=2;endArrow=open;endFill=0;endSize=10;fontFamily=Arial;fontSize=18;fontColor=#111111;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.75;exitY=1.0;exitPerimeter=0;entryX=0.5;entryY=0.0;entryPerimeter=0;labelWidth=220;" edge="1" parent="1" source="unpaid" target="expired">
+        <mxCell id="e7" value="expiry accepted&#10;[valid transition; BR-10]&#10;/ no credit" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;whiteSpace=wrap;strokeColor=#111111;strokeWidth=2;endArrow=open;endFill=0;endSize=10;fontFamily=Arial;fontSize=17;fontColor=#111111;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.80625;exitY=1.0;exitPerimeter=0;entryX=0.20454545454545456;entryY=0.0;entryPerimeter=0;labelWidth=182;" edge="1" parent="1" source="unpaid" target="expired">
           <mxGeometry relative="1" as="geometry">
-            <Array as="points">
-              <mxPoint x="650" y="600"/>
-              <mxPoint x="760" y="600"/>
-            </Array>
-            <mxPoint x="125.0" y="-62.5" as="offset"/>
+            <mxPoint x="103" y="-8" as="offset"/>
           </mxGeometry>
         </mxCell>
         <mxCell id="e8" value="" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;whiteSpace=wrap;strokeColor=#111111;strokeWidth=2;endArrow=open;endFill=0;endSize=10;fontFamily=Arial;fontSize=18;fontColor=#111111;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.5;exitY=1.0;exitPerimeter=0;entryX=0.5;entryY=0.0;entryPerimeter=0;" edge="1" parent="1" source="expired" target="expiredf">
