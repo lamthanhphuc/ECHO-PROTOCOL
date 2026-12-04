@@ -165,11 +165,11 @@ namespace EchoProtocol.Networking
                 { escorts++; }
             FloodedEscortSpeed = Zone3ConvoyController.AdvanceEscortSpeed(FloodedEscortSpeed, escorts,
                 map.Speed, .7f, 2.2f, 3.5f, FloodedDebugFastEscort, Runner.DeltaTime);
-            if (FloodedEscortSpeed <= .001f) return;
             var route = map.Route;
             if (route == null || route.Length == 0) return;
             if (FloodedRouteIndex < route.Length)
             {
+                if (FloodedEscortSpeed <= .001f) return;
                 var point = route[FloodedRouteIndex];
                 if (!point) return;
                 var delta = point.position - Zone3FrigatePosition;

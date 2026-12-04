@@ -230,6 +230,87 @@ public sealed class FacilityAuthorityFixture
         ExpectExitDenied();
     }
 
+    public IEnumerator FloodedEscortTraversesAuthoredRoute()
+    {
+        yield return StartFacility("Assets/Scenes/Scene_A.unity");
+        var map = FloodedMapMission.Instance;
+        Assert.That(map, Is.Not.Null);
+        Assert.That(map.Route.Length, Is.GreaterThan(1));
+        Assert.That(map.IsEscortInDock(map.Route[map.Route.Length - 1].position), Is.True);
+        Set(match, nameof(match.CurrentPhase), NetworkMatchPhase.Zone3PushFrigate);
+
+        var tick = typeof(NetworkMatchState).GetMethod("TickFloodedMission", Members);
+        Assert.That(tick, Is.Not.Null);
+        tick.Invoke(match, null);
+        var life = player.GetComponent<NetworkPlayerLifeState>();
+        Assert.That(life.CanInitiateAction, Is.True);
+        MovePlayer(match.Zone3FrigatePosition);
+        int ticks = 0;
+        while (!match.FloodedEscortArrived && ticks++ < 30000)
+        {
+            if ((player.transform.position - match.Zone3FrigatePosition).sqrMagnitude > 9f)
+                MovePlayer(match.Zone3FrigatePosition);
+            tick.Invoke(match, null);
+        }
+
+        Assert.That(match.FloodedRouteIndex, Is.EqualTo(map.Route.Length),
+            $"Escort stopped at route index {match.FloodedRouteIndex}/{map.Route.Length}, pose {match.Zone3FrigatePosition}, speed {match.FloodedEscortSpeed}.");
+        Assert.That(map.IsEscortInDock(match.Zone3FrigatePosition), Is.True,
+            $"Authoritative pose {match.Zone3FrigatePosition} differs from the authored dock endpoint {map.Route[map.Route.Length - 1].position}.");
+        Assert.That((bool)match.FloodedEscortArrived, Is.True);
+    }
+
+    public IEnumerator FloodedEscortApproachesDockOnFusionTicks()
+    {
+        yield return StartFacility("Assets/Scenes/Scene_A.unity");
+        var map = FloodedMapMission.Instance;
+        var last = map.Route[map.Route.Length - 1].position;
+        var previous = map.Route[map.Route.Length - 2].position;
+        // Being inside the dock cannot complete an unfinished route without an escort.
+        var approach = Vector3.MoveTowards(last, previous, 4f);
+        Assert.That(map.IsEscortInDock(approach), Is.True);
+        MovePlayer(approach + Vector3.right * (map.EscortRadius + 5f));
+        Assert.That(player.GetComponent<NetworkPlayerLifeState>().CanInitiateAction, Is.True);
+        Set(match, nameof(match.Zone3FrigatePosition), approach);
+        Set(match, nameof(match.FloodedEscortPoseReady), (NetworkBool)true);
+        Set(match, nameof(match.FloodedRouteIndex), map.Route.Length - 1);
+        Set(match, nameof(match.CurrentPhase), NetworkMatchPhase.Zone3PushFrigate);
+        yield return new WaitForSeconds(.25f);
+        Assert.That(match.Zone3FrigatePosition, Is.EqualTo(approach));
+        Assert.That(match.FloodedRouteIndex, Is.EqualTo(map.Route.Length - 1));
+        Assert.That((bool)match.FloodedEscortArrived, Is.False);
+
+        MovePlayer(new Vector3(approach.x, map.ExitTarget.transform.position.y, approach.z));
+        yield return WaitUntil(() => match.FloodedEscortArrived,
+            "The last authored approach did not reach the dock on live Fusion ticks.", 6f);
+        Assert.That(match.FloodedRouteIndex, Is.EqualTo(map.Route.Length));
+        Assert.That(Vector3.Distance(match.Zone3FrigatePosition, last), Is.LessThanOrEqualTo(.2f));
+        Assert.That(map.IsEscortInDock(match.Zone3FrigatePosition), Is.True);
+    }
+
+    public IEnumerator FloodedEscortCompletedAtRestUsesAuthoredDock()
+    {
+        yield return StartFacility("Assets/Scenes/Scene_A.unity");
+        var map = FloodedMapMission.Instance;
+        var last = map.Route[map.Route.Length - 1].position;
+        var shoal = map.Route[map.Route.Length - 2].position;
+        MovePlayer(last + Vector3.right * (map.EscortRadius + 30f));
+        Assert.That(map.IsEscortInDock(shoal), Is.False);
+        Assert.That(map.IsEscortInDock(last), Is.True);
+        Set(match, nameof(match.FloodedEscortPoseReady), (NetworkBool)true);
+        Set(match, nameof(match.FloodedRouteIndex), map.Route.Length);
+        Set(match, nameof(match.Zone3FrigatePosition), shoal);
+        Set(match, nameof(match.CurrentPhase), NetworkMatchPhase.Zone3PushFrigate);
+        var tick = typeof(NetworkMatchState).GetMethod("TickFloodedMission", Members);
+        tick.Invoke(match, null);
+        Assert.That((bool)match.FloodedEscortArrived, Is.False);
+        Set(match, nameof(match.Zone3FrigatePosition), last);
+        tick.Invoke(match, null);
+        Assert.That(match.FloodedEscortSpeed, Is.Zero);
+        Assert.That((bool)match.FloodedEscortArrived, Is.True,
+            "A completed route at the correct authored dock did not confirm arrival at zero speed.");
+    }
+
     private static void BindCollider(SerializedObject owner, string property, Collider collider)
     {
         owner.FindProperty(property).objectReferenceValue = collider;

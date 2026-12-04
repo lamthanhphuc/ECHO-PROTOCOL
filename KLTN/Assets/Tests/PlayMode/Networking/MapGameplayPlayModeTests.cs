@@ -77,6 +77,18 @@ namespace EchoProtocol.Networking.Tests
         public IEnumerator FloodedChargeAndExitRequireLegalPhaseAndArrival() =>
             RunFacility(nameof(FloodedChargeAndExitRequireLegalPhaseAndArrival));
 
+        [UnityTest]
+        public IEnumerator FloodedEscortTraversesAuthoredRoute() =>
+            RunFacility(nameof(FloodedEscortTraversesAuthoredRoute));
+
+        [UnityTest]
+        public IEnumerator FloodedEscortApproachesDockOnFusionTicks() =>
+            RunFacility(nameof(FloodedEscortApproachesDockOnFusionTicks));
+
+        [UnityTest]
+        public IEnumerator FloodedEscortCompletedAtRestUsesAuthoredDock() =>
+            RunFacility(nameof(FloodedEscortCompletedAtRestUsesAuthoredDock));
+
         private IEnumerator RunFacility(string methodName)
         {
             facilityFixture = Create("FacilityAuthorityFixture");
