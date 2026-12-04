@@ -1,18 +1,21 @@
 // Council 1.1: numeric multiplicities verified against candidate Backend src model snapshot; no schema change.
 // Pinned source 9b2d9df28e52bf1bc4cde7836d243629d09aafcb; selected design view.
-digraph G { graph [rankdir=LR,pack=true,packmode="array_u2",bgcolor=white,pad=.1,nodesep=.18,ranksep=.38,splines=polyline,outputorder=edgesfirst]; node [shape=plain,fontname=Arial,fontsize=12]; edge [color="#536775",arrowsize=.65];
-"PlayerAIProfiles" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>PlayerAIProfiles</B></TD></TR><TR><TD ALIGN="LEFT">PK UserId</TD></TR><TR><TD ALIGN="LEFT">FK UserId</TD></TR></TABLE>>];
-"TeamProfiles" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>TeamProfiles</B></TD></TR><TR><TD ALIGN="LEFT">PK MatchId</TD></TR><TR><TD ALIGN="LEFT">FK MatchId</TD></TR></TABLE>>];
-"MatchScores" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>MatchScores</B></TD></TR><TR><TD ALIGN="LEFT">PK Id</TD></TR><TR><TD ALIGN="LEFT">FK ProfileLineageId</TD></TR><TR><TD ALIGN="LEFT">FK MatchId, UserId</TD></TR></TABLE>>];
-"AdaptiveConfigurationVersions" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>AdaptiveConfigurationVersions</B></TD></TR><TR><TD ALIGN="LEFT">PK Version</TD></TR></TABLE>>];
-"ProfileTuningVersions" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>ProfileTuningVersions</B></TD></TR><TR><TD ALIGN="LEFT">PK Version</TD></TR></TABLE>>];
-"RemoteFixedBalanceVersions" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>RemoteFixedBalanceVersions</B></TD></TR><TR><TD ALIGN="LEFT">PK Version</TD></TR></TABLE>>];
-"RemoteFixedBalanceAuditEntries" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>RemoteFixedBalanceAuditEntries</B></TD></TR><TR><TD ALIGN="LEFT">PK Id</TD></TR></TABLE>>];
-"MatchResultPlayers" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#536775"><TR><TD BGCOLOR="#F1F1F1"><B>MatchResultPlayers</B></TD></TR><TR><TD ALIGN="LEFT">PK MatchId, UserId</TD></TR><TR><TD ALIGN="LEFT">Reference stub</TD></TR></TABLE>>];
-"MatchResults" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#536775"><TR><TD BGCOLOR="#F1F1F1"><B>MatchResults</B></TD></TR><TR><TD ALIGN="LEFT">PK MatchId</TD></TR><TR><TD ALIGN="LEFT">Reference stub</TD></TR></TABLE>>];
-"Users" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#536775"><TR><TD BGCOLOR="#F1F1F1"><B>Users</B></TD></TR><TR><TD ALIGN="LEFT">PK Id</TD></TR><TR><TD ALIGN="LEFT">Reference stub</TD></TR></TABLE>>];
-"PlayerAIProfiles" -> "Users" [taillabel="0..1", headlabel="1", labeldistance=1.5, labelangle=28, labelfontname="Arial", labelfontsize=11]; // UserId; L3746 ff.
-"TeamProfiles" -> "MatchResults" [taillabel="0..1", headlabel="1", labeldistance=1.5, labelangle=28, labelfontname="Arial", labelfontsize=11]; // MatchId; L3926 ff.
-"MatchScores" -> "PlayerAIProfiles" [taillabel="0..*", headlabel="1", labeldistance=1.5, labelangle=28, labelfontname="Arial", labelfontsize=11]; // ProfileLineageId; L3669 ff.
-"MatchScores" -> "MatchResultPlayers" [taillabel="0..*", headlabel="1", labeldistance=1.5, labelangle=28, labelfontname="Arial", labelfontsize=11]; // MatchId, UserId; L3669 ff.
+graph G {
+  graph [bgcolor="white", pad=.14, nodesep=.40, ranksep=.74, splines=polyline, outputorder=edgesfirst];
+  node [shape=plain, fontname="Arial", fontsize=14];
+  edge [color="#364653", penwidth=1.1, labelfontname="Arial", labelfontsize=12, labeldistance=1.75, labelangle=27];
+"PlayerAIProfiles" [pos="281,224!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>PlayerAIProfiles</B></TD></TR><TR><TD ALIGN="LEFT">PK UserId</TD></TR><TR><TD ALIGN="LEFT">FK UserId</TD></TR></TABLE>>];
+"TeamProfiles" [pos="97,356!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>TeamProfiles</B></TD></TR><TR><TD ALIGN="LEFT">PK MatchId</TD></TR><TR><TD ALIGN="LEFT">FK MatchId</TD></TR></TABLE>>];
+"MatchScores" [pos="97,207!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>MatchScores</B></TD></TR><TR><TD ALIGN="LEFT">PK Id</TD></TR><TR><TD ALIGN="LEFT">FK ProfileLineageId</TD></TR><TR><TD ALIGN="LEFT">FK MatchId, UserId</TD></TR></TABLE>>];
+"AdaptiveConfigurationVersions" [pos="125,39!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>AdaptiveConfigurationVersions</B></TD></TR><TR><TD ALIGN="LEFT">PK Version</TD></TR></TABLE>>];
+"ProfileTuningVersions" [pos="422,39!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>ProfileTuningVersions</B></TD></TR><TR><TD ALIGN="LEFT">PK Version</TD></TR></TABLE>>];
+"RemoteFixedBalanceVersions" [pos="125,-29!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>RemoteFixedBalanceVersions</B></TD></TR><TR><TD ALIGN="LEFT">PK Version</TD></TR></TABLE>>];
+"RemoteFixedBalanceAuditEntries" [pos="422,-29!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>RemoteFixedBalanceAuditEntries</B></TD></TR><TR><TD ALIGN="LEFT">PK Id</TD></TR></TABLE>>];
+"MatchResultPlayers" [pos="281,131!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#F1F1F1"><B>MatchResultPlayers</B></TD></TR><TR><TD ALIGN="LEFT">PK MatchId, UserId</TD></TR><TR><TD ALIGN="LEFT">Reference stub</TD></TR></TABLE>>];
+"MatchResults" [pos="281,356!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#F1F1F1"><B>MatchResults</B></TD></TR><TR><TD ALIGN="LEFT">PK MatchId</TD></TR><TR><TD ALIGN="LEFT">Reference stub</TD></TR></TABLE>>];
+"Users" [pos="465,224!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#F1F1F1"><B>Users</B></TD></TR><TR><TD ALIGN="LEFT">PK Id</TD></TR><TR><TD ALIGN="LEFT">Reference stub</TD></TR></TABLE>>];
+"PlayerAIProfiles" -- "Users" [taillabel="0..1", headlabel="1"]; // UserId; L3746 ff.
+"TeamProfiles" -- "MatchResults" [taillabel="0..1", headlabel="1"]; // MatchId; L3926 ff.
+"MatchScores" -- "PlayerAIProfiles" [taillabel="0..*", headlabel="1"]; // ProfileLineageId; L3669 ff.
+"MatchScores" -- "MatchResultPlayers" [taillabel="0..*", headlabel="1"]; // MatchId, UserId; L3669 ff.
 }

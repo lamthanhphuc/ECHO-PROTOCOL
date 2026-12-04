@@ -1,17 +1,20 @@
 // Council 1.1: numeric multiplicities verified against candidate Backend src model snapshot; no schema change.
 // Pinned source 9b2d9df28e52bf1bc4cde7836d243629d09aafcb; selected design view.
-digraph G { graph [rankdir=TB,bgcolor=white,pad=.1,nodesep=.28,ranksep=.58,splines=polyline,outputorder=edgesfirst,fontname=Arial,fontsize=10,labelloc=b,label="Multiplicities read from foreign key to referenced table."]; node [shape=plain,fontname=Arial,fontsize=12]; edge [color="#536775",arrowsize=.65,fontname=Arial,fontsize=10];
-"PaymentOrders" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>PaymentOrders</B></TD></TR><TR><TD ALIGN="LEFT">PK PaymentOrderId</TD></TR><TR><TD ALIGN="LEFT">FK UserId</TD></TR></TABLE>>];
-"PaymentCheckouts" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>PaymentCheckouts</B></TD></TR><TR><TD ALIGN="LEFT">PK CheckoutSequenceId</TD></TR><TR><TD ALIGN="LEFT">FK PaymentOrderId</TD></TR></TABLE>>];
-"PaymentProviderEvents" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>PaymentProviderEvents</B></TD></TR><TR><TD ALIGN="LEFT">PK PaymentProviderEventId</TD></TR><TR><TD ALIGN="LEFT">FK PaymentOrderId</TD></TR></TABLE>>];
-"PaymentFulfillments" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>PaymentFulfillments</B></TD></TR><TR><TD ALIGN="LEFT">PK PaymentOrderId</TD></TR><TR><TD ALIGN="LEFT">FK InventoryItemId</TD></TR><TR><TD ALIGN="LEFT">FK PaymentOrderId</TD></TR><TR><TD ALIGN="LEFT">FK WalletTransactionId (unique)</TD></TR><TR><TD ALIGN="LEFT">CHECK: exactly one target</TD></TR></TABLE>>];
-"InventoryItems" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#536775"><TR><TD BGCOLOR="#F1F1F1"><B>InventoryItems</B></TD></TR><TR><TD ALIGN="LEFT">PK InventoryItemId</TD></TR><TR><TD ALIGN="LEFT">Reference stub</TD></TR></TABLE>>];
-"Users" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#536775"><TR><TD BGCOLOR="#F1F1F1"><B>Users</B></TD></TR><TR><TD ALIGN="LEFT">PK Id</TD></TR><TR><TD ALIGN="LEFT">Reference stub</TD></TR></TABLE>>];
-"WalletTransactions" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#536775"><TR><TD BGCOLOR="#F1F1F1"><B>WalletTransactions</B></TD></TR><TR><TD ALIGN="LEFT">PK Id</TD></TR><TR><TD ALIGN="LEFT">Reference stub</TD></TR></TABLE>>];
-"PaymentOrders" -> "Users" [label="0..* → 1"]; // UserId; L3725 ff.
-"PaymentCheckouts" -> "PaymentOrders" [label="0..1 → 1"]; // PaymentOrderId; L3689 ff.
-"PaymentProviderEvents" -> "PaymentOrders" [label="0..* → 0..1"]; // PaymentOrderId; L3736 ff.
-"PaymentFulfillments" -> "InventoryItems" [label="0..* → 0..1"]; // InventoryItemId; L3700 ff.
-"PaymentFulfillments" -> "PaymentOrders" [label="0..1 → 1"]; // PaymentOrderId; L3700 ff.
-"PaymentFulfillments" -> "WalletTransactions" [label="0..1 → 0..1"]; // WalletTransactionId; L3700 ff.
+graph G {
+  graph [bgcolor="white", pad=.14, nodesep=.40, ranksep=.74, splines=polyline, outputorder=edgesfirst, rankdir=LR];
+  node [shape=plain, fontname="Arial", fontsize=14];
+  edge [color="#364653", penwidth=1.1, labelfontname="Arial", labelfontsize=12, labeldistance=1.75, labelangle=27];
+"PaymentOrders" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>PaymentOrders</B></TD></TR><TR><TD ALIGN="LEFT">PK PaymentOrderId</TD></TR><TR><TD ALIGN="LEFT">FK UserId</TD></TR></TABLE>>];
+"PaymentCheckouts" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>PaymentCheckouts</B></TD></TR><TR><TD ALIGN="LEFT">PK CheckoutSequenceId</TD></TR><TR><TD ALIGN="LEFT">FK PaymentOrderId</TD></TR></TABLE>>];
+"PaymentProviderEvents" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>PaymentProviderEvents</B></TD></TR><TR><TD ALIGN="LEFT">PK PaymentProviderEventId</TD></TR><TR><TD ALIGN="LEFT">FK PaymentOrderId</TD></TR></TABLE>>];
+"PaymentFulfillments" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>PaymentFulfillments</B></TD></TR><TR><TD ALIGN="LEFT">PK PaymentOrderId</TD></TR><TR><TD ALIGN="LEFT">FK InventoryItemId</TD></TR><TR><TD ALIGN="LEFT">FK PaymentOrderId</TD></TR><TR><TD ALIGN="LEFT">FK WalletTransactionId (unique)</TD></TR><TR><TD ALIGN="LEFT">CHECK: exactly one target</TD></TR></TABLE>>];
+"InventoryItems" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#F1F1F1"><B>InventoryItems</B></TD></TR><TR><TD ALIGN="LEFT">PK InventoryItemId</TD></TR><TR><TD ALIGN="LEFT">Reference stub</TD></TR></TABLE>>];
+"Users" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#F1F1F1"><B>Users</B></TD></TR><TR><TD ALIGN="LEFT">PK Id</TD></TR><TR><TD ALIGN="LEFT">Reference stub</TD></TR></TABLE>>];
+"WalletTransactions" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#F1F1F1"><B>WalletTransactions</B></TD></TR><TR><TD ALIGN="LEFT">PK Id</TD></TR><TR><TD ALIGN="LEFT">Reference stub</TD></TR></TABLE>>];
+"PaymentOrders" -- "Users" [taillabel="0..*", headlabel="1"]; // UserId; L3725 ff.
+"PaymentCheckouts" -- "PaymentOrders" [taillabel="0..1", headlabel="1", labelangle=39, labeldistance=2.10]; // PaymentOrderId; L3689 ff.
+"PaymentProviderEvents" -- "PaymentOrders" [taillabel="0..*", headlabel="0..1"]; // PaymentOrderId; L3736 ff.
+"PaymentFulfillments" -- "InventoryItems" [taillabel="0..*", headlabel="0..1", labelangle=39, labeldistance=2.10]; // InventoryItemId; L3700 ff.
+"PaymentFulfillments" -- "PaymentOrders" [taillabel="0..1", headlabel="1", labelangle=39, labeldistance=2.10]; // PaymentOrderId; L3700 ff.
+"PaymentFulfillments" -- "WalletTransactions" [taillabel="0..1", headlabel="0..1", labelangle=39, labeldistance=2.10]; // WalletTransactionId; L3700 ff.
 }

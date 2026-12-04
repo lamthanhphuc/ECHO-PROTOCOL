@@ -1,15 +1,15 @@
 // Runtime placement from deploy/aws-lightsail/docker-compose.prod.yml and Caddyfile.
 digraph G {
- graph [rankdir=TB, bgcolor="white", pad=0.15, nodesep=0.28, ranksep=0.48, fontname="Arial", fontsize=13, splines=polyline, outputorder=edgesfirst, newrank=true];
+ graph [rankdir=TB, bgcolor="white", pad=0.15, nodesep=0.28, ranksep=0.65, fontname="Arial", fontsize=13, splines=polyline, outputorder=edgesfirst, newrank=true];
  node [shape=box, style=filled, fillcolor="#F8FAFC", color="#43536A", fontname="Arial", fontsize=13, margin="0.12,0.08"];
  edge [color="#536276", fontname="Arial", fontsize=11, arrowsize=0.65];
 
  subgraph cluster_windows {label="«device» Windows PCs (1–4)";style="rounded";color="#64748B"; client [label="«artifact»\nUnity Windows build\nHost or client role"];}
  subgraph cluster_browser {label="«device» User / admin device";style="rounded";color="#64748B";browser [label="«execution environment»\nWeb browser"];}
- subgraph cluster_photon {label="«external node» Photon Cloud";labelloc=b;style="rounded";color="#64748B";fusion [label="Fusion / Realtime"];voice [label="Voice"]; {rank=same;fusion;voice}}
+ subgraph cluster_photon {margin=13;label="«external node» Photon Cloud";labelloc=b;style="rounded";color="#64748B";fusion [label="Fusion / Realtime"];voice [label="Voice"]; {rank=same;fusion;voice}}
  pay [shape=box3d,label="«external node»\npayOS"];
  subgraph cluster_ec2 {label="«node» AWS EC2";labelloc=b;labeljust=l;style="rounded";color="#43536A";
-   subgraph cluster_compose {label="«execution environment» Docker Compose / private service network";labelloc=b;labeljust=l;style="rounded,dashed";color="#64748B";
+   subgraph cluster_compose {margin=19;label="«execution environment» Docker Compose / private service network";labelloc=b;labeljust=l;style="rounded,dashed";color="#64748B";
    caddy [label="«container» Caddy 2\nPublic 80/443 TCP, 443 UDP"];
    web [label="«container» Next.js / web:3000"];
    api [label="«container» ASP.NET Core / backend:5042"];
@@ -20,15 +20,15 @@ digraph G {
    caddy -> web [label="HTTP :3000"];
    caddy -> api [label="HTTP :5042"];
    web -> api [label="HTTP :5042"];
-   api -> pg [label="SQL/TCP :5432"];
-   api -> mongo [label="Mongo wire/TCP :27017"];
+   api:sw -> pg:n [label="SQL/TCP :5432"];
+   api:s -> mongo:n [label="Mongo wire/TCP\n:27017"];
    }
  }
  {rank=same;client;browser} {rank=same;caddy;pay} caddy -> pay [style=invis,weight=100];
- client -> caddy [label="HTTPS :443 (API)"];
+ client:e -> caddy:nw [label="HTTPS :443 (API)"];
  browser -> caddy [label="HTTPS :443 (web)"];
- client -> fusion [label="Fusion SDK",dir=both];
- client -> voice [label="Voice SDK",dir=both];
+ client:sw -> fusion:n [label="Fusion SDK",dir=both];
+ client:se -> voice:n [label="Voice SDK",dir=both];
  pay -> caddy [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="2" BGCOLOR="white"><TR><TD>HTTPS webhook</TD></TR></TABLE>>];
  api -> pay [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="2" BGCOLOR="white"><TR><TD>HTTPS checkout</TD></TR></TABLE>>,constraint=false];
 
