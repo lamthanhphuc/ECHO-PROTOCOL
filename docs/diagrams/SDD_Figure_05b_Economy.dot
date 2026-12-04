@@ -1,23 +1,91 @@
-// Council 1.1: numeric multiplicities verified against candidate Backend src model snapshot; no schema change.
-// Pinned source 9b2d9df28e52bf1bc4cde7836d243629d09aafcb; selected design view.
-graph G {
-  graph [bgcolor="white", pad=.14, nodesep=.40, ranksep=.74, splines=polyline, outputorder=edgesfirst, rankdir=TB];
-  node [shape=plain, fontname="Arial", fontsize=14];
-  edge [color="#364653", penwidth=1.1, labelfontname="Arial", labelfontsize=12, labeldistance=1.75, labelangle=27];
-"WalletTransactions" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>WalletTransactions</B></TD></TR><TR><TD ALIGN="LEFT">PK Id</TD></TR><TR><TD ALIGN="LEFT">FK WalletId</TD></TR></TABLE>>];
-"ShopItems" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>ShopItems</B></TD></TR><TR><TD ALIGN="LEFT">PK ItemId</TD></TR></TABLE>>];
-"PurchaseTransactions" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>PurchaseTransactions</B></TD></TR><TR><TD ALIGN="LEFT">PK PurchaseId</TD></TR><TR><TD ALIGN="LEFT">FK ShopItemId</TD></TR><TR><TD ALIGN="LEFT">FK UserId</TD></TR><TR><TD ALIGN="LEFT">FK WalletTransactionId</TD></TR></TABLE>>];
-"InventoryItems" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>InventoryItems</B></TD></TR><TR><TD ALIGN="LEFT">PK InventoryItemId</TD></TR><TR><TD ALIGN="LEFT">FK PurchaseId</TD></TR><TR><TD ALIGN="LEFT">FK ShopItemId</TD></TR><TR><TD ALIGN="LEFT">FK UserId</TD></TR></TABLE>>];
-"PlayerLoadoutItems" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>PlayerLoadoutItems</B></TD></TR><TR><TD ALIGN="LEFT">PK UserId, SlotId</TD></TR><TR><TD ALIGN="LEFT">FK UserId</TD></TR><TR><TD ALIGN="LEFT">FK UserId, InventoryItemId (unique)</TD></TR></TABLE>>];
-"Users" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#F1F1F1"><B>Users</B></TD></TR><TR><TD ALIGN="LEFT">PK Id</TD></TR><TR><TD ALIGN="LEFT">Reference stub</TD></TR></TABLE>>];
-"Wallets" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#F1F1F1"><B>Wallets</B></TD></TR><TR><TD ALIGN="LEFT">PK Id</TD></TR><TR><TD ALIGN="LEFT">Reference stub</TD></TR></TABLE>>];
-"WalletTransactions" -- "Wallets" [taillabel="0..*", headlabel="1"]; // WalletId; L3957 ff.
-"PurchaseTransactions" -- "ShopItems" [taillabel="0..*", headlabel="1"]; // ShopItemId; L3797 ff.
-"PurchaseTransactions" -- "Users":nw [taillabel="0..*", headlabel="1", labelangle=-43, labeldistance=2.25]; // UserId; L3797 ff.
-"PurchaseTransactions" -- "WalletTransactions" [taillabel="0..1", headlabel="1"]; // WalletTransactionId; L3797 ff.
-"InventoryItems" -- "PurchaseTransactions" [taillabel="0..1", headlabel="0..1"]; // PurchaseId; L3545 ff.
-"InventoryItems" -- "ShopItems" [taillabel="0..*", headlabel="1"]; // ShopItemId; L3545 ff.
-"InventoryItems" -- "Users":n [taillabel="0..*", headlabel="1"]; // UserId; L3545 ff.
-"PlayerLoadoutItems" -- "Users":ne [taillabel="0..*", headlabel="1"]; // UserId; L3757 ff.
-"PlayerLoadoutItems" -- "InventoryItems" [taillabel="0..1", headlabel="1"]; // UserId, InventoryItemId; L3757 ff.
+// ECHO PROTOCOL: logical ERD (PostgreSQL 16). Selected columns and constraints.
+// Types and keys: Report4/Physical_Schema.md. Cardinalities: Selected_45_FK_Register.tsv.
+// Graphviz 16.1.0, neato -n2; Arial; use 240 dpi for PNG.
+digraph G {
+  graph [bgcolor="white", pad=.13, splines=line, outputorder=edgesfirst];
+  node [shape=plain, fontname="Arial", fontsize=16];
+  edge [dir=both, color="#333333", penwidth=1.25, arrowsize=1.0];
+  "Wallets" [pos="135,745!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>Wallets</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Id : uuid «PK»</TD></TR>
+  <HR/>
+  <TR><TD><I>Reference table</I></TD></TR>
+  </TABLE>>];
+  "WalletTransactions" [pos="135,555!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>WalletTransactions</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Id : uuid «PK»</TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Type : varchar(30)</TD></TR>
+  <TR><TD ALIGN="LEFT">● Amount : integer</TD></TR>
+  <TR><TD ALIGN="LEFT">● ReferenceId : uuid</TD></TR>
+  <TR><TD ALIGN="LEFT">● WalletId : uuid «FK»</TD></TR>
+  <TR><TD ALIGN="LEFT">UNIQUE (WalletId, Type, ReferenceId)</TD></TR>
+  </TABLE>>];
+  "PurchaseTransactions" [pos="486,555!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>PurchaseTransactions</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● PurchaseId : uuid «PK»</TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● PriceAtPurchase : integer</TD></TR>
+  <TR><TD ALIGN="LEFT">● Status : varchar(20)</TD></TR>
+  <TR><TD ALIGN="LEFT">● ShopItemId : uuid «FK»</TD></TR>
+  <TR><TD ALIGN="LEFT">● UserId : uuid «FK»</TD></TR>
+  <TR><TD ALIGN="LEFT">● WalletTransactionId : uuid «FK» «UNIQUE»</TD></TR>
+  </TABLE>>];
+  "ShopItems" [pos="778,409!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>ShopItems</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● ItemId : uuid «PK»</TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Category : varchar(50)</TD></TR>
+  <TR><TD ALIGN="LEFT">● Price : integer</TD></TR>
+  </TABLE>>];
+  "InventoryItems" [pos="486,270!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>InventoryItems</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● InventoryItemId : uuid «PK»</TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Source : varchar(50)</TD></TR>
+  <TR><TD ALIGN="LEFT">&#160;&#160; PurchaseId : uuid «FK» «UNIQUE»</TD></TR>
+  <TR><TD ALIGN="LEFT">● ShopItemId : uuid «FK»</TD></TR>
+  <TR><TD ALIGN="LEFT">● UserId : uuid «FK»</TD></TR>
+  <TR><TD ALIGN="LEFT">UNIQUE (UserId, InventoryItemId)</TD></TR>
+  <TR><TD ALIGN="LEFT">UNIQUE (UserId, ShopItemId)</TD></TR>
+  </TABLE>>];
+  "Users" [pos="140,350!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>Users</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Id : uuid «PK»</TD></TR>
+  <HR/>
+  <TR><TD><I>Reference table</I></TD></TR>
+  </TABLE>>];
+  "PlayerLoadoutItems" [pos="140,130!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>PlayerLoadoutItems</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● UserId : uuid «PK» «FK»</TD></TR>
+  <TR><TD ALIGN="LEFT">● SlotId : varchar(50) «PK»</TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● EquippedAtUtc : timestamptz</TD></TR>
+  <TR><TD ALIGN="LEFT">● InventoryItemId : uuid «FK»</TD></TR>
+  <TR><TD ALIGN="LEFT"><FONT POINT-SIZE="14">FK (UserId, InventoryItemId)</FONT></TD></TR>
+  <TR><TD ALIGN="LEFT">UNIQUE (UserId, InventoryItemId)</TD></TR>
+  </TABLE>>];
+  "WalletTransactions" -> "Wallets" [arrowtail=crowodot, arrowhead=teetee]; // WalletId; L3957 ff.
+  "PurchaseTransactions":e -> "ShopItems":nw [arrowtail=crowodot, arrowhead=teetee]; // ShopItemId; L3797 ff.
+  "PurchaseTransactions":sw -> "Users":ne [arrowtail=crowodot, arrowhead=teetee]; // UserId; L3797 ff.
+  "PurchaseTransactions" -> "WalletTransactions" [arrowtail=teeodot, arrowhead=teetee]; // WalletTransactionId; L3797 ff.
+  "InventoryItems":n -> "PurchaseTransactions":s [arrowtail=teeodot, arrowhead=teeodot]; // PurchaseId; L3545 ff.
+  "InventoryItems":e -> "ShopItems":sw [arrowtail=crowodot, arrowhead=teetee]; // ShopItemId; L3545 ff.
+  "InventoryItems":w -> "Users":e [arrowtail=crowodot, arrowhead=teetee]; // UserId; L3545 ff.
+  "PlayerLoadoutItems":n -> "Users":s [arrowtail=crowodot, arrowhead=teetee]; // UserId; L3757 ff.
+  "PlayerLoadoutItems" -> "InventoryItems" [arrowtail=teeodot, arrowhead=teetee]; // UserId, InventoryItemId; L3757 ff.
 }

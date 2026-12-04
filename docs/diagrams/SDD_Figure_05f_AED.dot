@@ -1,24 +1,95 @@
-// Council 1.1: numeric multiplicities verified against candidate Backend src model snapshot; no schema change.
-// Pinned source 9b2d9df28e52bf1bc4cde7836d243629d09aafcb; selected design view.
-graph G {
-  graph [bgcolor="white", pad=.14, nodesep=.40, ranksep=.74, splines=line, outputorder=edgesfirst];
-  node [shape=plain, fontname="Arial", fontsize=14];
-  edge [color="#364653", penwidth=1.1, labelfontname="Arial", labelfontsize=12, labeldistance=1.75, labelangle=27];
-"AdaptiveInputSnapshots" [pos="463,380!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>AdaptiveInputSnapshots</B></TD></TR><TR><TD ALIGN="LEFT">PK SnapshotId</TD></TR><TR><TD ALIGN="LEFT">FK MatchId</TD></TR></TABLE>>];
-"ScenarioDecisions" [pos="172,290!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>ScenarioDecisions</B></TD></TR><TR><TD ALIGN="LEFT">PK DecisionId</TD></TR><TR><TD ALIGN="LEFT">FK HostUserId</TD></TR><TR><TD ALIGN="LEFT">FK MatchId</TD></TR><TR><TD ALIGN="LEFT">FK SnapshotId</TD></TR><TR><TD ALIGN="LEFT">FK ScenarioConfigId, ScenarioConfigVersion</TD></TR></TABLE>>];
-"ScenarioApplyReceipts" [pos="92,482!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>ScenarioApplyReceipts</B></TD></TR><TR><TD ALIGN="LEFT">PK DecisionId</TD></TR><TR><TD ALIGN="LEFT">FK DecisionId</TD></TR><TR><TD ALIGN="LEFT">FK ReportedByUserId</TD></TR></TABLE>>];
-"ScenarioConfigs" [pos="171,99!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>ScenarioConfigs</B></TD></TR><TR><TD ALIGN="LEFT">PK (ScenarioConfigId, ScenarioConfigVersion)</TD></TR></TABLE>>];
-"AEDV02Decisions" [pos="386,102!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>AEDV02Decisions</B></TD></TR><TR><TD ALIGN="LEFT">PK DecisionId</TD></TR><TR><TD ALIGN="LEFT">FK MatchId</TD></TR></TABLE>>];
-"AEDV02VerifiedSources" [pos="553,102!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>AEDV02VerifiedSources</B></TD></TR><TR><TD ALIGN="LEFT">PK Fingerprint</TD></TR><TR><TD ALIGN="LEFT">FK MatchId</TD></TR></TABLE>>];
-"MatchAuthorityBindings" [pos="463,211!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#F1F1F1"><B>MatchAuthorityBindings</B></TD></TR><TR><TD ALIGN="LEFT">PK MatchId</TD></TR><TR><TD ALIGN="LEFT">Reference stub</TD></TR></TABLE>>];
-"Users" [pos="280,482!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#F1F1F1"><B>Users</B></TD></TR><TR><TD ALIGN="LEFT">PK Id</TD></TR><TR><TD ALIGN="LEFT">Reference stub</TD></TR></TABLE>>];
-"AEDV02Decisions":n -- "MatchAuthorityBindings":sw [taillabel="0..*", headlabel="1"]; // MatchId; L3471 ff.
-"AEDV02VerifiedSources":n -- "MatchAuthorityBindings":se [taillabel="0..*", headlabel="1", labelangle=-43, labeldistance=2.25]; // MatchId; L3495 ff.
-"AdaptiveInputSnapshots":s -- "MatchAuthorityBindings":n [taillabel="0..*", headlabel="1"]; // MatchId; L3504 ff.
-"ScenarioDecisions":n -- "Users":sw [taillabel="0..*", headlabel="1"]; // HostUserId; L3882 ff.
-"ScenarioDecisions":e -- "MatchAuthorityBindings":w [taillabel="0..*", headlabel="1"]; // MatchId; L3882 ff.
-"ScenarioDecisions":ne -- "AdaptiveInputSnapshots":w [taillabel="0..1", headlabel="1"]; // SnapshotId; L3882 ff.
-"ScenarioDecisions":s -- "ScenarioConfigs":n [taillabel="0..*", headlabel="1"]; // ScenarioConfigId, ScenarioConfigVersion; L3882 ff.
-"ScenarioApplyReceipts":s -- "ScenarioDecisions":nw [taillabel="0..1", headlabel="1"]; // DecisionId; L3865 ff.
-"ScenarioApplyReceipts":e -- "Users":w [taillabel="0..*", headlabel="1"]; // ReportedByUserId; L3865 ff.
+// ECHO PROTOCOL: logical ERD (PostgreSQL 16). Selected columns and constraints.
+// Types and keys: Report4/Physical_Schema.md. Cardinalities: Selected_45_FK_Register.tsv.
+// Graphviz 16.1.0, neato -n2; Arial; use 240 dpi for PNG.
+digraph G {
+  graph [bgcolor="white", pad=.13, splines=line, outputorder=edgesfirst];
+  node [shape=plain, fontname="Arial", fontsize=16];
+  edge [dir=both, color="#333333", penwidth=1.25, arrowsize=1.0];
+  "ScenarioApplyReceipts" [pos="145,865!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>ScenarioApplyReceipts</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● DecisionId : uuid «PK» «FK»</TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● AppliedAtUtc : timestamptz</TD></TR>
+  <TR><TD ALIGN="LEFT">● ReportedByUserId : uuid «FK»</TD></TR>
+  </TABLE>>];
+  "Users" [pos="465,865!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>Users</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Id : uuid «PK»</TD></TR>
+  <HR/>
+  <TR><TD><I>Reference table</I></TD></TR>
+  </TABLE>>];
+  "AdaptiveInputSnapshots" [pos="704,803!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>AdaptiveInputSnapshots</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● SnapshotId : uuid «PK»</TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● MatchId : uuid «FK»</TD></TR>
+  </TABLE>>];
+  "ScenarioDecisions" [pos="184,590!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>ScenarioDecisions</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● DecisionId : uuid «PK»</TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Status : varchar(20)</TD></TR>
+  <TR><TD ALIGN="LEFT">● IsCurrent : boolean</TD></TR>
+  <TR><TD ALIGN="LEFT">● HostUserId : uuid «FK»</TD></TR>
+  <TR><TD ALIGN="LEFT">● MatchId : uuid «FK»</TD></TR>
+  <TR><TD ALIGN="LEFT">● ScenarioConfigId : varchar(128) «FK»</TD></TR>
+  <TR><TD ALIGN="LEFT">● ScenarioConfigVersion : varchar(80) «FK»</TD></TR>
+  <TR><TD ALIGN="LEFT">● SnapshotId : uuid «FK» «UNIQUE»</TD></TR>
+  <TR><TD ALIGN="LEFT"><FONT POINT-SIZE="14">FK (ScenarioConfigId, ScenarioConfigVersion)</FONT></TD></TR>
+  </TABLE>>];
+  "MatchAuthorityBindings" [pos="700,408!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>MatchAuthorityBindings</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● MatchId : uuid «PK»</TD></TR>
+  <HR/>
+  <TR><TD><I>Reference table</I></TD></TR>
+  </TABLE>>];
+  "ScenarioConfigs" [pos="184,264!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>ScenarioConfigs</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● ScenarioConfigId : varchar(128) «PK»</TD></TR>
+  <TR><TD ALIGN="LEFT">● ScenarioConfigVersion : varchar(80) «PK»</TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● IsActive : boolean</TD></TR>
+  </TABLE>>];
+  "AEDV02Decisions" [pos="409,120!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>AEDV02Decisions</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● DecisionId : uuid «PK»</TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● ApprovalStatus : text</TD></TR>
+  <TR><TD ALIGN="LEFT">● ApplyStatus : text</TD></TR>
+  <TR><TD ALIGN="LEFT">● MatchId : uuid «FK»</TD></TR>
+  </TABLE>>];
+  "AEDV02VerifiedSources" [pos="734,120!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>AEDV02VerifiedSources</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Fingerprint : varchar(64) «PK»</TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● VerifiedAtUtc : timestamptz</TD></TR>
+  <TR><TD ALIGN="LEFT">● MatchId : uuid «FK»</TD></TR>
+  </TABLE>>];
+  "AEDV02Decisions":n -> "MatchAuthorityBindings":sw [arrowtail=crowodot, arrowhead=teetee]; // MatchId; L3471 ff.
+  "AEDV02VerifiedSources":n -> "MatchAuthorityBindings":se [arrowtail=crowodot, arrowhead=teetee]; // MatchId; L3495 ff.
+  "AdaptiveInputSnapshots":s -> "MatchAuthorityBindings":n [arrowtail=crowodot, arrowhead=teetee]; // MatchId; L3504 ff.
+  "ScenarioDecisions":n -> "Users":sw [arrowtail=crowodot, arrowhead=teetee]; // HostUserId; L3882 ff.
+  "ScenarioDecisions":e -> "MatchAuthorityBindings":w [arrowtail=crowodot, arrowhead=teetee]; // MatchId; L3882 ff.
+  "ScenarioDecisions":ne -> "AdaptiveInputSnapshots":w [arrowtail=teeodot, arrowhead=teetee]; // SnapshotId; L3882 ff.
+  "ScenarioDecisions":s -> "ScenarioConfigs":n [arrowtail=crowodot, arrowhead=teetee]; // ScenarioConfigId, ScenarioConfigVersion; L3882 ff.
+  "ScenarioApplyReceipts":s -> "ScenarioDecisions":nw [arrowtail=teeodot, arrowhead=teetee]; // DecisionId; L3865 ff.
+  "ScenarioApplyReceipts":e -> "Users":w [arrowtail=crowodot, arrowhead=teetee]; // ReportedByUserId; L3865 ff.
+  current_match [pos="460,331!", shape=note, label=<UNIQUE (MatchId)<BR ALIGN="LEFT"/>WHERE IsCurrent>, fontsize=15, margin=".10,.08"];
+  "ScenarioDecisions":se -> current_match:n [dir=none, style=dashed, color="#666666"];
 }

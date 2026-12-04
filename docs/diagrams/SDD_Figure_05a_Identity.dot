@@ -1,18 +1,69 @@
-// Council 1.1: numeric multiplicities verified against candidate Backend src model snapshot; no schema change.
-// Pinned source 9b2d9df28e52bf1bc4cde7836d243629d09aafcb; selected design view.
-graph G {
-  graph [bgcolor="white", pad=.14, nodesep=.40, ranksep=.74, splines=line, outputorder=edgesfirst];
-  node [shape=plain, fontname="Arial", fontsize=14];
-  edge [color="#364653", penwidth=1.1, labelfontname="Arial", labelfontsize=12, labeldistance=1.75, labelangle=27];
-"Users" [pos="265,187!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>Users</B></TD></TR><TR><TD ALIGN="LEFT">PK Id</TD></TR></TABLE>>];
-"RefreshSessions" [pos="103,255!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>RefreshSessions</B></TD></TR><TR><TD ALIGN="LEFT">PK Id</TD></TR><TR><TD ALIGN="LEFT">FK UserId</TD></TR></TABLE>>];
-"UserAgreementAcceptances" [pos="103,110!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>UserAgreementAcceptances</B></TD></TR><TR><TD ALIGN="LEFT">PK UserId, BundleVersion</TD></TR><TR><TD ALIGN="LEFT">FK UserId</TD></TR></TABLE>>];
-"PlayerProfiles" [pos="427,255!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>PlayerProfiles</B></TD></TR><TR><TD ALIGN="LEFT">PK Id</TD></TR><TR><TD ALIGN="LEFT">FK UserId</TD></TR></TABLE>>];
-"Wallets" [pos="427,110!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>Wallets</B></TD></TR><TR><TD ALIGN="LEFT">PK Id</TD></TR><TR><TD ALIGN="LEFT">FK UserId</TD></TR></TABLE>>];
-"ProgressionCosmeticGrants" [pos="265,0!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>ProgressionCosmeticGrants</B></TD></TR><TR><TD ALIGN="LEFT">PK UserId, RewardKey</TD></TR><TR><TD ALIGN="LEFT">FK UserId</TD></TR></TABLE>>];
-"RefreshSessions":e -- "Users":nw [taillabel="0..*", headlabel="1", labelangle=48, labeldistance=2.20]; // UserId; L3824 ff.
-"UserAgreementAcceptances":e -- "Users":sw [taillabel="0..*", headlabel="1", labelangle=-43, labeldistance=2.25]; // UserId; L3937 ff.
-"PlayerProfiles":w -- "Users":ne [taillabel="0..1", headlabel="1", labelangle=-43, labeldistance=2.25]; // UserId; L3777 ff.
-"Wallets":w -- "Users":se [taillabel="0..1", headlabel="1"]; // UserId; L3946 ff.
-"ProgressionCosmeticGrants":n -- "Users":s [taillabel="0..*", headlabel="1", labelangle=48, labeldistance=2.20]; // UserId; L3788 ff.
+// ECHO PROTOCOL: logical ERD (PostgreSQL 16). Selected columns and constraints.
+// Types and keys: Report4/Physical_Schema.md. Cardinalities: Selected_45_FK_Register.tsv.
+// Graphviz 16.1.0, neato -n2; Arial; use 240 dpi for PNG.
+digraph G {
+  graph [bgcolor="white", pad=.13, splines=line, outputorder=edgesfirst];
+  node [shape=plain, fontname="Arial", fontsize=16];
+  edge [dir=both, color="#333333", penwidth=1.25, arrowsize=1.0];
+  "Users" [pos="390,325!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>Users</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Id : uuid «PK»</TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Email : varchar(255) «UNIQUE»</TD></TR>
+  <TR><TD ALIGN="LEFT">● Username : varchar(100) «UNIQUE»</TD></TR>
+  <TR><TD ALIGN="LEFT">● Role : varchar(20)</TD></TR>
+  </TABLE>>];
+  "RefreshSessions" [pos="125,505!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>RefreshSessions</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Id : uuid «PK»</TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● ExpiresAtUtc : timestamptz</TD></TR>
+  <TR><TD ALIGN="LEFT">● UserId : uuid «FK»</TD></TR>
+  </TABLE>>];
+  "UserAgreementAcceptances" [pos="135,170!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>UserAgreementAcceptances</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● UserId : uuid «PK» «FK»</TD></TR>
+  <TR><TD ALIGN="LEFT">● BundleVersion : varchar(40) «PK»</TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● AcceptedAtUtc : timestamptz</TD></TR>
+  </TABLE>>];
+  "PlayerProfiles" [pos="665,505!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>PlayerProfiles</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Id : uuid «PK»</TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● DisplayName : varchar(100)</TD></TR>
+  <TR><TD ALIGN="LEFT">● Level : integer</TD></TR>
+  <TR><TD ALIGN="LEFT">● UserId : uuid «FK» «UNIQUE»</TD></TR>
+  </TABLE>>];
+  "Wallets" [pos="665,170!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>Wallets</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Id : uuid «PK»</TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Balance : integer</TD></TR>
+  <TR><TD ALIGN="LEFT">● UserId : uuid «FK» «UNIQUE»</TD></TR>
+  </TABLE>>];
+  "ProgressionCosmeticGrants" [pos="390,30!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>ProgressionCosmeticGrants</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● UserId : uuid «PK» «FK»</TD></TR>
+  <TR><TD ALIGN="LEFT">● RewardKey : varchar(64) «PK»</TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● GrantedAtUtc : timestamptz</TD></TR>
+  </TABLE>>];
+  "RefreshSessions":e -> "Users":nw [arrowtail=crowodot, arrowhead=teetee]; // UserId; L3824 ff.
+  "UserAgreementAcceptances":e -> "Users":sw [arrowtail=crowodot, arrowhead=teetee]; // UserId; L3937 ff.
+  "PlayerProfiles":w -> "Users":ne [arrowtail=teeodot, arrowhead=teetee]; // UserId; L3777 ff.
+  "Wallets":w -> "Users":se [arrowtail=teeodot, arrowhead=teetee]; // UserId; L3946 ff.
+  "ProgressionCosmeticGrants":n -> "Users":s [arrowtail=crowodot, arrowhead=teetee]; // UserId; L3788 ff.
 }

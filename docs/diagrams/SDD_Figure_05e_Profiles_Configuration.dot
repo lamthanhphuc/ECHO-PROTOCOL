@@ -1,21 +1,100 @@
-// Council 1.1: numeric multiplicities verified against candidate Backend src model snapshot; no schema change.
-// Pinned source 9b2d9df28e52bf1bc4cde7836d243629d09aafcb; selected design view.
-graph G {
-  graph [bgcolor="white", pad=.14, nodesep=.40, ranksep=.74, splines=polyline, outputorder=edgesfirst];
-  node [shape=plain, fontname="Arial", fontsize=14];
-  edge [color="#364653", penwidth=1.1, labelfontname="Arial", labelfontsize=12, labeldistance=1.75, labelangle=27];
-"PlayerAIProfiles" [pos="281,224!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>PlayerAIProfiles</B></TD></TR><TR><TD ALIGN="LEFT">PK UserId</TD></TR><TR><TD ALIGN="LEFT">FK UserId</TD></TR></TABLE>>];
-"TeamProfiles" [pos="97,356!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>TeamProfiles</B></TD></TR><TR><TD ALIGN="LEFT">PK MatchId</TD></TR><TR><TD ALIGN="LEFT">FK MatchId</TD></TR></TABLE>>];
-"MatchScores" [pos="97,207!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>MatchScores</B></TD></TR><TR><TD ALIGN="LEFT">PK Id</TD></TR><TR><TD ALIGN="LEFT">FK ProfileLineageId</TD></TR><TR><TD ALIGN="LEFT">FK MatchId, UserId</TD></TR></TABLE>>];
-"AdaptiveConfigurationVersions" [pos="125,39!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>AdaptiveConfigurationVersions</B></TD></TR><TR><TD ALIGN="LEFT">PK Version</TD></TR></TABLE>>];
-"ProfileTuningVersions" [pos="422,39!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>ProfileTuningVersions</B></TD></TR><TR><TD ALIGN="LEFT">PK Version</TD></TR></TABLE>>];
-"RemoteFixedBalanceVersions" [pos="125,-29!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>RemoteFixedBalanceVersions</B></TD></TR><TR><TD ALIGN="LEFT">PK Version</TD></TR></TABLE>>];
-"RemoteFixedBalanceAuditEntries" [pos="422,-29!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>RemoteFixedBalanceAuditEntries</B></TD></TR><TR><TD ALIGN="LEFT">PK Id</TD></TR></TABLE>>];
-"MatchResultPlayers" [pos="281,131!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#F1F1F1"><B>MatchResultPlayers</B></TD></TR><TR><TD ALIGN="LEFT">PK MatchId, UserId</TD></TR><TR><TD ALIGN="LEFT">Reference stub</TD></TR></TABLE>>];
-"MatchResults" [pos="281,356!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#F1F1F1"><B>MatchResults</B></TD></TR><TR><TD ALIGN="LEFT">PK MatchId</TD></TR><TR><TD ALIGN="LEFT">Reference stub</TD></TR></TABLE>>];
-"Users" [pos="465,224!", label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#F1F1F1"><B>Users</B></TD></TR><TR><TD ALIGN="LEFT">PK Id</TD></TR><TR><TD ALIGN="LEFT">Reference stub</TD></TR></TABLE>>];
-"PlayerAIProfiles" -- "Users" [taillabel="0..1", headlabel="1"]; // UserId; L3746 ff.
-"TeamProfiles" -- "MatchResults" [taillabel="0..1", headlabel="1"]; // MatchId; L3926 ff.
-"MatchScores" -- "PlayerAIProfiles" [taillabel="0..*", headlabel="1"]; // ProfileLineageId; L3669 ff.
-"MatchScores" -- "MatchResultPlayers" [taillabel="0..*", headlabel="1"]; // MatchId, UserId; L3669 ff.
+// ECHO PROTOCOL: logical ERD (PostgreSQL 16). Selected columns and constraints.
+// Types and keys: Report4/Physical_Schema.md. Cardinalities: Selected_45_FK_Register.tsv.
+// Graphviz 16.1.0, neato -n2; Arial; use 240 dpi for PNG.
+digraph G {
+  graph [bgcolor="white", pad=.13, splines=line, outputorder=edgesfirst];
+  node [shape=plain, fontname="Arial", fontsize=16];
+  edge [dir=both, color="#333333", penwidth=1.25, arrowsize=1.0];
+  "TeamProfiles" [pos="148,785!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>TeamProfiles</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● MatchId : uuid «PK» «FK»</TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">&#160;&#160; SurvivalScore : numeric(9,6)</TD></TR>
+  </TABLE>>];
+  "MatchResults" [pos="600,785!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>MatchResults</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● MatchId : uuid «PK»</TD></TR>
+  <HR/>
+  <TR><TD><I>Reference table</I></TD></TR>
+  </TABLE>>];
+  "Users" [pos="148,641!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>Users</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Id : uuid «PK»</TD></TR>
+  <HR/>
+  <TR><TD><I>Reference table</I></TD></TR>
+  </TABLE>>];
+  "PlayerAIProfiles" [pos="600,641!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>PlayerAIProfiles</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● UserId : uuid «PK» «FK»</TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● ProfileLineageId : uuid «UNIQUE»</TD></TR>
+  </TABLE>>];
+  "MatchResultPlayers" [pos="148,380!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>MatchResultPlayers</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● MatchId : uuid «PK»</TD></TR>
+  <TR><TD ALIGN="LEFT">● UserId : uuid «PK»</TD></TR>
+  <HR/>
+  <TR><TD><I>Reference table</I></TD></TR>
+  </TABLE>>];
+  "MatchScores" [pos="600,380!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>MatchScores</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Id : uuid «PK»</TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Score : numeric(9,6)</TD></TR>
+  <TR><TD ALIGN="LEFT">● Dimension : varchar(20)</TD></TR>
+  <TR><TD ALIGN="LEFT">● MatchId : uuid «FK»</TD></TR>
+  <TR><TD ALIGN="LEFT">● ProfileLineageId : uuid «FK»</TD></TR>
+  <TR><TD ALIGN="LEFT">● UserId : uuid «FK»</TD></TR>
+  <TR><TD ALIGN="LEFT"><FONT POINT-SIZE="14">FK (MatchId, UserId)</FONT></TD></TR>
+  <TR><TD ALIGN="LEFT">UNIQUE (UserId,<BR ALIGN='LEFT'/>MatchId, ProfileLineageId, Dimension)</TD></TR>
+  </TABLE>>];
+  "AdaptiveConfigurationVersions" [pos="190,152!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>AdaptiveConfigurationVersions</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Version : varchar(80) «PK»</TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● PublishedAtUtc : timestamptz</TD></TR>
+  </TABLE>>];
+  "ProfileTuningVersions" [pos="606,152!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>ProfileTuningVersions</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Version : varchar(80) «PK»</TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● PublishedAtUtc : timestamptz</TD></TR>
+  </TABLE>>];
+  "RemoteFixedBalanceVersions" [pos="190,8!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>RemoteFixedBalanceVersions</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Version : varchar(80) «PK»</TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● CreatedAtUtc : timestamptz</TD></TR>
+  </TABLE>>];
+  "RemoteFixedBalanceAuditEntries" [pos="606,8!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>RemoteFixedBalanceAuditEntries</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Id : uuid «PK»</TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Action : varchar(16)</TD></TR>
+  <TR><TD ALIGN="LEFT">● CreatedAtUtc : timestamptz</TD></TR>
+  </TABLE>>];
+  "PlayerAIProfiles":w -> "Users":e [arrowtail=teeodot, arrowhead=teetee]; // UserId; L3746 ff.
+  "TeamProfiles":e -> "MatchResults":w [arrowtail=teeodot, arrowhead=teetee]; // MatchId; L3926 ff.
+  "MatchScores":n -> "PlayerAIProfiles":s [arrowtail=crowodot, arrowhead=teetee]; // ProfileLineageId; L3669 ff.
+  "MatchScores":w -> "MatchResultPlayers":e [arrowtail=crowodot, arrowhead=teetee]; // MatchId, UserId; L3669 ff.
 }

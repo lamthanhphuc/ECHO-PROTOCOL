@@ -1,30 +1,121 @@
-// Council 1.1: numeric multiplicities verified against candidate Backend src model snapshot; no schema change.
-// Pinned source 9b2d9df28e52bf1bc4cde7836d243629d09aafcb; selected design view.
-graph G {
-  graph [bgcolor="white", pad=.14, nodesep=.40, ranksep=.74, splines=polyline, outputorder=edgesfirst, rankdir=TB];
-  node [shape=plain, fontname="Arial", fontsize=14];
-  edge [color="#364653", penwidth=1.1, labelfontname="Arial", labelfontsize=12, labeldistance=1.75, labelangle=27];
-"RoomSessions" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>RoomSessions</B></TD></TR><TR><TD ALIGN="LEFT">PK Id</TD></TR></TABLE>>];
-"MatchAuthorityBindings" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>MatchAuthorityBindings</B></TD></TR><TR><TD ALIGN="LEFT">PK MatchId</TD></TR><TR><TD ALIGN="LEFT">FK BalanceVersion</TD></TR><TR><TD ALIGN="LEFT">FK HostUserId</TD></TR><TR><TD ALIGN="LEFT">FK RoomSessionId</TD></TR></TABLE>>];
-"MatchPlayerBindings" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>MatchPlayerBindings</B></TD></TR><TR><TD ALIGN="LEFT">PK Id</TD></TR><TR><TD ALIGN="LEFT">FK MatchId</TD></TR><TR><TD ALIGN="LEFT">FK UserId</TD></TR></TABLE>>];
-"MatchResults" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>MatchResults</B></TD></TR><TR><TD ALIGN="LEFT">PK MatchId</TD></TR><TR><TD ALIGN="LEFT">FK MatchId</TD></TR><TR><TD ALIGN="LEFT">FK SubmittedByUserId</TD></TR></TABLE>>];
-"MatchResultPlayers" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>MatchResultPlayers</B></TD></TR><TR><TD ALIGN="LEFT">PK MatchId, UserId</TD></TR><TR><TD ALIGN="LEFT">FK MatchId</TD></TR><TR><TD ALIGN="LEFT">FK MatchId, UserId</TD></TR></TABLE>>];
-"MatchRewardGrants" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>MatchRewardGrants</B></TD></TR><TR><TD ALIGN="LEFT">PK Id</TD></TR><TR><TD ALIGN="LEFT">FK WalletId</TD></TR><TR><TD ALIGN="LEFT">FK MatchId, UserId</TD></TR></TABLE>>];
-"RewardConfigurations" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>RewardConfigurations</B></TD></TR><TR><TD ALIGN="LEFT">PK Id</TD></TR></TABLE>>];
-"SalvageCheckpoints" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#E8EFF5"><B>SalvageCheckpoints</B></TD></TR><TR><TD ALIGN="LEFT">PK MatchId</TD></TR><TR><TD ALIGN="LEFT">FK MatchId</TD></TR></TABLE>>];
-"RemoteFixedBalanceVersions" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#F1F1F1"><B>RemoteFixedBalanceVersions</B></TD></TR><TR><TD ALIGN="LEFT">PK Version</TD></TR><TR><TD ALIGN="LEFT">Reference stub</TD></TR></TABLE>>];
-"Users" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#F1F1F1"><B>Users</B></TD></TR><TR><TD ALIGN="LEFT">PK Id</TD></TR><TR><TD ALIGN="LEFT">Reference stub</TD></TR></TABLE>>];
-"Wallets" [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#536775"><TR><TD BGCOLOR="#F1F1F1"><B>Wallets</B></TD></TR><TR><TD ALIGN="LEFT">PK Id</TD></TR><TR><TD ALIGN="LEFT">Reference stub</TD></TR></TABLE>>];
-"MatchAuthorityBindings" -- "RemoteFixedBalanceVersions" [taillabel="0..*", headlabel="0..1"]; // BalanceVersion; L3571 ff.
-"MatchAuthorityBindings" -- "Users":nw [taillabel="0..*", headlabel="1"]; // HostUserId; L3571 ff.
-"MatchAuthorityBindings" -- "RoomSessions" [taillabel="0..*", headlabel="0..1"]; // RoomSessionId; L3571 ff.
-"MatchPlayerBindings" -- "MatchAuthorityBindings" [taillabel="0..*", headlabel="1"]; // MatchId; L3592 ff.
-"MatchPlayerBindings" -- "Users":n [taillabel="0..*", headlabel="1", labelangle=-43, labeldistance=2.25]; // UserId; L3592 ff.
-"MatchResults" -- "MatchAuthorityBindings" [taillabel="0..1", headlabel="1"]; // MatchId; L3611 ff.
-"MatchResults" -- "Users":ne [taillabel="0..*", headlabel="1", labelangle=48, labeldistance=2.20]; // SubmittedByUserId; L3611 ff.
-"MatchResultPlayers" -- "MatchResults" [taillabel="0..*", headlabel="1"]; // MatchId; L3630 ff.
-"MatchResultPlayers" -- "MatchPlayerBindings" [taillabel="0..1", headlabel="1"]; // MatchId, UserId; L3630 ff.
-"MatchRewardGrants" -- "Wallets" [taillabel="0..*", headlabel="1"]; // WalletId; L3650 ff.
-"MatchRewardGrants" -- "MatchResultPlayers" [taillabel="0..1", headlabel="1"]; // MatchId, UserId; L3650 ff.
-"SalvageCheckpoints" -- "MatchAuthorityBindings" [taillabel="0..1", headlabel="1"]; // MatchId; L3835 ff.
+// ECHO PROTOCOL: logical ERD (PostgreSQL 16). Selected columns and constraints.
+// Types and keys: Report4/Physical_Schema.md. Cardinalities: Selected_45_FK_Register.tsv.
+// Graphviz 16.1.0, neato -n2; Arial; use 240 dpi for PNG.
+digraph G {
+  graph [bgcolor="white", pad=.13, splines=line, outputorder=edgesfirst];
+  node [shape=plain, fontname="Arial", fontsize=16];
+  edge [dir=both, color="#333333", penwidth=1.25, arrowsize=1.0];
+  "RoomSessions" [pos="125,910!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>RoomSessions</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Id : uuid «PK»</TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Region : varchar(32)</TD></TR>
+  </TABLE>>];
+  "RemoteFixedBalanceVersions" [pos="713,910!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>RemoteFixedBalanceVersions</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Version : varchar(80) «PK»</TD></TR>
+  <HR/>
+  <TR><TD><I>Reference table</I></TD></TR>
+  </TABLE>>];
+  "MatchAuthorityBindings" [pos="418,710!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>MatchAuthorityBindings</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● MatchId : uuid «PK»</TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Status : varchar(20)</TD></TR>
+  <TR><TD ALIGN="LEFT">&#160;&#160; BalanceVersion : varchar(80) «FK»</TD></TR>
+  <TR><TD ALIGN="LEFT">● HostUserId : uuid «FK»</TD></TR>
+  <TR><TD ALIGN="LEFT">&#160;&#160; RoomSessionId : uuid «FK»</TD></TR>
+  </TABLE>>];
+  "SalvageCheckpoints" [pos="418,930!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>SalvageCheckpoints</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● MatchId : uuid «PK» «FK»</TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Revision : bigint</TD></TR>
+  </TABLE>>];
+  "MatchPlayerBindings" [pos="130,470!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>MatchPlayerBindings</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Id : uuid «PK»</TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● MatchId : uuid «FK»</TD></TR>
+  <TR><TD ALIGN="LEFT">● UserId : uuid «FK»</TD></TR>
+  <TR><TD ALIGN="LEFT">UNIQUE (MatchId, UserId)</TD></TR>
+  </TABLE>>];
+  "MatchResults" [pos="711,470!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>MatchResults</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● MatchId : uuid «PK» «FK»</TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Outcome : varchar(20)</TD></TR>
+  <TR><TD ALIGN="LEFT">● SubmittedByUserId : uuid «FK»</TD></TR>
+  </TABLE>>];
+  "Users" [pos="418,470!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>Users</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Id : uuid «PK»</TD></TR>
+  <HR/>
+  <TR><TD><I>Reference table</I></TD></TR>
+  </TABLE>>];
+  "MatchResultPlayers" [pos="476,270!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>MatchResultPlayers</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● MatchId : uuid «PK» «FK»</TD></TR>
+  <TR><TD ALIGN="LEFT">● UserId : uuid «PK» «FK»</TD></TR>
+  <TR><TD ALIGN="LEFT"><FONT POINT-SIZE="14">FK (MatchId, UserId)</FONT></TD></TR>
+  </TABLE>>];
+  "MatchRewardGrants" [pos="139,204!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>MatchRewardGrants</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Id : uuid «PK»</TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● ExperiencePointsAwarded : bigint</TD></TR>
+  <TR><TD ALIGN="LEFT">● CurrencyAmount : integer</TD></TR>
+  <TR><TD ALIGN="LEFT">● MatchId : uuid «FK»</TD></TR>
+  <TR><TD ALIGN="LEFT">● UserId : uuid «FK»</TD></TR>
+  <TR><TD ALIGN="LEFT">● WalletId : uuid «FK»</TD></TR>
+  <TR><TD ALIGN="LEFT"><FONT POINT-SIZE="14">FK (MatchId, UserId)</FONT></TD></TR>
+  <TR><TD ALIGN="LEFT">UNIQUE (MatchId, UserId)</TD></TR>
+  </TABLE>>];
+  "Wallets" [pos="139,-20!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>Wallets</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Id : uuid «PK»</TD></TR>
+  <HR/>
+  <TR><TD><I>Reference table</I></TD></TR>
+  </TABLE>>];
+  "RewardConfigurations" [pos="711,45!", label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
+  <TR><TD CELLPADDING="8"><B>RewardConfigurations</B></TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● Id : uuid «PK»</TD></TR>
+  <HR/>
+  <TR><TD ALIGN="LEFT">● PolicyKey : text</TD></TR>
+  <TR><TD ALIGN="LEFT">● EffectiveAtUtc : timestamptz</TD></TR>
+  </TABLE>>];
+  "MatchAuthorityBindings":ne -> "RemoteFixedBalanceVersions":sw [arrowtail=crowodot, arrowhead=teeodot]; // BalanceVersion; L3571 ff.
+  "MatchAuthorityBindings":s -> "Users":n [arrowtail=crowodot, arrowhead=teetee]; // HostUserId; L3571 ff.
+  "MatchAuthorityBindings":nw -> "RoomSessions":se [arrowtail=crowodot, arrowhead=teeodot]; // RoomSessionId; L3571 ff.
+  "MatchPlayerBindings":ne -> "MatchAuthorityBindings":sw [arrowtail=crowodot, arrowhead=teetee]; // MatchId; L3592 ff.
+  "MatchPlayerBindings":e -> "Users":w [arrowtail=crowodot, arrowhead=teetee]; // UserId; L3592 ff.
+  "MatchResults":nw -> "MatchAuthorityBindings":se [arrowtail=teeodot, arrowhead=teetee]; // MatchId; L3611 ff.
+  "MatchResults":w -> "Users":e [arrowtail=crowodot, arrowhead=teetee]; // SubmittedByUserId; L3611 ff.
+  "MatchResultPlayers":ne -> "MatchResults":s [arrowtail=crowodot, arrowhead=teetee]; // MatchId; L3630 ff.
+  "MatchResultPlayers":nw -> "MatchPlayerBindings":s [arrowtail=teeodot, arrowhead=teetee]; // MatchId, UserId; L3630 ff.
+  "MatchRewardGrants" -> "Wallets" [arrowtail=crowodot, arrowhead=teetee]; // WalletId; L3650 ff.
+  "MatchRewardGrants" -> "MatchResultPlayers" [arrowtail=teeodot, arrowhead=teetee]; // MatchId, UserId; L3650 ff.
+  "SalvageCheckpoints" -> "MatchAuthorityBindings" [arrowtail=teeodot, arrowhead=teetee]; // MatchId; L3835 ff.
 }
