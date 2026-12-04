@@ -1,51 +1,72 @@
 @startuml
-mainframe sd AED decision and application
+title AED approval, application and effect verification
 hide footbox
 skinparam shadowing false
+skinparam backgroundColor white
+skinparam monochrome true
+skinparam dpi 230
 skinparam defaultFontName Calibri
 skinparam defaultFontSize 17
 skinparam sequence {
-    ArrowColor #173650
-    LifeLineBorderColor #537089
+    ArrowColor #282828
+    ActorBorderColor #535353
+    ActorBackgroundColor #F2F2F2
+    LifeLineBorderColor #646464
     LifeLineBackgroundColor #FFFFFF
-    ParticipantBorderColor #537089
-    ParticipantBackgroundColor #ECF2F7
-    GroupBorderColor #537089
-    GroupBackgroundColor #F1F5F8
+    ParticipantBorderColor #666666
+    ParticipantBackgroundColor #F0F0F0
+    DatabaseBorderColor #666666
+    DatabaseBackgroundColor #F0F0F0
+    GroupBorderColor #323232
+    GroupBackgroundColor #FFFFFF
     GroupHeaderFontSize 16
-    MessageAlign center
+    DividerBackgroundColor #F1F1F1
+    DividerBorderColor #555555
+    MessageAlign left
 }
 participant "Authoritative\nUnity Host" as H
 participant "Participating\nUnity Client" as C
-participant "AEDV02Controller\n+ decision service" as A
+participant ":AEDV02Controller\n+ decision service" as A
 database "Decision ledger\nPostgreSQL" as DB
 
 H -> A : POST /sources
+activate A
 A -> A : VerifyAsync()
 A --> H : evidence and safe window
+deactivate A
 H -> A : POST /decisions / SubmitAsync()
-alt Ineligible, stale or unsafe [BR-08]
+activate A
+alt Ineligible, stale or unsafe (BR-08)
   A --> H : reject / HOLD; Fixed Fallback if appropriate
 else Approved change
   A -> DB : SaveChangesAsync(): APPROVED / PENDING
   A --> H : approved plan and revision
+  deactivate A
+  activate H
   H -> H : TryCommitV02Authoritative()\nrevalidate safety and publish commit evidence
-  alt Commit or effect cannot be established [BR-16]
+  deactivate H
+  alt Commit or effect cannot be established (BR-16)
     H -> A : PUT /decisions/{id}/aborted / AbortAsync()
+    activate A
     A --> H : Aborted, Failed Effect, or hold for possible commit
+    deactivate A
   else Matching commit and effect evidence
     H -> A : PUT /decisions/{id}/applied / ConfirmAsync()
+    activate A
     A -> DB : match accepted commit, receipt, effect and revision
-    alt Receipt accepted or exact replay [BR-16]
+    alt Receipt accepted or exact replay (BR-16)
       A -> DB : SaveChangesAsync(): APPLIED with receipt
       A --> H : accepted application
     else Proof absent or inconsistent
       A --> H : reject / reconcile; keep evidence separate
+      deactivate A
     end
     opt Applicable independent observation
       C -> A : PUT /decisions/{id}/client-observed
+      activate A
       A -> DB : SaveChangesAsync(): eligible observation
       A --> C : recorded or rejected
+      deactivate A
     end
   end
 end

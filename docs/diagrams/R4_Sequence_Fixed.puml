@@ -1,19 +1,28 @@
 @startuml
-mainframe sd Fixed activation and match pinning
+title Remote Fixed activation and match pinning
 hide footbox
 skinparam shadowing false
+skinparam backgroundColor white
+skinparam monochrome true
+skinparam dpi 230
 skinparam defaultFontName Calibri
 skinparam defaultFontSize 17
 skinparam sequence {
-    ArrowColor #173650
-    LifeLineBorderColor #537089
+    ArrowColor #282828
+    ActorBorderColor #535353
+    ActorBackgroundColor #F2F2F2
+    LifeLineBorderColor #646464
     LifeLineBackgroundColor #FFFFFF
-    ParticipantBorderColor #537089
-    ParticipantBackgroundColor #ECF2F7
-    GroupBorderColor #537089
-    GroupBackgroundColor #F1F5F8
+    ParticipantBorderColor #666666
+    ParticipantBackgroundColor #F0F0F0
+    DatabaseBorderColor #666666
+    DatabaseBackgroundColor #F0F0F0
+    GroupBorderColor #323232
+    GroupBackgroundColor #FFFFFF
     GroupHeaderFontSize 16
-    MessageAlign center
+    DividerBackgroundColor #F1F1F1
+    DividerBorderColor #555555
+    MessageAlign left
 }
 actor "Administrator" as D
 participant "Remote Fixed services\nin ASP.NET API" as A
@@ -21,27 +30,38 @@ database PostgreSQL as DB
 participant "Authorized Unity Host" as H
 
 D -> A : CreateVersionAsync()
+activate A
 A -> DB : SaveChangesAsync(): inactive version and audit
 A --> D : version detail
+deactivate A
 
 D -> A : ActivateVersionAsync(version, reason, expected version)
+activate A
 A -> DB : BeginTransactionAsync(); lock version scope
+activate DB
 DB --> A : target snapshot and current active version
-alt Unauthorized, incompatible or stale [BR-12, BR-14]
+deactivate DB
+alt Unauthorized, incompatible or stale (BR-12, BR-14)
   A --> D : reject; previous activation remains
 else Compatible and current
   A -> DB : SaveChangesAsync() / CommitAsync()\nactivate target, deactivate prior and audit
   A --> D : active version
+  deactivate A
 end
 
+== Match start with a Fixed configuration ==
 H -> A : StartV2Async()
+activate A
 A -> DB : read match binding and compatible Fixed version
+activate DB
 DB --> A : previous pin or eligible version
+deactivate DB
 alt Existing match pin
   A --> H : stored version and hash
-else Eligible new start [BR-14]
+else Eligible new start (BR-14)
   A -> DB : SaveChangesAsync(): persist version pin
   A --> H : return pinned configuration
+  deactivate A
 end
 note over A,H
   Rollback reactivates a compatible prior version

@@ -1,60 +1,82 @@
 @startuml
-mainframe sd Private match start and Host recovery
+title Private session start and Host recovery
 hide footbox
 skinparam shadowing false
+skinparam backgroundColor white
+skinparam monochrome true
+skinparam dpi 230
 skinparam defaultFontName Calibri
 skinparam defaultFontSize 17
 skinparam sequence {
-    ArrowColor #173650
-    LifeLineBorderColor #537089
+    ArrowColor #282828
+    ActorBorderColor #535353
+    ActorBackgroundColor #F2F2F2
+    LifeLineBorderColor #646464
     LifeLineBackgroundColor #FFFFFF
-    ParticipantBorderColor #537089
-    ParticipantBackgroundColor #ECF2F7
-    GroupBorderColor #537089
-    GroupBackgroundColor #F1F5F8
+    ParticipantBorderColor #666666
+    ParticipantBackgroundColor #F0F0F0
+    DatabaseBorderColor #666666
+    DatabaseBackgroundColor #F0F0F0
+    GroupBorderColor #323232
+    GroupBackgroundColor #FFFFFF
     GroupHeaderFontSize 16
-    MessageAlign center
+    DividerBackgroundColor #F1F1F1
+    DividerBorderColor #555555
+    MessageAlign left
 }
 participant "Unity requestor" as C
 participant "Unity Host" as H
 participant "Photon Fusion" as F
 participant "Room / Match API" as A
 
-group Create or join a private session
   H -> A : POST /api/rooms\nCreateAsync()
   H -> F : StartGame()
   H -> A : ActivateAsync() / PrepareMatchAsync()
+  activate A
   A --> H : match binding
+  deactivate A
   C -> F : JoinRoomAsync() / StartGame()
   C -> A : IssueJoinProofAsync()
+  activate A
   A --> C : signed join proof
+  deactivate A
   C ->> H : SubmitJoinProof()
   H -> A : BindPlayerAsync()
-  alt Invalid identity or conflicting binding [BR-02]
+  activate A
+  alt Invalid identity or conflicting binding (BR-02)
     A --> H : reject; retain authorized roster
   else Verified participant
     A --> H : participant binding; enable Ready
+    deactivate A
   end
-end
 
 H -> A : StartV2Async()
-alt Start guard fails [BR-01, BR-02, BR-03]
+activate A
+alt Start guard fails (BR-01, BR-02, BR-03)
   A --> H : reject start
 else Start accepted
   A --> H : authority and pinned configuration
+  deactivate A
   H ->> F : LoadScene()
-  F -->> C : synchronized scene transition
+  activate F
+  F ->> C : synchronized scene transition
+  deactivate F
 end
 
-opt Host interruption [BR-17]
-  F -->> C : OnHostMigration()
+== Host recovery ==
+opt Host interruption (BR-17)
+  F ->> C : OnHostMigration()
   C -> F : StartGame(HostMigrationToken)
-  F -->> C : HostMigrationResume(snapshot)
+  activate F
+  F ->> C : HostMigrationResume(snapshot)
+  deactivate F
   C -> A : TakeoverAsync()
+  activate A
   alt Eligible replacement and reconcilable state
     A --> C : resumed authority
   else Unsupported or unrecoverable state
     A --> C : takeover rejected; terminate safely
+    deactivate A
   end
 end
 @enduml

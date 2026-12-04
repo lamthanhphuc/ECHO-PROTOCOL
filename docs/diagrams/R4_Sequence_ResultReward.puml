@@ -1,31 +1,44 @@
 @startuml
-mainframe sd Result validation and settlement
+title Result validation and reward settlement
 hide footbox
 skinparam shadowing false
+skinparam backgroundColor white
+skinparam monochrome true
+skinparam dpi 230
 skinparam defaultFontName Calibri
 skinparam defaultFontSize 17
 skinparam sequence {
-    ArrowColor #173650
-    LifeLineBorderColor #537089
+    ArrowColor #282828
+    ActorBorderColor #535353
+    ActorBackgroundColor #F2F2F2
+    LifeLineBorderColor #646464
     LifeLineBackgroundColor #FFFFFF
-    ParticipantBorderColor #537089
-    ParticipantBackgroundColor #ECF2F7
-    GroupBorderColor #537089
-    GroupBackgroundColor #F1F5F8
+    ParticipantBorderColor #666666
+    ParticipantBackgroundColor #F0F0F0
+    DatabaseBorderColor #666666
+    DatabaseBackgroundColor #F0F0F0
+    GroupBorderColor #323232
+    GroupBackgroundColor #FFFFFF
     GroupHeaderFontSize 16
-    MessageAlign center
+    DividerBackgroundColor #F1F1F1
+    DividerBorderColor #555555
+    MessageAlign left
 }
 participant "Unity Host" as H
-participant "MatchResultsController" as A
-participant "MatchResultService" as M
-participant "RewardService" as R
+participant ":MatchResultsController" as A
+participant ":MatchResultService" as M
+participant ":RewardService" as R
 database PostgreSQL as DB
 
 H -> A : PUT /api/matches/{id}/result
+activate A
 A -> M : SubmitAsync()
+activate M
 M -> DB : read match, authority and roster
+activate DB
 DB --> M : authority and accepted result, if any
-alt Invalid authority, evidence or conflicting replay [BR-03, BR-09]
+deactivate DB
+alt Invalid authority, evidence or conflicting replay (BR-03, BR-09)
   M --> A : reject outcome
   A --> H : 4xx; settlement skipped
 else Eligible new outcome or exact replay
@@ -35,15 +48,21 @@ else Eligible new outcome or exact replay
     M -> DB : CommitAsync()
   end
   M --> A : accepted match result
+  deactivate M
   A -> R : ProcessAsync(matchId)
-  alt Settlement succeeds or already exists [BR-09]
+  activate R
+  alt Settlement succeeds or already exists (BR-09)
     R -> DB : transaction: grants, ledger,\nwallet/profile and Completed status
+    activate DB
     DB --> R : committed or prior grant
+    deactivate DB
     R --> A : Completed
   else Settlement unavailable
     R --> A : Pending; retain accepted result
+    deactivate R
   end
   A --> H : 201 new / 200 exact replay
+  deactivate A
 end
 note over A,R
   Exact replay may retry Pending settlement.
