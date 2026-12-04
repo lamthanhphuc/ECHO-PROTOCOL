@@ -1,6 +1,6 @@
 # Academic diagram sources
 
-These diagram sources accompany the Council 1.1 reports. The final local Windows candidate is `768fbe8261e0ed67e0a9fa2d3c06bc067754c0ed`. Earlier figures retain their recorded design or implementation baselines, including `85e420d3`. The [Diagram Register](Diagram_Register.xlsx) records source attribution, generated exports and review status. Canonical files and their version history remain on Drive. The two XLSX files in [docs/testing](../testing) are byte-exact snapshots of the canonical Test Report and Unit Test workbooks.
+These diagram sources accompany the Council 1.1 reports. The frozen Windows candidate is `768fbe8261e0ed67e0a9fa2d3c06bc067754c0ed`. Earlier figures retain their recorded design or implementation baselines, including `85e420d3`. The [Diagram Register](Diagram_Register.xlsx) records source attribution, generated exports and review status. The Test Report and Unit Test snapshots are in [docs/testing](../testing).
 
 | Source | Reproduction | Export evidence |
 | --- | --- | --- |
@@ -12,5 +12,7 @@ These diagram sources accompany the Council 1.1 reports. The final local Windows
 | `GDD/GDD_Figure_*.dot` | Run `dot -Tsvg FILE.dot -o FILE.svg` with Graphviz 2.44.1 and Arial. | The five sources were reconstructed from the GDD on 2026-12-04. The Diagram Register links the corresponding SVGs and identifies the earlier embedded PNGs. |
 
 The original source of SDD Figure 4 was unavailable at correction time. Its PlantUML file is the reconstructed replacement. The SDD class and authentication panels are the corrected sources for the current report. `R4_Recovered_Embedded_Pages.drawio` and `Shared/R1_Core_Gameplay_Loop.drawio` contain selected original pages from the editable XML embedded in the Report 1 gameplay-loop PNG.
+
+Report 4 Figure 2 distinguishes Windows 768fbe82 from the recorded production Backend and Web revisions. The current [SVG](SDD_Figure_01b_Deployment.svg) was exported from [the DOT master](SDD_Figure_01b_Deployment.dot) with Graphviz 2.44.1. The [PNG embedded in the report](SDD_Figure_01b_Deployment.png) was rasterized from a Chrome PDF render of that SVG. The Phase 2 archive retains the historical export. For Report 4 Figures 9 and 14, use pages `SDD-03B` and `SDD07B` in the recovered draw.io master to read dense message labels. The current assessment in the register records the print readability limitation.
 
 The selected table and foreign-key registers describe the historical Phase 2 scope. The current schema source is the Backend model and migrations. The implementation annex is [Traceability-Delta.csv](../Traceability-Delta.csv). A source path or an export hash alone does not establish human PR review, release qualification or formal acceptance.

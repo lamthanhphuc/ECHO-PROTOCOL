@@ -1,4 +1,4 @@
-// Council 1.1: frozen 85e420d3; component-specific recorded deployment; no fresh runtime claim.
+// Council 1.1: frozen Windows 768fbe82; component-specific recorded deployment; no fresh runtime claim.
 // Pinned source 9b2d9df28e52bf1bc4cde7836d243629d09aafcb; selected design view.
 // ECHO PROTOCOL SDD | 55b22eaf980bb3ab3869929c26f2848b217352de
 // Source: deploy/aws-lightsail/docker-compose.prod.yml, Caddyfile, CI_CD.md and EC2_OPERATOR_RELEASE.md. Server override contents and deployed image/migration are not asserted.
@@ -7,7 +7,7 @@ digraph G {
  node [shape=box, style=filled, fillcolor="#F8FAFC", color="#43536A", fontname="Arial", fontsize=13, margin="0.12,0.08"];
  edge [color="#536276", fontname="Arial", fontsize=11, arrowsize=0.65];
 
- subgraph cluster_windows {label="«device» Windows PCs (1–4)";style="rounded";color="#64748B"; client [label="«artifact»\nUnity Windows build\nHost or client role\nOrdinary Release 85e420d3\nPackage verified; runtime pending"];}
+ subgraph cluster_windows {label="«device» Windows PCs (1–4)";style="rounded";color="#64748B"; client [label="«artifact»\nUnity Windows build\nHost or client role\nWindows Release 768fbe82\nControlled demo; debug retained"];}
  subgraph cluster_browser {label="«device» User / admin device";style="rounded";color="#64748B";browser [label="«execution environment»\nWeb browser"];}
  subgraph cluster_photon {label="«external node» Photon Cloud";style="rounded";color="#64748B";fusion [label="Fusion / Realtime"];voice [label="Voice"]; {rank=same;fusion;voice}}
  pay [shape=component,label="«external node»\npayOS"];
