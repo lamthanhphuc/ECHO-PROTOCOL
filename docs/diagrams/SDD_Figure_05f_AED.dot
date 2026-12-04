@@ -5,7 +5,7 @@ digraph G {
   graph [bgcolor="white", pad=.13, splines=line, outputorder=edgesfirst];
   node [shape=plain, fontname="Arial", fontsize=16];
   edge [dir=both, color="#333333", penwidth=1.25, arrowsize=1.0];
-  "ScenarioApplyReceipts" [pos="145,865!", label=<
+  "ScenarioApplyReceipts" [pos="295,680!", label=<
   <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
   <TR><TD CELLPADDING="8"><B>ScenarioApplyReceipts</B></TD></TR>
   <HR/>
@@ -14,7 +14,7 @@ digraph G {
   <TR><TD ALIGN="LEFT">● AppliedAtUtc : timestamptz</TD></TR>
   <TR><TD ALIGN="LEFT">● ReportedByUserId : uuid «FK»</TD></TR>
   </TABLE>>];
-  "Users" [pos="465,865!", label=<
+  "Users" [pos="47,680!", label=<
   <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
   <TR><TD CELLPADDING="8"><B>Users</B></TD></TR>
   <HR/>
@@ -22,7 +22,7 @@ digraph G {
   <HR/>
   <TR><TD><I>Reference table</I></TD></TR>
   </TABLE>>];
-  "AdaptiveInputSnapshots" [pos="704,803!", label=<
+  "AdaptiveInputSnapshots" [pos="694,680!", label=<
   <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
   <TR><TD CELLPADDING="8"><B>AdaptiveInputSnapshots</B></TD></TR>
   <HR/>
@@ -30,7 +30,7 @@ digraph G {
   <HR/>
   <TR><TD ALIGN="LEFT">● MatchId : uuid «FK»</TD></TR>
   </TABLE>>];
-  "ScenarioDecisions" [pos="184,590!", label=<
+  "ScenarioDecisions" [pos="295,410!", label=<
   <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
   <TR><TD CELLPADDING="8"><B>ScenarioDecisions</B></TD></TR>
   <HR/>
@@ -45,7 +45,7 @@ digraph G {
   <TR><TD ALIGN="LEFT">● SnapshotId : uuid «FK» «UNIQUE»</TD></TR>
   <TR><TD ALIGN="LEFT"><FONT POINT-SIZE="14">FK (ScenarioConfigId, ScenarioConfigVersion)</FONT></TD></TR>
   </TABLE>>];
-  "MatchAuthorityBindings" [pos="700,408!", label=<
+  "MatchAuthorityBindings" [pos="694,410!", label=<
   <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
   <TR><TD CELLPADDING="8"><B>MatchAuthorityBindings</B></TD></TR>
   <HR/>
@@ -53,7 +53,7 @@ digraph G {
   <HR/>
   <TR><TD><I>Reference table</I></TD></TR>
   </TABLE>>];
-  "ScenarioConfigs" [pos="184,264!", label=<
+  "ScenarioConfigs" [pos="295,130!", label=<
   <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
   <TR><TD CELLPADDING="8"><B>ScenarioConfigs</B></TD></TR>
   <HR/>
@@ -62,7 +62,7 @@ digraph G {
   <HR/>
   <TR><TD ALIGN="LEFT">● IsActive : boolean</TD></TR>
   </TABLE>>];
-  "AEDV02Decisions" [pos="409,120!", label=<
+  "AEDV02Decisions" [pos="583,117!", label=<
   <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
   <TR><TD CELLPADDING="8"><B>AEDV02Decisions</B></TD></TR>
   <HR/>
@@ -72,7 +72,7 @@ digraph G {
   <TR><TD ALIGN="LEFT">● ApplyStatus : text</TD></TR>
   <TR><TD ALIGN="LEFT">● MatchId : uuid «FK»</TD></TR>
   </TABLE>>];
-  "AEDV02VerifiedSources" [pos="734,120!", label=<
+  "AEDV02VerifiedSources" [pos="825,130!", label=<
   <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
   <TR><TD CELLPADDING="8"><B>AEDV02VerifiedSources</B></TD></TR>
   <HR/>
@@ -84,12 +84,12 @@ digraph G {
   "AEDV02Decisions":n -> "MatchAuthorityBindings":sw [arrowtail=crowodot, arrowhead=teetee]; // MatchId; L3471 ff.
   "AEDV02VerifiedSources":n -> "MatchAuthorityBindings":se [arrowtail=crowodot, arrowhead=teetee]; // MatchId; L3495 ff.
   "AdaptiveInputSnapshots":s -> "MatchAuthorityBindings":n [arrowtail=crowodot, arrowhead=teetee]; // MatchId; L3504 ff.
-  "ScenarioDecisions":n -> "Users":sw [arrowtail=crowodot, arrowhead=teetee]; // HostUserId; L3882 ff.
+  "ScenarioDecisions":nw -> "Users":s [arrowtail=crowodot, arrowhead=teetee]; // HostUserId; L3882 ff.
   "ScenarioDecisions":e -> "MatchAuthorityBindings":w [arrowtail=crowodot, arrowhead=teetee]; // MatchId; L3882 ff.
-  "ScenarioDecisions":ne -> "AdaptiveInputSnapshots":w [arrowtail=teeodot, arrowhead=teetee]; // SnapshotId; L3882 ff.
+  "ScenarioDecisions":ne -> "AdaptiveInputSnapshots":sw [arrowtail=teeodot, arrowhead=teetee]; // SnapshotId; L3882 ff.
   "ScenarioDecisions":s -> "ScenarioConfigs":n [arrowtail=crowodot, arrowhead=teetee]; // ScenarioConfigId, ScenarioConfigVersion; L3882 ff.
-  "ScenarioApplyReceipts":s -> "ScenarioDecisions":nw [arrowtail=teeodot, arrowhead=teetee]; // DecisionId; L3865 ff.
-  "ScenarioApplyReceipts":e -> "Users":w [arrowtail=crowodot, arrowhead=teetee]; // ReportedByUserId; L3865 ff.
-  current_match [pos="460,331!", shape=note, label=<UNIQUE (MatchId)<BR ALIGN="LEFT"/>WHERE IsCurrent>, fontsize=15, margin=".10,.08"];
-  "ScenarioDecisions":se -> current_match:n [dir=none, style=dashed, color="#666666"];
+  "ScenarioApplyReceipts":s -> "ScenarioDecisions":n [arrowtail=teeodot, arrowhead=teetee]; // DecisionId; L3865 ff.
+  "ScenarioApplyReceipts":w -> "Users":e [arrowtail=crowodot, arrowhead=teetee]; // ReportedByUserId; L3865 ff.
+  current_match [pos="35,410!", shape=note, label=<UNIQUE (MatchId)<BR ALIGN="LEFT"/>WHERE IsCurrent>, fontsize=15, margin=".10,.08"];
+  "ScenarioDecisions":w -> current_match:e [dir=none, style=dashed, color="#666666"];
 }
