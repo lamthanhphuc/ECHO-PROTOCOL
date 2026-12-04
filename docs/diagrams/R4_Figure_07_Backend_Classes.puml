@@ -6,6 +6,8 @@ skinparam shadowing false
 skinparam dpi 155
 skinparam classAttributeIconSize 0
 skinparam linetype polyline
+skinparam nodesep 42
+skinparam ranksep 46
 hide empty members
 hide circle
 set separator none
@@ -55,20 +57,24 @@ package "EchoProtocol.Api.Services.Interfaces" {
   interface IPaymentFulfillmentService
 }
 class "AppDbContext" as AppDbContext <<EchoProtocol.Api.Data>>
-MatchAuthorityService ..|> IMatchAuthorityService
-MatchResultService ..|> IMatchResultService
-PaymentFulfillmentService ..|> IPaymentFulfillmentService
-PaymentWebhookService ..> IPaymentFulfillmentService : fulfillment
-MatchResultService ..> AppDbContext
-PaymentFulfillmentService ..> AppDbContext
-AEDV02DecisionService ..> AppDbContext
-MatchAuthorityService -[hidden]down-> MatchResultService
-MatchResultService -[hidden]down-> RewardService
-RewardService -[hidden]down-> PurchaseService
-PaymentWebhookService -[hidden]down-> PaymentFulfillmentService
-PaymentFulfillmentService -[hidden]down-> RemoteFixedBalanceAdminService
-RemoteFixedBalanceAdminService -[hidden]down-> AEDV02DecisionService
-MatchAuthorityService -[hidden]right-> PaymentWebhookService
+IMatchAuthorityService <|.. MatchAuthorityService
+IMatchResultService <|.. MatchResultService
+IPaymentFulfillmentService <|.. PaymentFulfillmentService
+IPaymentFulfillmentService <.. PaymentWebhookService : fulfillment
+MatchResultService .down.> AppDbContext
+PaymentFulfillmentService .down.> AppDbContext
+AEDV02DecisionService .down.> AppDbContext
+IMatchAuthorityService -[hidden]right- IPaymentFulfillmentService
+IPaymentFulfillmentService -[hidden]right- IMatchResultService
+RemoteFixedBalanceAdminService -[hidden]right- MatchAuthorityService
+MatchAuthorityService -[hidden]right- PaymentWebhookService
+PaymentWebhookService -[hidden]right- PaymentFulfillmentService
+PaymentFulfillmentService -[hidden]right- MatchResultService
+MatchResultService -[hidden]down- AEDV02DecisionService
+RemoteFixedBalanceAdminService -[hidden]down- RewardService
+RewardService -[hidden]right- PurchaseService
+PurchaseService -[hidden]right- AEDV02DecisionService
+PurchaseService -[hidden]down- AppDbContext
 legend bottom
   Dashed arrows indicate relationships between selected classes.
 end legend
