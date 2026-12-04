@@ -266,8 +266,19 @@ public sealed class FacilityAuthorityFixture
         var map = FloodedMapMission.Instance;
         var last = map.Route[map.Route.Length - 1].position;
         var previous = map.Route[map.Route.Length - 2].position;
+        // Stand on the bank beside the bow, where an escort can walk without entering deep water.
+        var bank = new Vector3(577.15f, 0f, 297.9f);
+        var terrain = Terrain.activeTerrain;
+        Assert.That(terrain, Is.Not.Null);
+        Assert.That(terrain.gameObject.scene, Is.EqualTo(map.gameObject.scene));
+        bank.y = terrain.SampleHeight(bank) + terrain.transform.position.y + .05f;
+        Assert.That(FloodedWaterBoundary.TryGetWaterBounds(out var water), Is.True);
+        Assert.That(bank.y, Is.GreaterThan(water.center.y));
+        Assert.That(Vector2.Distance(new Vector2(bank.x, bank.z), new Vector2(last.x, last.z)),
+            Is.LessThan(map.EscortRadius), "The bank beside the bow is outside escort range at the final waypoint.");
+
         // Being inside the dock cannot complete an unfinished route without an escort.
-        var approach = Vector3.MoveTowards(last, previous, 4f);
+        var approach = Vector3.MoveTowards(last, previous, .5f);
         Assert.That(map.IsEscortInDock(approach), Is.True);
         MovePlayer(approach + Vector3.right * (map.EscortRadius + 5f));
         Assert.That(player.GetComponent<NetworkPlayerLifeState>().CanInitiateAction, Is.True);
@@ -280,12 +291,24 @@ public sealed class FacilityAuthorityFixture
         Assert.That(match.FloodedRouteIndex, Is.EqualTo(map.Route.Length - 1));
         Assert.That((bool)match.FloodedEscortArrived, Is.False);
 
-        MovePlayer(new Vector3(approach.x, map.ExitTarget.transform.position.y, approach.z));
+        // A single escort remains on dry ground for the entire final segment.
+        Set(match, nameof(match.Zone3FrigatePosition), previous);
+        var view = bank + Vector3.up * 1.6f;
+        var towardsBow = map.ExitTarget.BoardingVolume.bounds.center - view;
+        Assert.That(Physics.Raycast(view, towardsBow.normalized, out var hit, 3f, ~0,
+            QueryTriggerInteraction.Collide), Is.True, "No boarding interaction is visible from the bank.");
+        Assert.That(hit.collider.GetComponentInParent<FloodedEscapeInteraction>(), Is.SameAs(map.ExitTarget));
+        MovePlayer(bank);
         yield return WaitUntil(() => match.FloodedEscortArrived,
-            "The last authored approach did not reach the dock on live Fusion ticks.", 6f);
+            "The final approach stopped with a legal escort standing on the bank.", 10f);
         Assert.That(match.FloodedRouteIndex, Is.EqualTo(map.Route.Length));
         Assert.That(Vector3.Distance(match.Zone3FrigatePosition, last), Is.LessThanOrEqualTo(.2f));
         Assert.That(map.IsEscortInDock(match.Zone3FrigatePosition), Is.True);
+        Assert.That(map.ExitTarget.CanInteract(player.gameObject), Is.True);
+        map.ExitTarget.Interact(player.gameObject);
+        yield return WaitUntil(() => match.IsEnded, "The eligible actor could not board from the bank.");
+        Assert.That(match.EndReason, Is.EqualTo(NetworkMatchEndReason.PlayerEscaped));
+        Assert.That(match.EndOrdinal, Is.EqualTo(1u));
     }
 
     public IEnumerator FloodedEscortCompletedAtRestUsesAuthoredDock()
