@@ -5,93 +5,93 @@
       <root>
         <mxCell id="0"/>
         <mxCell id="1" parent="0"/>
-        <mxCell id="sys" value="ECHO&#10;PROTOCOL" style="ellipse;html=0;whiteSpace=wrap;align=center;verticalAlign=middle;fillColor=#F4F4F4;strokeColor=#262626;strokeWidth=1.7;fontFamily=Arial;fontColor=#171717;fontSize=24;fontStyle=1;" vertex="1" parent="1">
-          <mxGeometry x="440.000" y="74.000" width="315.000" height="416.000" as="geometry"/>
+        <mxCell id="sys" value="ECHO&#10;PROTOCOL" style="ellipse;aspect=fixed;html=0;whiteSpace=wrap;align=center;verticalAlign=middle;fillColor=#F4F4F4;strokeColor=#262626;strokeWidth=1.7;fontFamily=Arial;fontColor=#171717;fontSize=24;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="404.500" y="89.000" width="386.000" height="386.000" as="geometry"/>
         </mxCell>
         <mxCell id="guest" value="Guest" style="rounded=0;html=0;whiteSpace=wrap;align=center;verticalAlign=middle;fillColor=#F4F4F4;strokeColor=#262626;strokeWidth=1.7;fontFamily=Arial;fontColor=#171717;fontSize=24;" vertex="1" parent="1">
-          <mxGeometry x="18.000" y="77.000" width="184.000" height="80.000" as="geometry"/>
+          <mxGeometry x="-12.000" y="77.000" width="184.000" height="80.000" as="geometry"/>
         </mxCell>
         <mxCell id="player" value="Player&#10;(including Host)" style="rounded=0;html=0;whiteSpace=wrap;align=center;verticalAlign=middle;fillColor=#F4F4F4;strokeColor=#262626;strokeWidth=1.7;fontFamily=Arial;fontColor=#171717;fontSize=24;" vertex="1" parent="1">
-          <mxGeometry x="18.000" y="242.000" width="184.000" height="80.000" as="geometry"/>
+          <mxGeometry x="-12.000" y="242.000" width="184.000" height="80.000" as="geometry"/>
         </mxCell>
         <mxCell id="admin" value="Administrator" style="rounded=0;html=0;whiteSpace=wrap;align=center;verticalAlign=middle;fillColor=#F4F4F4;strokeColor=#262626;strokeWidth=1.7;fontFamily=Arial;fontColor=#171717;fontSize=24;" vertex="1" parent="1">
-          <mxGeometry x="18.000" y="407.000" width="184.000" height="80.000" as="geometry"/>
+          <mxGeometry x="-12.000" y="407.000" width="184.000" height="80.000" as="geometry"/>
         </mxCell>
         <mxCell id="photon" value="Photon Cloud&#10;(Fusion/Voice)" style="rounded=0;html=0;whiteSpace=wrap;align=center;verticalAlign=middle;fillColor=#F4F4F4;strokeColor=#262626;strokeWidth=1.7;fontFamily=Arial;fontColor=#171717;fontSize=24;" vertex="1" parent="1">
-          <mxGeometry x="993.000" y="157.000" width="184.000" height="80.000" as="geometry"/>
+          <mxGeometry x="1023.000" y="157.000" width="184.000" height="80.000" as="geometry"/>
         </mxCell>
         <mxCell id="payos" value="payOS" style="rounded=0;html=0;whiteSpace=wrap;align=center;verticalAlign=middle;fillColor=#F4F4F4;strokeColor=#262626;strokeWidth=1.7;fontFamily=Arial;fontColor=#171717;fontSize=24;" vertex="1" parent="1">
-          <mxGeometry x="993.000" y="331.000" width="184.000" height="80.000" as="geometry"/>
+          <mxGeometry x="1023.000" y="331.000" width="184.000" height="80.000" as="geometry"/>
         </mxCell>
-        <mxCell id="flow1" value="" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;endArrow=block;endFill=1;endSize=9;strokeWidth=1.65;strokeColor=#222222;exitPerimeter=0;entryPerimeter=0;exitX=1.00000000;exitY=0.28750000;entryX=0.25793854;entryY=0.06250000;" edge="1" source="guest" target="sys" parent="1">
+        <mxCell id="flow1" value="" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;endArrow=block;endFill=1;endSize=9;strokeWidth=1.65;strokeColor=#222222;exitPerimeter=0;entryPerimeter=0;exitX=1.00000000;exitY=0.28750000;entryX=0.33361098;entryY=0.02849741;" edge="1" source="guest" target="sys" parent="1">
           <mxGeometry relative="1" as="geometry">
             </mxGeometry>
         </mxCell>
         <mxCell id="flow1_label" value="Registration and&#10;authentication data" style="text;html=0;align=center;verticalAlign=middle;whiteSpace=wrap;overflow=visible;fillColor=none;strokeColor=none;fontColor=#171717;fontSize=24;fontFamily=Arial;" vertex="1" connectable="0" parent="1">
-          <mxGeometry x="218.625" y="41.000" width="286.000" height="50.000" as="geometry"/>
+          <mxGeometry x="209.637" y="41.000" width="286.000" height="50.000" as="geometry"/>
         </mxCell>
-        <mxCell id="flow2" value="" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;endArrow=block;endFill=1;endSize=9;strokeWidth=1.65;strokeColor=#222222;exitPerimeter=0;entryPerimeter=0;exitX=0.14867642;exitY=0.14423077;entryX=1.00000000;entryY=0.71250000;" edge="1" source="sys" target="guest" parent="1">
+        <mxCell id="flow2" value="" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;endArrow=block;endFill=1;endSize=9;strokeWidth=1.65;strokeColor=#222222;exitPerimeter=0;entryPerimeter=0;exitX=0.17908047;exitY=0.11658031;entryX=1.00000000;entryY=0.71250000;" edge="1" source="sys" target="guest" parent="1">
           <mxGeometry relative="1" as="geometry">
             </mxGeometry>
         </mxCell>
         <mxCell id="flow2_label" value="Account status and&#10;public notices" style="text;html=0;align=center;verticalAlign=middle;whiteSpace=wrap;overflow=visible;fillColor=none;strokeColor=none;fontColor=#171717;fontSize=24;fontFamily=Arial;" vertex="1" connectable="0" parent="1">
-          <mxGeometry x="201.417" y="143.000" width="286.000" height="50.000" as="geometry"/>
+          <mxGeometry x="179.813" y="143.000" width="286.000" height="50.000" as="geometry"/>
         </mxCell>
-        <mxCell id="flow3" value="" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;endArrow=block;endFill=1;endSize=9;strokeWidth=1.65;strokeColor=#222222;exitPerimeter=0;entryPerimeter=0;exitX=1.00000000;exitY=0.28750000;entryX=0.00167278;entryY=0.45913462;" edge="1" source="player" target="sys" parent="1">
+        <mxCell id="flow3" value="" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;endArrow=block;endFill=1;endSize=9;strokeWidth=1.65;strokeColor=#222222;exitPerimeter=0;entryPerimeter=0;exitX=1.00000000;exitY=0.28750000;entryX=0.00194343;entryY=0.45595855;" edge="1" source="player" target="sys" parent="1">
           <mxGeometry relative="1" as="geometry">
             </mxGeometry>
         </mxCell>
         <mxCell id="flow3_label" value="Session, gameplay&#10;and purchase data" style="text;html=0;align=center;verticalAlign=middle;whiteSpace=wrap;overflow=visible;fillColor=none;strokeColor=none;fontColor=#171717;fontSize=24;fontFamily=Arial;" vertex="1" connectable="0" parent="1">
-          <mxGeometry x="178.263" y="206.000" width="286.000" height="50.000" as="geometry"/>
+          <mxGeometry x="145.625" y="206.000" width="286.000" height="50.000" as="geometry"/>
         </mxCell>
-        <mxCell id="flow4" value="" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;endArrow=block;endFill=1;endSize=9;strokeWidth=1.65;strokeColor=#222222;exitPerimeter=0;entryPerimeter=0;exitX=0.00167278;exitY=0.54086538;entryX=1.00000000;entryY=0.71250000;" edge="1" source="sys" target="player" parent="1">
+        <mxCell id="flow4" value="" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;endArrow=block;endFill=1;endSize=9;strokeWidth=1.65;strokeColor=#222222;exitPerimeter=0;entryPerimeter=0;exitX=0.00194343;exitY=0.54404145;entryX=1.00000000;entryY=0.71250000;" edge="1" source="sys" target="player" parent="1">
           <mxGeometry relative="1" as="geometry">
             </mxGeometry>
         </mxCell>
         <mxCell id="flow4_label" value="Game state, results&#10;and account data" style="text;html=0;align=center;verticalAlign=middle;whiteSpace=wrap;overflow=visible;fillColor=none;strokeColor=none;fontColor=#171717;fontSize=24;fontFamily=Arial;" vertex="1" connectable="0" parent="1">
-          <mxGeometry x="178.263" y="308.000" width="286.000" height="50.000" as="geometry"/>
+          <mxGeometry x="145.625" y="308.000" width="286.000" height="50.000" as="geometry"/>
         </mxCell>
-        <mxCell id="flow5" value="" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;endArrow=block;endFill=1;endSize=9;strokeWidth=1.65;strokeColor=#222222;exitPerimeter=0;entryPerimeter=0;exitX=1.00000000;exitY=0.28750000;entryX=0.14867642;entryY=0.85576923;" edge="1" source="admin" target="sys" parent="1">
+        <mxCell id="flow5" value="" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;endArrow=block;endFill=1;endSize=9;strokeWidth=1.65;strokeColor=#222222;exitPerimeter=0;entryPerimeter=0;exitX=1.00000000;exitY=0.28750000;entryX=0.17908047;entryY=0.88341969;" edge="1" source="admin" target="sys" parent="1">
           <mxGeometry relative="1" as="geometry">
             </mxGeometry>
         </mxCell>
         <mxCell id="flow5_label" value="Administration and&#10;configuration data" style="text;html=0;align=center;verticalAlign=middle;whiteSpace=wrap;overflow=visible;fillColor=none;strokeColor=none;fontColor=#171717;fontSize=24;fontFamily=Arial;" vertex="1" connectable="0" parent="1">
-          <mxGeometry x="201.417" y="371.000" width="286.000" height="50.000" as="geometry"/>
+          <mxGeometry x="179.813" y="371.000" width="286.000" height="50.000" as="geometry"/>
         </mxCell>
-        <mxCell id="flow6" value="" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;endArrow=block;endFill=1;endSize=9;strokeWidth=1.65;strokeColor=#222222;exitPerimeter=0;entryPerimeter=0;exitX=0.25793854;exitY=0.93750000;entryX=1.00000000;entryY=0.71250000;" edge="1" source="sys" target="admin" parent="1">
+        <mxCell id="flow6" value="" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;endArrow=block;endFill=1;endSize=9;strokeWidth=1.65;strokeColor=#222222;exitPerimeter=0;entryPerimeter=0;exitX=0.33361098;exitY=0.97150259;entryX=1.00000000;entryY=0.71250000;" edge="1" source="sys" target="admin" parent="1">
           <mxGeometry relative="1" as="geometry">
             </mxGeometry>
         </mxCell>
         <mxCell id="flow6_label" value="Records and&#10;audit information" style="text;html=0;align=center;verticalAlign=middle;whiteSpace=wrap;overflow=visible;fillColor=none;strokeColor=none;fontColor=#171717;fontSize=24;fontFamily=Arial;" vertex="1" connectable="0" parent="1">
-          <mxGeometry x="218.625" y="473.000" width="286.000" height="50.000" as="geometry"/>
+          <mxGeometry x="209.637" y="473.000" width="286.000" height="50.000" as="geometry"/>
         </mxCell>
-        <mxCell id="flow7" value="" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;endArrow=block;endFill=1;endSize=9;strokeWidth=1.65;strokeColor=#222222;exitPerimeter=0;entryPerimeter=0;exitX=0.93575306;exitY=0.25480769;entryX=0.00000000;entryY=0.28750000;" edge="1" source="sys" target="photon" parent="1">
+        <mxCell id="flow7" value="" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;endArrow=block;endFill=1;endSize=9;strokeWidth=1.65;strokeColor=#222222;exitPerimeter=0;entryPerimeter=0;exitX=0.92446746;exitY=0.23575130;entryX=0.00000000;entryY=0.28750000;" edge="1" source="sys" target="photon" parent="1">
           <mxGeometry relative="1" as="geometry">
             </mxGeometry>
         </mxCell>
         <mxCell id="flow7_label" value="Session, gameplay&#10;and voice data" style="text;html=0;align=center;verticalAlign=middle;whiteSpace=wrap;overflow=visible;fillColor=none;strokeColor=none;fontColor=#171717;fontSize=24;fontFamily=Arial;" vertex="1" connectable="0" parent="1">
-          <mxGeometry x="720.881" y="121.000" width="286.000" height="50.000" as="geometry"/>
+          <mxGeometry x="749.172" y="121.000" width="286.000" height="50.000" as="geometry"/>
         </mxCell>
-        <mxCell id="flow8" value="" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;endArrow=block;endFill=1;endSize=9;strokeWidth=1.65;strokeColor=#222222;exitPerimeter=0;entryPerimeter=0;exitX=0.00000000;exitY=0.71250000;entryX=0.97252548;entryY=0.33653846;" edge="1" source="photon" target="sys" parent="1">
+        <mxCell id="flow8" value="" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;endArrow=block;endFill=1;endSize=9;strokeWidth=1.65;strokeColor=#222222;exitPerimeter=0;entryPerimeter=0;exitX=0.00000000;exitY=0.71250000;entryX=0.96793761;entryY=0.32383420;" edge="1" source="photon" target="sys" parent="1">
           <mxGeometry relative="1" as="geometry">
             </mxGeometry>
         </mxCell>
         <mxCell id="flow8_label" value="Connection, state&#10;and voice data" style="text;html=0;align=center;verticalAlign=middle;whiteSpace=wrap;overflow=visible;fillColor=none;strokeColor=none;fontColor=#171717;fontSize=24;fontFamily=Arial;" vertex="1" connectable="0" parent="1">
-          <mxGeometry x="726.673" y="223.000" width="286.000" height="50.000" as="geometry"/>
+          <mxGeometry x="757.562" y="223.000" width="286.000" height="50.000" as="geometry"/>
         </mxCell>
-        <mxCell id="flow9" value="" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;endArrow=block;endFill=1;endSize=9;strokeWidth=1.65;strokeColor=#222222;exitPerimeter=0;entryPerimeter=0;exitX=0.96908888;exitY=0.67307692;entryX=0.00000000;entryY=0.28750000;" edge="1" source="sys" target="payos" parent="1">
+        <mxCell id="flow9" value="" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;endArrow=block;endFill=1;endSize=9;strokeWidth=1.65;strokeColor=#222222;exitPerimeter=0;entryPerimeter=0;exitX=0.96390421;exitY=0.68652850;entryX=0.00000000;entryY=0.28750000;" edge="1" source="sys" target="payos" parent="1">
           <mxGeometry relative="1" as="geometry">
             </mxGeometry>
         </mxCell>
         <mxCell id="flow9_label" value="Payment requests" style="text;html=0;align=center;verticalAlign=middle;whiteSpace=wrap;overflow=visible;fillColor=none;strokeColor=none;fontColor=#171717;fontSize=24;fontFamily=Arial;" vertex="1" connectable="0" parent="1">
-          <mxGeometry x="726.131" y="295.000" width="286.000" height="50.000" as="geometry"/>
+          <mxGeometry x="756.784" y="295.000" width="286.000" height="50.000" as="geometry"/>
         </mxCell>
-        <mxCell id="flow10" value="" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;endArrow=block;endFill=1;endSize=9;strokeWidth=1.65;strokeColor=#222222;exitPerimeter=0;entryPerimeter=0;exitX=0.00000000;exitY=0.71250000;entryX=0.93020116;entryY=0.75480769;" edge="1" source="payos" target="sys" parent="1">
+        <mxCell id="flow10" value="" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;endArrow=block;endFill=1;endSize=9;strokeWidth=1.65;strokeColor=#222222;exitPerimeter=0;entryPerimeter=0;exitX=0.00000000;exitY=0.71250000;entryX=0.91783798;entryY=0.77461140;" edge="1" source="payos" target="sys" parent="1">
           <mxGeometry relative="1" as="geometry">
             </mxGeometry>
         </mxCell>
         <mxCell id="flow10_label" value="Checkout and&#10;payment status" style="text;html=0;align=center;verticalAlign=middle;whiteSpace=wrap;overflow=visible;fillColor=none;strokeColor=none;fontColor=#171717;fontSize=24;fontFamily=Arial;" vertex="1" connectable="0" parent="1">
-          <mxGeometry x="720.007" y="397.000" width="286.000" height="50.000" as="geometry"/>
+          <mxGeometry x="747.893" y="397.000" width="286.000" height="50.000" as="geometry"/>
         </mxCell>
       </root>
     </mxGraphModel>
