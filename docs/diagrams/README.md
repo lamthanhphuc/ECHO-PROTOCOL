@@ -13,6 +13,8 @@ These diagram sources accompany the Council 1.1 reports. The frozen Windows cand
 
 ## Report 4
 
+The [deployment view](SDD_Figure_01b_Deployment.dot) uses fixed positions for the UML nodes and connectors. Use Graphviz 16.1.0 with Arial and run `neato -n2 -Tsvg FILE.dot -o FILE.svg` or `neato -n2 -Gdpi=240 -Tpng FILE.dot -o FILE.png`.
+
 The [component view](SDD_Figure_01a_Component.dot) and [conceptual ERD](R4_Figure_04_Conceptual_ERD.dot) use fixed positions. To reproduce them with Graphviz 16.1.2, run `neato -n2 -Tsvg FILE.dot -o FILE.svg` or `neato -n2 -Gdpi=200 -Tpng FILE.dot -o FILE.png`. The earlier PlantUML conceptual source remains in the repository. For the Identity, Profiles and Configuration, and AED ERDs use `neato -n2`. Reproduce the other three logical ERDs with `dot`. Use Graphviz 16.1.0 and Arial, `-Tsvg` for SVG or `-Gdpi=240 -Tpng` for PNG.
 
 The logical ERDs cover 36 tables and 45 foreign keys. The [physical schema for §2.3](Report4/Physical_Schema.md) lists all 50 application tables and the two MongoDB collections. To regenerate it from the pinned Backend source, run `python docs/diagrams/Report4/generate_physical_schema.py` from the repository root.

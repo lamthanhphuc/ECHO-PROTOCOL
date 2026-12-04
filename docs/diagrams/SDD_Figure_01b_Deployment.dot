@@ -1,35 +1,57 @@
-// Runtime placement from deploy/aws-lightsail/docker-compose.prod.yml and Caddyfile.
-digraph G {
- graph [rankdir=TB, bgcolor="white", pad=0.15, nodesep=0.28, ranksep=0.65, fontname="Arial", fontsize=13, splines=polyline, outputorder=edgesfirst, newrank=true];
- node [shape=box, style=filled, fillcolor="#F8FAFC", color="#43536A", fontname="Arial", fontsize=13, margin="0.12,0.08"];
- edge [color="#536276", fontname="Arial", fontsize=11, arrowsize=0.65];
+// Deployment view for Report 4 §1.2. Render with neato -n2.
+// Runtime placement follows deploy/aws-lightsail/docker-compose.prod.yml and Caddyfile.
+digraph Deployment {
+  graph [bgcolor=white, pad=.13, overlap=true, splines=true, outputorder=nodesfirst];
+  node [fontname=Arial, fontsize=18, fontcolor="#202020", color="#292929", penwidth=1.05];
+  edge [color="#282828", penwidth=1.2, arrowsize=.65];
 
- subgraph cluster_windows {label="«device» Windows PCs (1–4)";style="rounded";color="#64748B"; client [label="«artifact»\nUnity Windows build\nHost or client role"];}
- subgraph cluster_browser {label="«device» User / admin device";style="rounded";color="#64748B";browser [label="«execution environment»\nWeb browser"];}
- subgraph cluster_photon {margin=13;label="«external node» Photon Cloud";labelloc=b;style="rounded";color="#64748B";fusion [label="Fusion / Realtime"];voice [label="Voice"]; {rank=same;fusion;voice}}
- pay [shape=box3d,label="«external node»\npayOS"];
- subgraph cluster_ec2 {label="«node» AWS EC2";labelloc=b;labeljust=l;style="rounded";color="#43536A";
-   subgraph cluster_compose {margin=19;label="«execution environment» Docker Compose / private service network";labelloc=b;labeljust=l;style="rounded,dashed";color="#64748B";
-   caddy [label="«container» Caddy 2\nPublic 80/443 TCP, 443 UDP"];
-   web [label="«container» Next.js / web:3000"];
-   api [label="«container» ASP.NET Core / backend:5042"];
-   pg [shape=cylinder,label="«container» PostgreSQL 16\npostgres:5432\nNamed persistent volume"];
-   mongo [shape=cylinder,label="«container» MongoDB 8.0\nmongodb:27017\nNamed persistent volume"];
-   {rank=same;web;api}
-   {rank=same;pg;mongo}
-   caddy -> web [label="HTTP :3000"];
-   caddy -> api [label="HTTP :5042"];
-   web -> api [label="HTTP :5042"];
-   api:sw -> pg:n [label="SQL/TCP :5432"];
-   api:s -> mongo:n [label="Mongo wire/TCP\n:27017"];
-   }
- }
- {rank=same;client;browser} {rank=same;caddy;pay} caddy -> pay [style=invis,weight=100];
- client:e -> caddy:nw [label="HTTPS :443 (API)"];
- browser -> caddy [label="HTTPS :443 (web)"];
- client:sw -> fusion:n [label="Fusion SDK",dir=both];
- client:se -> voice:n [label="Voice SDK",dir=both];
- pay -> caddy [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="2" BGCOLOR="white"><TR><TD>HTTPS webhook</TD></TR></TABLE>>];
- api -> pay [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="2" BGCOLOR="white"><TR><TD>HTTPS checkout</TD></TR></TABLE>>,constraint=false];
+  // Coordinates are fixed so links and labels remain aligned at the embedded size.
+  ec2     [shape=box3d, width=8.38, height=6.36, fixedsize=true, pos="570,376!", label="", style=filled, fillcolor=white];
+  compose [shape=box3d, width=7.89, height=5.08, fixedsize=true, pos="570,355!", label="", style=filled, fillcolor=white];
+  windows [shape=box3d, width=2.83, height=1.79, fixedsize=true, pos="40,480!", label="", style=filled, fillcolor=white];
+  device  [shape=box3d, width=2.83, height=1.79, fixedsize=true, pos="40,314!", label="", style=filled, fillcolor=white];
+  photon  [shape=box3d, width=2.83, height=1.34, fixedsize=true, pos="40,652!", label="", style=filled, fillcolor=white];
+  pay     [shape=box3d, width=2.59, height=.83, fixedsize=true, pos="765,92!", style=filled, fillcolor="#F2F2F2", label=<<I>«node»</I><BR/><B>payOS</B>>];
 
+  title       [shape=plain, pos="407,749!", fontsize=22, label=<<B>UML deployment diagram – ECHO PROTOCOL production</B>>];
+  ec2_name    [shape=plain, pos="570,571!", label=<<I>«device»</I><BR/><B>AWS EC2</B>>];
+  compose_name [shape=plain, pos="570,510!", label=<<I>«executionEnvironment»</I><BR/><B>Docker Compose</B> · Private service network>];
+  windows_name [shape=plain, pos="36,510!", fontsize=14, label=<<I>«device»</I><BR/><B>Windows PCs (1–4)</B>>];
+  device_name  [shape=plain, pos="36,350!", label=<<I>«device»</I><BR/><B>User / admin device</B>>];
+  photon_name  [shape=plain, pos="36,677!", label=<<I>«node»</I><BR/><B>Photon Cloud</B>>];
+
+  client [shape=note, width=2.42, height=.79, fixedsize=true, pos="35,450!", fontsize=17, style=filled, fillcolor="#F2F2F2", label=<Unity Windows build<BR/>Host or client role>];
+  browser [shape=box3d, width=2.42, height=.76, fixedsize=true, pos="35,287!", fontsize=17, style=filled, fillcolor="#F2F2F2", label=<<I><FONT POINT-SIZE="13">«executionEnvironment»</FONT></I><BR/>Web browser>];
+  fusion [shape=box, width=1.42, height=.41, fixedsize=true, pos="-7,624!", fontsize=12, style=filled, fillcolor="#F2F2F2", label="Fusion / Realtime"];
+  voice [shape=box, width=.86, height=.41, fixedsize=true, pos="85,624!", fontsize=14, style=filled, fillcolor="#F2F2F2", label="Voice"];
+  caddy [shape=note, width=2.81, height=1.04, fixedsize=true, pos="401,393!", style=filled, fillcolor="#F2F2F2", label=<<B>Caddy 2</B><BR/><FONT POINT-SIZE="16">TCP 80/443 · UDP 443</FONT>>];
+  web [shape=note, width=2.65, height=.91, fixedsize=true, pos="690,445!", style=filled, fillcolor="#F2F2F2", label=<<B>Next.js</B><BR/><FONT POINT-SIZE="16">web:3000</FONT>>];
+  api [shape=note, width=2.65, height=.98, fixedsize=true, pos="690,330!", style=filled, fillcolor="#F2F2F2", label=<<B>ASP.NET Core</B><BR/><FONT POINT-SIZE="16">backend:5042</FONT>>];
+  pg [shape=cylinder, width=2.31, height=.94, fixedsize=true, pos="485,226!", style=filled, fillcolor="#F2F2F2", label=<<B>PostgreSQL 16</B><BR/><FONT POINT-SIZE="14">Named persistent volume</FONT>>];
+  mongo [shape=cylinder, width=2.31, height=.94, fixedsize=true, pos="690,226!", style=filled, fillcolor="#F2F2F2", label=<<B>MongoDB 8.0</B><BR/><FONT POINT-SIZE="14">Named persistent volume</FONT>>];
+
+  client -> caddy [pos="e,300,404 122,450 177,436 240,420 290,407"];
+  browser -> caddy [pos="e,300,374 122,287 178,314 237,343 291,369"];
+  client -> fusion [dir=both,pos="s,-34,478 e,-34,609 -34,488 -34,525 -34,562 -34,599"];
+  client -> voice [dir=both,pos="s,109,478 e,109,609 109,488 109,525 109,562 109,599"];
+  caddy -> web [pos="e,595,440 502,411 531,420 559,429 585,437"];
+  caddy -> api [pos="e,595,340 502,374 528,365 563,352 585,344"];
+  web -> api [pos="e,690,365 690,412 690,397 690,383 690,374"];
+  api -> pg [pos="e,552,250 608,295 593,282 576,270 560,257"];
+  api -> mongo [pos="e,690,260 690,295 690,286 690,277 690,269"];
+  pay -> caddy [pos="e,327,355 672,92 570,92 460,92 327,92 327,160 327,264 327,346"];
+  api -> pay [pos="e,828,122 785,330 795,330 812,330 828,330 828,259 828,196 828,131"];
+
+  node [shape=plain, fontsize=16];
+  https_api   [pos="206,457!", label="HTTPS 443 (API)"];
+  https_web   [pos="206,377!", label="HTTPS 443 (web)"];
+  fusion_sdk  [pos="5,572!", label="Fusion SDK", fontsize=13];
+  voice_sdk   [pos="67,552!", label="Voice SDK", fontsize=13];
+  web_route   [pos="548,448!", label="HTTP 3000"];
+  api_route   [pos="546,382!", label="HTTP 5042"];
+  server_api  [pos="741,386!", label="HTTP 5042", fontsize=15];
+  sql         [pos="539,299!", label="SQL/TCP 5432"];
+  mongo_wire  [pos="748,278!", label="Mongo wire\nTCP 27017", fontsize=13];
+  webhook     [pos="508,107!", label="HTTPS webhook"];
+  checkout    [pos="744,134!", label="HTTPS checkout"];
 }
