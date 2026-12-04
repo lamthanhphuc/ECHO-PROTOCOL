@@ -6,6 +6,9 @@ skinparam shadowing false
 skinparam classAttributeIconSize 0
 skinparam dpi 155
 hide empty members
+skinparam linetype polyline
+skinparam nodesep 55
+skinparam ranksep 54
 package "EchoProtocol.Networking" {
   class LobbyManager {
     +CreateRoom(roomName: string, maxPlayers: int = 4): void
@@ -35,11 +38,12 @@ package "EchoProtocol.Networking.Authority" {
   }
 }
 class "Fusion.NetworkBehaviour" as FusionBehaviour
-LobbyPlayerState --|> FusionBehaviour
-NetworkMatchState --|> FusionBehaviour
-NetworkPlayerLifeState --|> FusionBehaviour
-LobbyManager ..> LobbyPlayerState : readiness
-LobbyManager ..> MatchAuthorityRuntime : start authority
-NetworkMatchState ..> NetworkPlayerLifeState : life state
-NetworkMatchState ..> MatchAuthorityRuntime : player binding
+LobbyPlayerState -down-|> FusionBehaviour
+NetworkMatchState -down-|> FusionBehaviour
+NetworkPlayerLifeState -down-|> FusionBehaviour
+LobbyManager .down.> LobbyPlayerState : readiness
+LobbyManager .right.> MatchAuthorityRuntime : start authority
+NetworkMatchState .right.> NetworkPlayerLifeState : life state
+NetworkMatchState .up.> MatchAuthorityRuntime : player binding
+LobbyPlayerState -[hidden]right- NetworkMatchState
 @enduml
