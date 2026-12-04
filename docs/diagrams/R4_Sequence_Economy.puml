@@ -1,4 +1,5 @@
 @startuml
+mainframe sd Purchase and verified fulfillment
 hide footbox
 skinparam shadowing false
 skinparam defaultFontName Calibri
@@ -39,13 +40,13 @@ else Top up via payOS [BR-10]
   A --> P : open hosted checkout
   O ->> A : POST /api/payments/webhooks/payos
   A -> A : VerifyAndParseWebhook()
-  alt Invalid signature
+  alt Invalid signature [BR-10]
     A --> O : reject; do not process event
   else Valid signature
     A -> DB : ProcessVerifiedAsync():\nmatch provider evidence to owner order
     alt Unmatched or premature event
       A --> O : reject or defer; no wallet credit
-    else Verified matching PAID order
+    else Verified matching PAID order [BR-10]
       A -> DB : FulfillAsync(): commit credit, ledger\nand fulfillment once
       DB --> A : accepted or existing fulfillment
       A --> O : acknowledged event

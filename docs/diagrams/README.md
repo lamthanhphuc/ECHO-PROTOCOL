@@ -13,7 +13,9 @@ These diagram sources accompany the Council 1.1 reports. The frozen Windows cand
 
 ## Report 4
 
-The active architecture views show system authority and deployment (Figures 1–2). Graphviz 2.44.1 exported the revised [deployment DOT](SDD_Figure_01b_Deployment.dot) and four logical ERDs (Figures 5–7 and 9) to SVG. The corresponding PNGs came from rasterized SVGs. The conceptual ERD (Figure 3) uses the reconstructed PlantUML master. Figures 4 and 8 retain their previous logical views. The selected table and foreign-key registers cover 36 tables and 45 foreign keys. See the Backend model and migrations for the complete physical schema.
+The [component view](SDD_Figure_01a_Component.dot) and [conceptual ERD](R4_Figure_04_Conceptual_ERD.dot) use fixed positions. To reproduce them with Graphviz 16.1.2, run `neato -n2 -Tsvg FILE.dot -o FILE.svg` or `neato -n2 -Gdpi=200 -Tpng FILE.dot -o FILE.png`. The earlier PlantUML conceptual source remains in the repository. The deployment and logical ERDs retain their documented rendering methods.
+
+The logical ERDs cover 36 tables and 45 foreign keys. The [physical schema for §2.3](Report4/Physical_Schema.md) lists all 50 application tables and the two MongoDB collections. To regenerate it from the pinned Backend source, run `python docs/diagrams/Report4/generate_physical_schema.py` from the repository root.
 
 Use the PlantUML masters for the gameplay and backend class views (Figures 10–11) and the five sequences for [session authority](R4_Sequence_Session.puml), [result settlement](R4_Sequence_ResultReward.puml), [economy](R4_Sequence_Economy.puml), [Remote Fixed](R4_Sequence_Fixed.puml), and [AED](R4_Sequence_AED.puml) (Figures 12–15 and 17). Figure 16 retains the Salvage algorithm export. Its editable page `R4-ALG01` is index 5 in [the recovered draw.io master](R4_Recovered_Embedded_Pages.drawio).
 

@@ -1,0 +1,53 @@
+// Render with Graphviz: dot -Kneato -n2 -Tsvg R4_Figure_04_Conceptual_ERD.dot
+digraph ConceptualERD {
+  graph [bgcolor="white", pad=.10, outputorder=edgesfirst];
+  node [shape=box, style="rounded,filled", fillcolor="#f2f2f2", color="#252525",
+        fontname="Arial", fontsize=15, fontcolor="#171717", margin=".13,.08"];
+  edge [dir=both, color="#353535", arrowsize=.65];
+  account [label="Player account", pos="368,373!"];
+  legal [label="Legal acceptance", pos="127,373!"];
+  payment [label="Payment order", pos="614,373!"];
+  wallet [label="Wallet", pos="213,272!"];
+  owned [label="Owned item", pos="72,272!"];
+  item [label="Shop item", pos="72,175!"];
+  purchase [label="Purchase", pos="213,175!"];
+  participation [label="Match participation", pos="405,220!"];
+  reward [label="Reward grant", pos="405,92!"];
+  room [label="Private room", pos="522,310!"];
+  fixed [label="Fixed configuration\nversion", pos="706,310!"];
+  match [label="Match", pos="610,220!"];
+  adaptive [label="Adaptive decision", pos="739,220!"];
+  outcome [label="Match outcome", pos="571,92!"];
+  salvage [label="Salvage checkpoint", pos="739,92!"];
+
+  account -> legal [arrowtail=teetee, arrowhead=crowodot];
+  account -> payment [arrowtail=teetee, arrowhead=crowodot];
+  account -> wallet [arrowtail=teetee, arrowhead=teeodot];
+  account -> owned [arrowtail=teetee, arrowhead=crowodot];
+  wallet -> purchase [arrowtail=teetee, arrowhead=crowodot];
+  item -> purchase [arrowtail=teetee, arrowhead=crowodot];
+  item -> owned [arrowtail=teetee, arrowhead=crowodot];
+  account -> participation [arrowtail=teetee, arrowhead=crowodot];
+  room -> match [arrowtail=teeodot, arrowhead=crowodot];
+  fixed -> match [arrowtail=teeodot, arrowhead=crowodot];
+  match -> participation [arrowtail=teetee, arrowhead=crowodot];
+  match -> outcome [arrowtail=teetee, arrowhead=teeodot];
+  match -> salvage [arrowtail=teetee, arrowhead=teeodot];
+  match -> adaptive [arrowtail=teetee, arrowhead=crowodot];
+  participation -> reward [arrowtail=teetee, arrowhead=teeodot];
+  label1 [shape=plain, style="", label="records", fontsize=13, pos="240,393!"];
+  label2 [shape=plain, style="", label="places", fontsize=13, pos="490,393!"];
+  label3 [shape=plain, style="", label="holds", fontsize=13, pos="300,311!"];
+  label4 [shape=plain, style="", label="owns", fontsize=13, pos="160,327!"];
+  label5 [shape=plain, style="", label="funds", fontsize=13, pos="241,225!"];
+  label6 [shape=plain, style="", label="catalogue item", fontsize=13, pos="143,145!"];
+  label7 [shape=plain, style="", label="item type", fontsize=13, pos="27,222!"];
+  label8 [shape=plain, style="", label="participates", fontsize=13, pos="433,309!"];
+  label9 [shape=plain, style="", label="hosts", fontsize=13, pos="525,271!"];
+  label10 [shape=plain, style="", label="pin", fontsize=13, pos="696,268!"];
+  label11 [shape=plain, style="", label="includes", fontsize=13, pos="510,239!"];
+  label12 [shape=plain, style="", label="outcome", fontsize=13, pos="558,149!"];
+  label13 [shape=plain, style="", label="checkpoint", fontsize=13, pos="722,157!"];
+  label14 [shape=plain, style="", label="decisions", fontsize=13, pos="675,248!"];
+  label15 [shape=plain, style="", label="eligible reward", fontsize=13, pos="460,159!"];
+}

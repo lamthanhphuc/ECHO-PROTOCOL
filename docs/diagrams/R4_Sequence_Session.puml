@@ -1,4 +1,5 @@
 @startuml
+mainframe sd Private match start and Host recovery
 hide footbox
 skinparam shadowing false
 skinparam defaultFontName Calibri
@@ -37,7 +38,7 @@ group Create or join a private session
 end
 
 H -> A : StartV2Async()
-alt Host, roster or configuration invalid [BR-01, BR-02]
+alt Start guard fails [BR-01, BR-02, BR-03]
   A --> H : reject start
 else Start accepted
   A --> H : authority and pinned configuration
