@@ -1,49 +1,94 @@
+' The companion SVG holds the final orthogonal routing and exact positions.
 @startuml
-title Gameplay and network authority
 skinparam defaultFontName Calibri
-skinparam defaultFontSize 16
+skinparam defaultFontSize 17
 skinparam shadowing false
+skinparam noteBackgroundColor #F8F8F8
+skinparam noteBorderColor #555555
 skinparam classAttributeIconSize 0
-skinparam dpi 155
-hide empty members
-skinparam linetype polyline
-skinparam nodesep 55
-skinparam ranksep 54
-package "EchoProtocol.Networking" {
-  class LobbyManager {
-    +CreateRoom(roomName: string, maxPlayers: int = 4): void
-    +JoinRoom(roomName: string): void
-    +SetReady(isReady: bool): void
-    +TryStartMatch(): bool
-  }
-  class LobbyPlayerState {
-    +IsReady: NetworkBool
-    +BackendUserId: NetworkString<_64>
-    +Disconnected: NetworkBool
-  }
-  class NetworkMatchState {
-    +CurrentPhase: NetworkMatchPhase
-    +AEDV02PlanRevision: int
-    +TryCommitV02Authoritative(…): bool
-    -TryFloodedExit(actor: PlayerRef): void
-  }
-  class NetworkPlayerLifeState {
-    +Status: NetworkPlayerLifeStatus
-    +CanBeRevived: bool
-  }
+skinparam dpi 200
+skinparam linetype ortho
+skinparam nodesep 40
+skinparam ranksep 44
+hide circle
+class LobbyManager {
+  -_bootstrap: NetworkBootstrap
+  +CreateRoom(roomName: string, maxPlayers: int = 4): void
+  +JoinRoom(roomName: string): void
+  +SetReady(isReady: bool): void
+  +TryStartMatch(): bool
 }
-package "EchoProtocol.Networking.Authority" {
-  class MatchAuthorityRuntime {
-    +TryResolveVerifiedBackendUserId(…): bool
-  }
+class NetworkBootstrap {
+  +State: NetworkSessionState
+}
+class LobbyPlayerState {
+  +IsReady: NetworkBool
+  +BackendUserId: NetworkString<_64>
+  +Disconnected: NetworkBool
+}
+class MatchAuthorityRuntime {
+  +TryResolveVerifiedBackendUserId(player: PlayerRef,\n  out userId: string): bool
+}
+class NetworkMatchState {
+  +CurrentPhase: NetworkMatchPhase
+  +AEDV02PlanRevision: int
+  +TryCommitV02Authoritative(\n  request: AEDV02DecisionRequestDto,\n  approval: AEDV02DecisionResultDto,\n  out reason: string): bool
+  -TryFloodedExit(actor: PlayerRef): void
+}
+class NetworkPlayerLifeState {
+  +Status: NetworkPlayerLifeStatus
+  +CanBeRevived: bool
+  +TryStartRevive(reviver: PlayerRef): bool
+  -CompleteReviveAuthoritative(): void
+  +TryCatchAuthoritative(ghost: NetworkObject,\n  range: float, duration: float, endsInDeath: bool): bool
+}
+enum NetworkMatchPhase <<enumeration>> {
+  CoreObjective
+  Puzzle
+  SecurityHold
+  FinalHunt
+  Escape
+  MatchEnded
+  Zone2Objective
+  Zone3FindFrigate
+  Zone3PushFrigate
+}
+enum NetworkPlayerLifeStatus <<enumeration>> {
+  Alive
+  Downed
+  Eliminated
+  Escaped
+  Caught
+}
+class AEDv2BoundaryCoordinator {
+  +Dispose(): void
 }
 class "Fusion.NetworkBehaviour" as FusionBehaviour
+
+LobbyManager "0..*" -left-> "0..1" NetworkBootstrap : _bootstrap
+LobbyManager .down.> LobbyPlayerState : roster
+LobbyManager .right.> MatchAuthorityRuntime : match start
+NetworkMatchState .up.> MatchAuthorityRuntime : player binding
+NetworkMatchState .right.> NetworkPlayerLifeState : life status
+NetworkMatchState "1" *-- "1" AEDv2BoundaryCoordinator : _aedv2Boundary
+NetworkMatchState .down.> NetworkMatchPhase : phase type
+NetworkPlayerLifeState .down.> NetworkPlayerLifeStatus : status type
 LobbyPlayerState -down-|> FusionBehaviour
 NetworkMatchState -down-|> FusionBehaviour
 NetworkPlayerLifeState -down-|> FusionBehaviour
-LobbyManager .down.> LobbyPlayerState : readiness
-LobbyManager .right.> MatchAuthorityRuntime : start authority
-NetworkMatchState .right.> NetworkPlayerLifeState : life state
-NetworkMatchState .up.> MatchAuthorityRuntime : player binding
+NetworkBootstrap -[hidden]down- LobbyPlayerState
 LobbyPlayerState -[hidden]right- NetworkMatchState
+note top of LobbyManager
+  BR-02: Only the Host starts a match with 1–4
+  distinct active players and all non-Hosts ready.
+end note
+note bottom of NetworkMatchState
+  BR-04: The Host checks the route,
+  prerequisites and dock before escape.
+end note
+note bottom of NetworkPlayerLifeState
+  BR-06: An eligible teammate can
+  revive a Downed player. Consume
+  First Aid on completion only.
+end note
 @enduml

@@ -76,15 +76,21 @@ digraph G {
   <HR/>
   <TR><TD ALIGN="LEFT">● PublishedAtUtc : timestamptz</TD></TR>
   </TABLE>>];
-  "RemoteFixedBalanceVersions" [pos="190,8!", label=<
+  "RemoteFixedBalanceVersions" [pos="190,-43!", label=<
   <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
   <TR><TD CELLPADDING="8"><B>RemoteFixedBalanceVersions</B></TD></TR>
   <HR/>
   <TR><TD ALIGN="LEFT">● Version : varchar(80) «PK»</TD></TR>
   <HR/>
   <TR><TD ALIGN="LEFT">● CreatedAtUtc : timestamptz</TD></TR>
+  <TR><TD ALIGN="LEFT">● MapId : varchar(64)</TD></TR>
+  <TR><TD ALIGN="LEFT">● Difficulty : varchar(16)</TD></TR>
+  <TR><TD ALIGN="LEFT">● ProtocolVersion : varchar(20)</TD></TR>
+  <TR><TD ALIGN="LEFT">● IsActive : boolean</TD></TR>
+  <TR><TD ALIGN="LEFT"><FONT POINT-SIZE="15">UNIQUE (MapId, Difficulty, ProtocolVersion)</FONT></TD></TR>
+  <TR><TD ALIGN="LEFT"><FONT POINT-SIZE="15">WHERE IsActive</FONT></TD></TR>
   </TABLE>>];
-  "RemoteFixedBalanceAuditEntries" [pos="606,8!", label=<
+  "RemoteFixedBalanceAuditEntries" [pos="606,23!", label=<
   <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
   <TR><TD CELLPADDING="8"><B>RemoteFixedBalanceAuditEntries</B></TD></TR>
   <HR/>

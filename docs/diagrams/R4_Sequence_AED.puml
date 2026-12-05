@@ -24,54 +24,77 @@ skinparam sequence {
     DividerBorderColor #555555
     MessageAlign left
 }
-participant "Authoritative\nUnity Host" as H
-participant "Participating\nUnity Client" as C
-participant ":AEDV02Controller\n+ decision service" as A
-database "Decision ledger\nPostgreSQL" as DB
+participant ":MatchAuthorityRuntime\nAuthoritative Unity Host" as H
+participant "Participating Unity Client" as C
+participant ":AEDV02Controller" as A
+participant ":AEDV02DecisionService" as S
+database PostgreSQL as DB
 
+note over H,A
+  AED routes below are relative to /api/matches/{matchId}/aed-v02.
+end note
 H -> A : POST /sources
 activate A
-A -> A : VerifyAsync()
-A --> H : evidence and safe window
+A -> A : AEDV02SourceVerifier.VerifyAsync()
+A --> H : source evidence and safe window
 deactivate A
-H -> A : POST /decisions / SubmitAsync()
+
+H ->> A : POST /decisions
 activate A
-alt Ineligible, stale or unsafe (BR-08)
-  A --> H : reject / HOLD; Fixed Fallback if appropriate
-else Approved change
-  A -> DB : SaveChangesAsync(): APPROVED / PENDING
-  A --> H : approved plan and revision
-  deactivate A
-  activate H
-  H -> H : TryCommitV02Authoritative()\nrevalidate safety and publish commit evidence
-  deactivate H
+A -> S : SubmitAsync()
+activate S
+alt Backend timeout or evidence window expires
+  H -> H : keep current plan and queue abort reconciliation
+else Ineligible, stale or unsafe (BR-08)
+  S --> A : reject or HOLD
+  A --> H : reject or HOLD; Fixed Fallback when applicable
+else Eligible bounded change
+  S -> DB : persist APPROVED / PENDING
+  S --> A : approved revision and plan
+  A --> H : return approval
+end
+deactivate S
+deactivate A
+
+opt Approval received before the deadline
+  H -> H : NetworkMatchState.TryCommitV02Authoritative()
   alt Commit or effect cannot be established (BR-16)
-    H -> A : PUT /decisions/{id}/aborted / AbortAsync()
+    H -> A : PUT /decisions/{id}/aborted
     activate A
-    A --> H : Aborted, Failed Effect, or hold for possible commit
+    A -> S : AbortAsync(mayHaveCommitted)
+    activate S
+    S --> A : ABORTED, FAILED_EFFECT, or HOLD
+    A --> H : return reconciliation status
+    deactivate S
     deactivate A
-  else Matching commit and effect evidence
-    H -> A : PUT /decisions/{id}/applied / ConfirmAsync()
+  else Host sends matching commit and effect evidence
+    H -> A : PUT /decisions/{id}/applied
     activate A
-    A -> DB : match accepted commit, receipt, effect and revision
-    alt Receipt accepted or exact replay (BR-16)
-      A -> DB : SaveChangesAsync(): APPLIED with receipt
-      A --> H : accepted application
-    else Proof absent or inconsistent
-      A --> H : reject / reconcile; keep evidence separate
-      deactivate A
+    A -> S : ConfirmAsync()
+    activate S
+    alt Exact replay of an APPLIED receipt
+      S --> A : return the existing APPLIED decision
+    else First valid receipt and matching evidence (BR-16)
+      S -> DB : persist APPLIED with receipt once
+      S --> A : accepted application
+    else Missing proof or conflicting receipt
+      S --> A : reject or keep pending for reconciliation
     end
+    A --> H : return application status
+    deactivate S
+    deactivate A
     opt Applicable independent observation
       C -> A : PUT /decisions/{id}/client-observed
       activate A
-      A -> DB : SaveChangesAsync(): eligible observation
+      A -> DB : record eligible observation
       A --> C : recorded or rejected
       deactivate A
     end
   end
 end
+
 note over H,DB
-  A receipt records accepted application.
-  Verification additionally needs matching non-neutral evidence.
+  An accepted receipt records application.
+  A verified changed effect also requires matching non-neutral evidence.
 end note
 @enduml

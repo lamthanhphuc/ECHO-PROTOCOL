@@ -58,7 +58,7 @@ else Eligible new outcome or exact replay
     deactivate DB
     R --> A : Completed
   else Settlement unavailable
-    R --> A : Pending; retain accepted result
+    R --> A : settlement failed\nkeep accepted result Pending
     deactivate R
   end
   A --> H : 201 new / 200 exact replay

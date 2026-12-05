@@ -83,17 +83,27 @@
           <mxGeometry relative="1" as="geometry">
             </mxGeometry>
         </mxCell>
-        <mxCell id="flow9_label" value="Payment requests" style="text;html=0;align=center;verticalAlign=middle;whiteSpace=wrap;overflow=visible;fillColor=none;strokeColor=none;fontColor=#171717;fontSize=24;fontFamily=Arial;" vertex="1" connectable="0" parent="1">
-          <mxGeometry x="756.784" y="295.000" width="286.000" height="50.000" as="geometry"/>
+        <mxCell id="flow9_label" value="Checkout requests&#10;and status queries" style="text;html=0;align=center;verticalAlign=middle;whiteSpace=wrap;overflow=visible;fillColor=none;strokeColor=none;fontColor=#171717;fontSize=24;fontFamily=Arial;" vertex="1" connectable="0" parent="1">
+          <mxGeometry x="756.784" y="289" width="286.000" height="50.000" as="geometry"/>
         </mxCell>
         <mxCell id="flow10" value="" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;endArrow=block;endFill=1;endSize=9;strokeWidth=1.65;strokeColor=#222222;exitPerimeter=0;entryPerimeter=0;exitX=0.00000000;exitY=0.71250000;entryX=0.91783798;entryY=0.77461140;" edge="1" source="payos" target="sys" parent="1">
           <mxGeometry relative="1" as="geometry">
             </mxGeometry>
         </mxCell>
-        <mxCell id="flow10_label" value="Checkout and&#10;payment status" style="text;html=0;align=center;verticalAlign=middle;whiteSpace=wrap;overflow=visible;fillColor=none;strokeColor=none;fontColor=#171717;fontSize=24;fontFamily=Arial;" vertex="1" connectable="0" parent="1">
+        <mxCell id="flow10_label" value="Checkout data and&#10;payment notifications" style="text;html=0;align=center;verticalAlign=middle;whiteSpace=wrap;overflow=visible;fillColor=none;strokeColor=none;fontColor=#171717;fontSize=24;fontFamily=Arial;" vertex="1" connectable="0" parent="1">
           <mxGeometry x="747.893" y="397.000" width="286.000" height="50.000" as="geometry"/>
         </mxCell>
-      </root>
+      <mxCell id="microphone" value="Microphone" style="rounded=0;html=0;whiteSpace=wrap;align=center;verticalAlign=middle;fillColor=#F4F4F4;strokeColor=#262626;strokeWidth=1.7;fontFamily=Arial;fontColor=#171717;fontSize=24;" vertex="1" parent="1">
+          <mxGeometry x="1023.000" y="61.000" width="184.000" height="80.000" as="geometry"/>
+        </mxCell>
+        <mxCell id="flow11" value="" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;endArrow=block;endFill=1;endSize=9;strokeWidth=1.65;strokeColor=#222222;exitPerimeter=0;entryPerimeter=0;exitX=0;exitY=0.5;entryX=0.673555795;entryY=0.031088083;" edge="1" source="microphone" target="sys" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            </mxGeometry>
+        </mxCell>
+        <mxCell id="flow11_label" value="Microphone audio" style="text;html=0;align=center;verticalAlign=middle;whiteSpace=wrap;overflow=visible;fillColor=none;strokeColor=none;fontColor=#171717;fontSize=24;fontFamily=Arial;" vertex="1" connectable="0" parent="1">
+          <mxGeometry x="700.746" y="51.000" width="286.000" height="50.000" as="geometry"/>
+        </mxCell>
+        </root>
     </mxGraphModel>
   </diagram>
 </mxfile>

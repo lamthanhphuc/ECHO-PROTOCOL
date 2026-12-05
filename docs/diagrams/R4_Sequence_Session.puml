@@ -24,58 +24,64 @@ skinparam sequence {
     DividerBorderColor #555555
     MessageAlign left
 }
-participant "Unity requestor" as C
-participant "Unity Host" as H
-participant "Photon Fusion" as F
-participant "Room / Match API" as A
+participant ":NetworkBootstrap\nRequestor / successor" as C
+participant ":NetworkBootstrap\nCurrent Host" as H
+participant "Photon Fusion\nNetworkRunner" as F
+participant "Room and match API" as A
 
-  H -> A : POST /api/rooms\nCreateAsync()
-  H -> F : StartGame()
-  H -> A : ActivateAsync() / PrepareMatchAsync()
-  activate A
-  A --> H : match binding
-  deactivate A
-  C -> F : JoinRoomAsync() / StartGame()
-  C -> A : IssueJoinProofAsync()
-  activate A
-  A --> C : signed join proof
-  deactivate A
-  C ->> H : SubmitJoinProof()
-  H -> A : BindPlayerAsync()
-  activate A
-  alt Invalid identity or conflicting binding (BR-02)
-    A --> H : reject; retain authorized roster
-  else Verified participant
-    A --> H : participant binding; enable Ready
-    deactivate A
-  end
+H -> A : POST /api/rooms
+activate A
+A --> H : room ID and Host binding
+deactivate A
+H -> F : StartGame(GameMode.Host)
+H -> A : POST /api/rooms/{id}/activate
+H -> A : POST /api/rooms/{id}/matches
+activate A
+A --> H : prepared match binding
+deactivate A
+C -> C : JoinRoomAsync(sessionName)
+C -> F : StartGame(GameMode.Client)
+C -> A : POST /api/matches/{id}/join-proofs
+activate A
+A --> C : signed proof
+deactivate A
+C ->> H : LobbyPlayerState.SubmitJoinProof()
+H -> A : POST /api/matches/{id}/players/bind
+activate A
+alt Invalid identity or conflicting binding (BR-02)
+  A --> H : reject and retain authorized roster
+else Verified participant
+  A --> H : accept participant binding and enable Ready
+end
+deactivate A
 
-H -> A : StartV2Async()
+H -> A : POST /api/matches/{id}/start-v2
 activate A
 alt Start guard fails (BR-01, BR-02, BR-03)
-  A --> H : reject start
-else Start accepted
+  A --> H : reject Start
+else Eligible Host and roster
   A --> H : authority and pinned configuration
-  deactivate A
   H ->> F : LoadScene()
-  activate F
   F ->> C : synchronized scene transition
-  deactivate F
 end
+deactivate A
 
 == Host recovery ==
 opt Host interruption (BR-17)
   F ->> C : OnHostMigration()
   C -> F : StartGame(HostMigrationToken)
-  activate F
-  F ->> C : HostMigrationResume(snapshot)
-  deactivate F
-  C -> A : TakeoverAsync()
-  activate A
-  alt Eligible replacement and reconcilable state
-    A --> C : resumed authority
-  else Unsupported or unrecoverable state
-    A --> C : takeover rejected; terminate safely
+  alt Snapshot restore times out or fails
+    C -> C : reject migration and close safely
+  else HostMigrationResume completes
+    F ->> C : HostMigrationResume
+    C -> A : POST /api/matches/{id}/authority/takeover
+    activate A
+    alt Eligible replacement and reconcilable state
+      A --> C : renewed authority
+    else Takeover refused
+      A --> C : reject takeover
+      C -> C : close the interrupted session
+    end
     deactivate A
   end
 end

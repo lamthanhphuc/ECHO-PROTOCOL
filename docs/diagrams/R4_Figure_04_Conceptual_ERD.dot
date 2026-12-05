@@ -18,6 +18,8 @@ digraph ConceptualERD {
   match [label="Match", width=1.35, pos="718,270!"];
   adaptive [label="Adaptive decision", pos="923,270!"];
   outcome [label="Match outcome", pos="684,120!"];
+  player_profile [label="Player behavior profile", pos="387,535!"];
+  team_profile [label="Team behavior profile", pos="684,20!"];
   salvage [label="Salvage checkpoint", pos="907,120!"];
 
   account:w -> legal:e [arrowtail=teetee, arrowhead=crowodot];
@@ -35,6 +37,8 @@ digraph ConceptualERD {
   match:se -> salvage:n [arrowtail=teetee, arrowhead=teeodot];
   match:e -> adaptive:w [arrowtail=teetee, arrowhead=crowodot];
   participation:s -> reward:n [arrowtail=teetee, arrowhead=teeodot];
+  account:n -> player_profile:s [arrowtail=teetee, arrowhead=teeodot];
+  outcome:s -> team_profile:n [arrowtail=teetee, arrowhead=teeodot];
   label1 [shape=plain, style="", label="records", fontsize=16, pos="232,450!"];
   label2 [shape=plain, style="", label="places", fontsize=16, pos="551,450!"];
   label3 [shape=plain, style="", label="holds", fontsize=16, pos="291,349!"];
@@ -49,5 +53,9 @@ digraph ConceptualERD {
   label12 [shape=plain, style="", label="outcome", fontsize=16, pos="627,177!"];
   label13 [shape=plain, style="", label="checkpoint", fontsize=16, pos="895,209!"];
   label14 [shape=plain, style="", label="decisions", fontsize=16, pos="820,244!"];
+  player_profile_label [shape=plain, style="", label="has profile", fontsize=16, pos="440,484!"];
+  team_profile_label [shape=plain, style="", label="yields profile", fontsize=16, pos="747,69!"];
+  roster_note [shape=note, style="filled", color="#777777", fillcolor="#ffffff", fontsize=16,
+    label="BR-02: 1–4 eligible participants\nwhen a match starts.", pos="447,24!"];
   label15 [shape=plain, style="", label="eligible reward", fontsize=16, pos="535,195!"];
 }

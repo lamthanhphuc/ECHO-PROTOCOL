@@ -90,6 +90,12 @@ digraph G {
   "ScenarioDecisions":s -> "ScenarioConfigs":n [arrowtail=crowodot, arrowhead=teetee]; // ScenarioConfigId, ScenarioConfigVersion; L3882 ff.
   "ScenarioApplyReceipts":s -> "ScenarioDecisions":n [arrowtail=teeodot, arrowhead=teetee]; // DecisionId; L3865 ff.
   "ScenarioApplyReceipts":w -> "Users":e [arrowtail=crowodot, arrowhead=teetee]; // ReportedByUserId; L3865 ff.
+  v02_status [pos="625,-42!", shape=note, fontsize=15, margin=".10,.08", label=<
+    <B>AED v0.2 lifecycle (Report 3, Figure 10)</B><BR ALIGN="LEFT"/>
+    ApprovalStatus records approval, including APPROVED.<BR ALIGN="LEFT"/>
+    ApplyStatus records PENDING, APPLIED, FAILED_EFFECT or ABORTED.<BR ALIGN="LEFT"/>
+    Effect verification is derived from evidence.>];
+  "AEDV02Decisions":s -> v02_status:n [dir=none, style=dashed, color="#666666"];
   current_match [pos="35,410!", shape=note, label=<UNIQUE (MatchId)<BR ALIGN="LEFT"/>WHERE IsCurrent>, fontsize=15, margin=".10,.08"];
   "ScenarioDecisions":w -> current_match:e [dir=none, style=dashed, color="#666666"];
 }

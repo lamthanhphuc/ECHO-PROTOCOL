@@ -1,4 +1,4 @@
-// Deployment view for Report 4 §1.2. Render with neato -n2.
+// Deployment view for Report 4 Section 1.2. Render with neato -n2.
 // Runtime placement follows deploy/aws-lightsail/docker-compose.prod.yml and Caddyfile.
 digraph Deployment {
   graph [bgcolor=white, pad=.13, overlap=true, splines=true, outputorder=nodesfirst];
@@ -42,16 +42,19 @@ digraph Deployment {
   pay -> caddy [pos="e,327,355 672,92 570,92 460,92 327,92 327,160 327,264 327,346"];
   api -> pay [pos="e,828,122 785,330 795,330 812,330 828,330 828,259 828,196 828,131"];
 
+  browser -> pay [pos="e,765,62 35,260 35,188 35,114 35,39 278,39 521,39 765,39 765,44 765,48 765,54"];
+
   node [shape=plain, fontsize=16];
   https_api   [pos="206,457!", label="HTTPS 443 (API)"];
   https_web   [pos="206,377!", label="HTTPS 443 (web)"];
-  fusion_sdk  [pos="5,572!", label="Fusion SDK", fontsize=13];
-  voice_sdk   [pos="67,552!", label="Voice SDK", fontsize=13];
+  fusion_sdk  [pos="38,579!", label="Fusion SDK (UDP default)", fontsize=11];
+  voice_sdk   [pos="38,555!", label="Voice SDK (SDK ports)", fontsize=11];
   web_route   [pos="548,448!", label="HTTP 3000"];
   api_route   [pos="546,382!", label="HTTP 5042"];
   server_api  [pos="741,386!", label="HTTP 5042", fontsize=15];
   sql         [pos="539,299!", label="SQL/TCP 5432"];
   mongo_wire  [pos="748,278!", label="Mongo wire\nTCP 27017", fontsize=13];
-  webhook     [pos="508,107!", label="HTTPS webhook"];
-  checkout    [pos="744,134!", label="HTTPS checkout"];
+  webhook     [pos="508,107!", label="HTTPS 443 (webhook)"];
+  checkout    [pos="720,136!", label="HTTPS 443 (checkout API)"];
+  hosted_page [pos="326,55!", label="HTTPS 443 (player browser to hosted checkout)", fontsize=15];
 }

@@ -1,81 +1,136 @@
-@startuml
-title Core Backend services
+' The companion SVG holds the final orthogonal routing and exact positions.
+' Figure 11 contains three views with one common font and scale.
+' Render all views at the source DPI. Match authority and rewards goes on the left.
+' Commerce and Configuration and AED are stacked on the right, with 42 px between panels.
+
+@startuml class-panel-1
 skinparam defaultFontName Calibri
-skinparam defaultFontSize 16
+skinparam defaultFontSize 17
 skinparam shadowing false
-skinparam dpi 155
+skinparam noteBackgroundColor #F8F8F8
+skinparam noteBorderColor #555555
 skinparam classAttributeIconSize 0
-skinparam linetype polyline
-skinparam nodesep 42
-skinparam ranksep 46
-hide empty members
+skinparam dpi 165
+skinparam linetype ortho
+skinparam nodesep 18
+skinparam ranksep 27
 hide circle
-set separator none
-package "EchoProtocol.Api.Services" {
-class MatchAuthorityService {
-  ' + BindPlayerAsync(Guid hostUserId, Guid matchId, BindMatchPlayerRequest request, CancellationToken cancellationToken): Task<ServiceResult<MatchPlayerBindingResponse>>
-  + BindPlayerAsync(…)
-  ' + TakeoverAsync(Guid newHostUserId, Guid matchId, TakeoverMatchAuthorityRequest request, CancellationToken cancellationToken): Task<ServiceResult<MatchAuthorityResponse>>
-  + TakeoverAsync(…)
+package "Match authority and rewards" as Match {
+  interface IMatchAuthorityService <<interface>>
+  interface IMatchResultService <<interface>>
+  interface IRewardService <<interface>>
+class MatchResultsController <<controller>> {
+  -_service: IMatchResultService
+  -_rewardService: IRewardService
 }
-class MatchResultService {
-  ' + SubmitAsync( Guid hostUserId, Guid matchId, SubmitMatchResultRequest request, CancellationToken cancellationToken = default): Task<ServiceResult<MatchResultResponse>>
-  + SubmitAsync(…)
-  ' + RecoverAsync(Guid adminId, Guid matchId, SubmitMatchResultRequest request, DateTime endedAtUtc, string reason, CancellationToken ct): Task<ServiceResult<MatchResultResponse>>
-  + RecoverAsync(…)
+class MatchAuthorityService <<service>> {
+  +BindPlayerAsync(hostUserId: Guid, matchId: Guid,\n  request: BindMatchPlayerRequest,\n  cancellationToken: CancellationToken)\n  : Task<ServiceResult<MatchPlayerBindingResponse>>
+  +StartV2Async(hostUserId: Guid, matchId: Guid,\n  request: StartMatchV2Request,\n  cancellationToken: CancellationToken)\n  : Task<ServiceResult<MatchAuthorityResponse>>
+  +TakeoverAsync(newHostUserId: Guid, matchId: Guid,\n  request: TakeoverMatchAuthorityRequest,\n  cancellationToken: CancellationToken)\n  : Task<ServiceResult<MatchAuthorityResponse>>
 }
-class RewardService {
-  ' + GetForUserAsync( Guid matchId, Guid userId, CancellationToken cancellationToken = default): Task<ServiceResult<RewardMeResponse>>
-  + GetForUserAsync(…)
+class MatchResultService <<service>> {
+  +SubmitAsync(hostUserId: Guid, matchId: Guid,\n  request: SubmitMatchResultRequest,\n  cancellationToken: CancellationToken = default)\n  : Task<ServiceResult<MatchResultResponse>>
 }
-class PurchaseService {
-  ' + PurchaseAsync( Guid userId, PurchaseRequest request, CancellationToken cancellationToken = default): Task<ServiceResult<PurchaseResponse>>
-  + PurchaseAsync(…)
+class RewardService <<service>> {
+  +ProcessAsync(matchId: Guid,\n  cancellationToken: CancellationToken = default)\n  : Task<ServiceResult<RewardProcessingResponse>>
 }
-class PaymentWebhookService {
-  ' + ProcessVerifiedAsync( NormalizedPaymentProviderEvent paymentEvent, CancellationToken cancellationToken = default): Task<ServiceResult<PaymentWebhookResponse>>
-  + ProcessVerifiedAsync(…)
+  MatchAuthorityService .up.|> IMatchAuthorityService
+  MatchResultService .up.|> IMatchResultService
+  RewardService .up.|> IRewardService
+  MatchResultsController "0..*" -down-> "1" IMatchResultService : _service
+  MatchResultsController "0..*" -down-> "1" IRewardService : _rewardService
+  IMatchAuthorityService -[hidden]right- IMatchResultService
+  IMatchResultService -[hidden]right- IRewardService
+  MatchAuthorityService -[hidden]down- MatchResultService
+  MatchResultService -[hidden]down- RewardService
+  note bottom of RewardService
+    BR-09: Settle each eligible player's
+    reward at most once per match.
+  end note
+class AppDbContext {
+  +MatchResults: DbSet<MatchResult>
+  +MatchRewardGrants: DbSet<MatchRewardGrant>
 }
-class PaymentFulfillmentService {
-  ' + FulfillAsync( Guid paymentOrderId, CancellationToken cancellationToken = default): Task<ServiceResult<PaymentFulfillmentResponse>>
-  + FulfillAsync(…)
+class MatchResult <<entity>> {
+  +MatchId: Guid
+  +Outcome: MatchOutcome
 }
-class RemoteFixedBalanceAdminService {
-  ' + ActivateVersionAsync( Guid adminUserId, string version, ChangeRemoteFixedActivationRequest request, CancellationToken ct): Task<ServiceResult<RemoteFixedActivationResponse>>
-  + ActivateVersionAsync(…)
+class MatchRewardGrant <<entity>> {
+  +MatchId: Guid
+  +UserId: Guid
 }
-class AEDV02DecisionService {
-  ' + ConfirmAsync(Guid caller, Guid matchId, Guid decisionId, AEDV02ReceiptRequest receipt, CancellationToken ct = default): Task<ServiceResult<AEDV02DecisionResult>>
-  + ConfirmAsync(…)
-  ' + AbortAsync(Guid caller, Guid matchId, Guid decisionId, CancellationToken ct = default, bool mayHaveCommitted = false): Task<ServiceResult<AEDV02DecisionResult>>
-  + AbortAsync(…)
-}
-}
-package "EchoProtocol.Api.Services.Interfaces" {
-  interface IMatchAuthorityService
-  interface IMatchResultService
-  interface IPaymentFulfillmentService
-}
-class "AppDbContext" as AppDbContext <<EchoProtocol.Api.Data>>
-IMatchAuthorityService <|.. MatchAuthorityService
-IMatchResultService <|.. MatchResultService
-IPaymentFulfillmentService <|.. PaymentFulfillmentService
-IPaymentFulfillmentService <.. PaymentWebhookService : fulfillment
 MatchResultService .down.> AppDbContext
-PaymentFulfillmentService .down.> AppDbContext
-AEDV02DecisionService .down.> AppDbContext
-IMatchAuthorityService -[hidden]right- IPaymentFulfillmentService
-IPaymentFulfillmentService -[hidden]right- IMatchResultService
-RemoteFixedBalanceAdminService -[hidden]right- MatchAuthorityService
-MatchAuthorityService -[hidden]right- PaymentWebhookService
-PaymentWebhookService -[hidden]right- PaymentFulfillmentService
-PaymentFulfillmentService -[hidden]right- MatchResultService
-MatchResultService -[hidden]down- AEDV02DecisionService
-RemoteFixedBalanceAdminService -[hidden]down- RewardService
-RewardService -[hidden]right- PurchaseService
-PurchaseService -[hidden]right- AEDV02DecisionService
-PurchaseService -[hidden]down- AppDbContext
-legend bottom
-  Dashed arrows indicate relationships between selected classes.
-end legend
+RewardService .down.> AppDbContext
+AppDbContext .down.> MatchResult
+AppDbContext .down.> MatchRewardGrant
+MatchResult -[hidden]right- MatchRewardGrant
+}
+@enduml
+
+@startuml class-panel-2
+skinparam defaultFontName Calibri
+skinparam defaultFontSize 17
+skinparam shadowing false
+skinparam noteBackgroundColor #F8F8F8
+skinparam noteBorderColor #555555
+skinparam classAttributeIconSize 0
+skinparam dpi 165
+skinparam linetype ortho
+skinparam nodesep 18
+skinparam ranksep 27
+hide circle
+package "Commerce" as Commerce {
+  interface IPaymentFulfillmentService <<interface>>
+class PurchaseService <<service>> {
+  +PurchaseAsync(userId: Guid, request: PurchaseRequest,\n  cancellationToken: CancellationToken = default)\n  : Task<ServiceResult<PurchaseResponse>>
+}
+class PaymentWebhookService <<service>> {
+  +ProcessVerifiedAsync(\n  paymentEvent: NormalizedPaymentProviderEvent,\n  cancellationToken: CancellationToken = default)\n  : Task<ServiceResult<PaymentWebhookResponse>>
+}
+class PaymentFulfillmentService <<service>> {
+  +FulfillAsync(paymentOrderId: Guid,\n  cancellationToken: CancellationToken = default)\n  : Task<ServiceResult<PaymentFulfillmentResponse>>
+}
+  PaymentWebhookService ..> IPaymentFulfillmentService : fulfillment
+  PaymentFulfillmentService ..|> IPaymentFulfillmentService
+  PurchaseService -[hidden]down- PaymentWebhookService
+  PaymentWebhookService -[hidden]down- PaymentFulfillmentService
+  note bottom of PaymentFulfillmentService
+    BR-10: Advance from PAID to
+    FULFILLED once per order.
+  end note
+class PaymentOrder <<entity>> {
+  +PaymentOrderId: Guid
+  +Status: PaymentOrderStatus
+}
+  PaymentFulfillmentService .down.> PaymentOrder : sets FULFILLED
+  PaymentWebhookService .down.> PaymentOrder : records PAID
+}
+@enduml
+
+@startuml class-panel-3
+skinparam defaultFontName Calibri
+skinparam defaultFontSize 17
+skinparam shadowing false
+skinparam noteBackgroundColor #F8F8F8
+skinparam noteBorderColor #555555
+skinparam classAttributeIconSize 0
+skinparam dpi 165
+skinparam linetype ortho
+skinparam nodesep 18
+skinparam ranksep 27
+hide circle
+package "Configuration and AED" as Config {
+class RemoteFixedBalanceAdminService <<service>> {
+  +ActivateVersionAsync(adminUserId: Guid, version: string,\n  request: ChangeRemoteFixedActivationRequest,\n  ct: CancellationToken)\n  : Task<ServiceResult<RemoteFixedActivationResponse>>
+}
+class AEDV02DecisionService <<service>> {
+  +ConfirmAsync(caller: Guid, matchId: Guid,\n  decisionId: Guid,\n  receipt: AEDV02ReceiptRequest,\n  ct: CancellationToken = default)\n  : Task<ServiceResult<AEDV02DecisionResult>>
+  +AbortAsync(caller: Guid, matchId: Guid,\n  decisionId: Guid,\n  ct: CancellationToken = default,\n  mayHaveCommitted: bool = false)\n  : Task<ServiceResult<AEDV02DecisionResult>>
+}
+  RemoteFixedBalanceAdminService -[hidden]down- AEDV02DecisionService
+  note bottom of AEDV02DecisionService
+    BR-16: Confirm a matching Host receipt.
+    Hold an abort while a commit is possible.
+  end note
+}
 @enduml

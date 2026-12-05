@@ -5,7 +5,7 @@ digraph G {
   graph [bgcolor="white", pad=.13, splines=line, outputorder=edgesfirst];
   node [shape=plain, fontname="Arial", fontsize=16];
   edge [dir=both, color="#333333", penwidth=1.25, arrowsize=1.0];
-  "Users" [pos="425,870!", label=<
+  "Users" [pos="425,963!", label=<
   <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
   <TR><TD CELLPADDING="8"><B>Users</B></TD></TR>
   <HR/>
@@ -13,7 +13,7 @@ digraph G {
   <HR/>
   <TR><TD><I>Reference table</I></TD></TR>
   </TABLE>>];
-  "PaymentOrders" [pos="425,685!", label=<
+  "PaymentOrders" [pos="425,739!", label=<
   <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
   <TR><TD CELLPADDING="8"><B>PaymentOrders</B></TD></TR>
   <HR/>
@@ -23,6 +23,9 @@ digraph G {
   <TR><TD ALIGN="LEFT">● Amount : numeric(18,2)</TD></TR>
   <TR><TD ALIGN="LEFT">● Currency : char(3)</TD></TR>
   <TR><TD ALIGN="LEFT">● UserId : uuid «FK»</TD></TR>
+  <TR><TD ALIGN="LEFT"><FONT POINT-SIZE="15">CHECK Status</FONT></TD></TR>
+  <TR><TD ALIGN="LEFT"><FONT POINT-SIZE="15">CREATED, PENDING_PAYMENT, PAID, FULFILLED</FONT></TD></TR>
+  <TR><TD ALIGN="LEFT"><FONT POINT-SIZE="15">FAILED, CANCELLED, EXPIRED</FONT></TD></TR>
   </TABLE>>];
   "PaymentCheckouts" [pos="132,502!", label=<
   <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">

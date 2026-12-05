@@ -1,37 +1,24 @@
 flowchart TD
-    start(["Start: supervisor-confirmed protocol"])
-    enroll["Enroll adults; consent, stable roster, profile qualification"]
-    freeze["Freeze build, releases, baseline B0, policy, data and analysis"]
-    ready{"All readiness gates met?"}
-    stop["Resolve blocker; qualification only<br/>No measured run"]
-    assign["Freeze assignment and run order<br/>EXP-001 F; 002 A; 003 A; 004 F"]
-    t01["T01: Fixed then Adaptive<br/>EXP-001, EXP-003"]
-    t02["T02: Adaptive then Fixed<br/>EXP-002, EXP-004"]
-    capture["Capture each run; verify match, controls, terminal facts<br/>and decision / receipt / consumer / client evidence"]
-    valid{"Outcome eligible?"}
-    eligible["Calculate available outcome metrics<br/>Keep assigned F/A; valid zero retained"]
-    missing["Log missing / deviation / interrupted<br/>Retain assignment and technical evidence"]
-    analysis["Pair only matching stable rosters with both valid endpoints<br/>Report descriptive A - F, missingness and exposure"]
-    conclude(["Report technical findings separately; answer RQs<br/>State limitations; no superiority inference"])
-    start --> enroll
-    enroll --> freeze
-    freeze --> ready
-    ready -->|Yes| assign
-    ready -->|No| stop
-    stop -->|Recheck| freeze
-    assign --> t01
-    assign --> t02
-    t01 --> capture
-    t02 --> capture
-    capture --> valid
-    valid -->|Yes| eligible
-    valid -->|No| missing
-    eligible --> analysis
-    missing --> analysis
-    analysis --> conclude
-    classDef process fill:#F7F7F7,stroke:#333,stroke-width:1px,color:#111;
-    classDef decision fill:#FFFFFF,stroke:#333,stroke-width:1.3px,color:#111;
-    classDef exception fill:#FFF6E8,stroke:#806000,color:#111;
-    class enroll,freeze,assign,t01,t02,capture,eligible,analysis process;
-    class ready,valid decision;
-    class stop,missing exception;
+    start((●)) --> cohort["Recruit four adults in two stable rosters; Research Facility, Normal; pinned Fixed baseline B0"]
+    cohort --> split["Exclude qualification, warm-up, seeded QA and tuning; freeze policy, controls and analysis before measurement"]
+    split --> ready{"Readiness gates met and supervisor confirmed?"}
+    ready -->|No| blocked["Resolve blockers. No measured run."] --> split
+    ready -->|Yes| fork["━━━━━━"]
+    fork --> t1["T01: Fixed then Adaptive; EXP-001, EXP-003"]
+    fork --> t2["T02: Adaptive then Fixed; EXP-002, EXP-004"]
+    t1 --> join["━━━━━━"]
+    t2 --> join
+    join --> run["Run sequentially: EXP-001 F, 002 A, 003 A, 004 F. Retain terminal records, telemetry, receipts and effect evidence."]
+    run --> pair{"At least one valid Fixed/Adaptive survival pair?"}
+    pair -->|Yes| paired["RQ-1: Team Survival (%); paired A − F (pp), up to two complete pairs"]
+    pair -->|No| missing["No paired estimate; keep assignments and log missing data"]
+    paired --> results["RQ-2: Win/Lose, duration and eligible denominators; challenge and fairness if collected"]
+    missing --> results
+    results --> thresholds["NFR-05: zero out-of-bounds applied changes; NFR-06: zero unverified claims of application"]
+    thresholds --> verified{"Both NFRs met with sufficient evidence?"}
+    verified -->|Yes| pass["Record criteria met for checked cases"]
+    verified -->|No| fail["Record failure or insufficient evidence"]
+    pass --> final((◉))
+    fail --> final
+    %% Exact SEP490 activity notation, routing and placement are in the companion SVG.
+

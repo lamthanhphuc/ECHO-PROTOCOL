@@ -25,59 +25,87 @@ skinparam sequence {
     MessageAlign left
 }
 participant "Player application" as P
-participant "Commerce API\n+ domain services" as A
+participant "ASP.NET API" as A
 participant payOS as O
+participant ":PaymentWebhookService" as W
+participant ":PaymentFulfillmentService" as F
 database PostgreSQL as DB
 
-alt Buy a virtual item (BR-11)
-  P -> A : PurchaseAsync(item, idempotency key)
+alt Virtual purchase (BR-11)
+  P -> A : POST /api/shop/purchase
   activate A
-  A -> DB : find prior purchase; lock wallet
-  activate DB
-  DB --> A : replay or eligible balance
-  deactivate DB
-  alt Exact replay / invalid purchase
+  A -> A : PurchaseService.PurchaseAsync()
+  A -> DB : read prior purchase and lock wallet
+  alt Exact retry or invalid purchase
     A --> P : original result or rejection
-  else Eligible new purchase
-    A -> DB : SaveChangesAsync() / CommitAsync()\nDebit, ledger, purchase and ownership
+  else Eligible purchase
+    A -> DB : persist debit, ledger and ownership atomically
     A --> P : accepted purchase
-    deactivate A
   end
-else Top up via payOS (BR-10)
+  deactivate A
+else payOS top-up (BR-10)
   P -> A : POST /api/payments/orders
   activate A
-  A -> DB : CreateAsync(): owner-bound order
+  A -> DB : persist owner-bound order
   A --> P : order and approved terms
   deactivate A
   P -> A : POST /api/payments/orders/{id}/checkout
   activate A
-  A -> O : CreateCheckoutAsync(): create/recover checkout
+  A -> A : PaymentCheckoutService.CreateCheckoutAsync()
+  A -> O : CreateCheckoutAsync() or QueryPaymentAsync()
   activate O
-  O --> A : checkout URL and provider order
+  alt Checkout response matches the order
+    O --> A : checkout URL and provider order
+    A --> P : return hosted checkout
+  else Provider timeout or transport failure
+    A -> O : QueryPaymentAsync(reservedProviderOrderId)
+    alt Recovered response matches the order
+      O --> A : existing checkout
+      A --> P : return recovered checkout
+    else Provider state remains unavailable
+      A --> P : retryable provider error
+    else Response conflicts with the reservation
+      A --> P : reject conflicting provider evidence
+    end
+  else Response conflicts with the reservation
+    A --> P : reject conflicting provider evidence
+  end
   deactivate O
-  A --> P : open hosted checkout
   deactivate A
   O ->> A : POST /api/payments/webhooks/payos
   activate A
   A -> A : VerifyAndParseWebhook()
-  alt Invalid signature (BR-10)
-    A --> O : reject; do not process event
+  alt Invalid signature
+    A --> O : reject event before processing
   else Valid signature
-    A -> DB : ProcessVerifiedAsync():\nmatch provider evidence to owner order
-    alt Unmatched or premature event
-      A --> O : reject or defer; no wallet credit
-    else Verified matching PAID order (BR-10)
-      A -> DB : FulfillAsync(): commit credit, ledger\nand fulfillment once
-      activate DB
-      DB --> A : accepted or existing fulfillment
-      deactivate DB
-      A --> O : acknowledged event
-      deactivate A
+    A -> W : ProcessVerifiedAsync(event)
+    activate W
+    W -> DB : match the event to the persisted order
+    alt Unmatched, conflicting or premature event
+      W --> A : reject or defer without credit
+    else Exact replay already fulfilled
+      W --> A : return existing outcome
+    else Verified payment awaiting fulfillment
+      W -> DB : persist or read PAID order
+      W -> F : FulfillAsync(paymentOrderId)
+      activate F
+      F -> DB : persist credit and fulfillment once
+      alt Fulfillment succeeds or already exists
+        F --> W : accepted or existing fulfillment
+        W --> A : accepted event
+      else Fulfillment temporarily unavailable
+        F --> W : retryable failure
+        W --> A : preserve PAID for a later retry
+      end
+      deactivate F
     end
+    deactivate W
+    A --> O : callback response
   end
+  deactivate A
   P -> A : GET /api/payments/orders/{id}
   activate A
-  A --> P : owner-scoped payment and fulfillment state
+  A --> P : owner-scoped order and fulfillment status
   deactivate A
 end
 @enduml

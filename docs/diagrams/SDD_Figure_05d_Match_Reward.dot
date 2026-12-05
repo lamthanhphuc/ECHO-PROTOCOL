@@ -58,6 +58,9 @@ digraph G {
   <HR/>
   <TR><TD ALIGN="LEFT">● Outcome : varchar(20)</TD></TR>
   <TR><TD ALIGN="LEFT">● SubmittedByUserId : uuid «FK»</TD></TR>
+  <TR><TD ALIGN="LEFT">● PlayerCount : integer</TD></TR>
+  <TR><TD ALIGN="LEFT"><FONT POINT-SIZE="15">CHECK Outcome: WIN or LOSE</FONT></TD></TR>
+  <TR><TD ALIGN="LEFT"><FONT POINT-SIZE="15">CHECK PlayerCount: 1–4</FONT></TD></TR>
   </TABLE>>];
   "Users" [pos="418,470!", label=<
   <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#333333" BGCOLOR="#f2f2f2">
