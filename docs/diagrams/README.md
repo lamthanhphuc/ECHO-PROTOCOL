@@ -9,7 +9,8 @@ These diagram sources accompany the Council 1.1 reports. The frozen Windows cand
 | `.drawio` | Open the editable master in diagrams.net and export the page identified in the Diagram Register. The recovered R1 and SDD pages retain their original page IDs. | Some historical figures have no recorded renderer version or exact native re-export. |
 | `Report3/R3_StateMachine_19_AED_Effect.drawio` | Run `python Report3/render_aed.py OUTPUT_DIR` from this directory with Python 3.12, Pillow 13.0.0 and Windows Arial and Arial Bold. | Reproduced the 2026-12-03 PNGs and SVGs for Figures 19(a–c) byte for byte. |
 | `RC_Figure_01_Evaluation_Design.mmd` | Open the original Mermaid flowchart and render with a Mermaid renderer. | The stored PNG matches the Research report. The original Mermaid renderer version was unrecorded. |
-| `GDD/GDD_Figure_*.dot` | Run `dot -Tsvg FILE.dot -o FILE.svg` with Graphviz 2.44.1 and Arial. | The five sources were reconstructed from the GDD on 2026-12-04. The Diagram Register links the corresponding SVGs and identifies the earlier embedded PNGs. |
+| [GDD editable sources](GDD/render_gdd_diagrams.py) | With Python 3.12, ReportLab 4.4.9, Arial and Poppler 26.11.0, run `python docs/diagrams/GDD/render_gdd_diagrams.py` from the repository root. Append a figure number to render only that figure. | Figures 1, 4, 8, 16 and 17. The Diagram Register links each source function and records the embedded PNG SHA-256. |
+| `GDD/GDD_Figure_*.dot` | Graphviz 2.44.1 and Arial. | Historical reconstructions from 04 Dec 2026. |
 
 ## Report 4
 
