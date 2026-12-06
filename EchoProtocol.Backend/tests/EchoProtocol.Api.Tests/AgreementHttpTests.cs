@@ -88,12 +88,14 @@ public sealed class AgreementHttpTests
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/agreements/status")).StatusCode);
         client.DefaultRequestHeaders.Authorization = Token(owner);
         Assert.Contains("\"accepted\":false", await client.GetStringAsync("/api/agreements/status"));
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/shop/purchases")).StatusCode);
         var request = new AcceptAgreementRequest(AgreementCatalog.Version, AgreementCatalog.Hash, "vi", true,true,true,true,true,true);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/agreements/accept", request with { AdultConfirmed = false })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/agreements/accept", request with { PrivacyNoticeAcknowledged = false })).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync("/api/agreements/accept", request with { ContentSha256 = "old" })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/agreements/accept", request)).StatusCode);
         Assert.Contains("\"accepted\":true", await client.GetStringAsync("/api/agreements/status"));
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/shop/purchases")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/agreements/accept", request)).StatusCode);
         Assert.Single(db.UserAgreementAcceptances.Where(a => a.UserId == owner && a.BundleVersion == AgreementCatalog.Version));
     }

@@ -826,6 +826,12 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
                 shopItem => shopItem.ItemId == seed.FirstItemId);
             item.Category = "TEAM_TOOL";
             await setup.SaveChangesAsync();
+            var catalog = await new ShopCatalogService(setup).GetItemsAsync("TEAM_TOOL", 1, 20);
+            Assert.True(catalog.IsSuccess, catalog.Message);
+            var listing = Assert.Single(catalog.Data!.Items, entry => entry.ItemId == seed.FirstItemId);
+            Assert.Equal(100, listing.Price);
+            Assert.Equal(500, (await setup.Wallets.SingleAsync()).Balance);
+            Assert.Empty(await setup.PurchaseTransactions.ToListAsync());
         }
 
         var result = await ProcessPurchaseAsync(
@@ -833,6 +839,8 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
 
         Assert.True(result.IsSuccess);
         Assert.False(result.Data!.IsReplay);
+        Assert.Equal(seed.FirstItemId, result.Data.ItemId);
+        Assert.Equal(100, result.Data.PricePaid);
         await using var verify = scope.CreateDbContext();
         Assert.Equal(400, (await verify.Wallets.AsNoTracking().SingleAsync()).Balance);
         var ledger = await verify.WalletTransactions.AsNoTracking().SingleAsync();
@@ -841,6 +849,8 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         Assert.Equal(500, ledger.BalanceBefore);
         Assert.Equal(400, ledger.BalanceAfter);
         var purchase = await verify.PurchaseTransactions.AsNoTracking().SingleAsync();
+        Assert.Equal("atomic-purchase", purchase.IdempotencyKey);
+        Assert.Equal(purchase.PurchaseId, result.Data.PurchaseId);
         Assert.Equal(ledger.Id, purchase.WalletTransactionId);
         var inventory = await verify.InventoryItems.AsNoTracking().SingleAsync();
         Assert.Equal(purchase.PurchaseId, inventory.PurchaseId);
@@ -3212,6 +3222,7 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         }
 
         public AppDbContext CreateDbContext() => new(_options);
+        public string Schema => _schema;
 
         public async Task<MatchSeed> SeedMatchAsync(bool legacyBindings = false, bool testOnly = false,
             string? mapId = null, string? rewardPolicyVersion = null)

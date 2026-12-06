@@ -13,6 +13,26 @@ public sealed class MongoTelemetryEventRepositoryIntegrationTests
     private const string TelemetryCollectionName = "telemetry_events";
     private const string MatchStateCollectionName = "telemetry_events_match_state";
 
+    internal static async Task WithRestoreFixtureAsync(Guid matchId, Func<string, Task> verify)
+    {
+        var client = new MongoClient(RequiredLocalMongoUri());
+        var name = CreateDatabaseName();
+        try
+        {
+            var repository = CreateRepository(client.GetDatabase(name), name);
+            await repository.EnsureIndexesAsync();
+            var result = await repository.AtomicCommitBatchAsync(
+                [CreateMatchStarted(matchId, 1, false), CreateDocument(matchId, "MATCH_ENDED", 2)]);
+            Assert.Equal(2, result.Items.Count);
+            Assert.All(result.Items, item => Assert.Equal(TelemetryWriteStatus.Accepted, item.Status));
+            await verify(name);
+        }
+        finally
+        {
+            await client.DropDatabaseAsync(name);
+        }
+    }
+
     [Fact]
     public async Task AtomicCommitBatchAsync_ReverseSubmittedResearchAfterStart_UsesSequenceOrderAndPreservesResultOrder()
     {

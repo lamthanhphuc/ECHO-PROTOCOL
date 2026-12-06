@@ -54,6 +54,9 @@ jobs:
           dotnet build EchoProtocol.Backend/EchoProtocol.sln --configuration Release --no-restore
       # RTK is unavailable on the hosted runner; execute the SDK directly.
       - name: Run all Backend tests with isolated PostgreSQL schemas
+        env:
+          ECHO_BM04_SOURCE_POSTGRES: ${{ job.services.postgres.id }}
+          ECHO_BM04_RESTORE_SCRIPT: ${{ github.workspace }}/EchoProtocol.Backend/tests/bm04-verify-restore.sh
         run: dotnet test EchoProtocol.Backend/tests/EchoProtocol.Api.Tests/EchoProtocol.Api.Tests.csproj --configuration Release --no-restore --no-build --verbosity minimal --logger 'trx;LogFileName=backend.trx' --results-directory TestResults
       - name: Summarize Backend test results
         if: always()
@@ -78,7 +81,9 @@ jobs:
         if: always()
         with:
           name: backend-test-results
-          path: TestResults/*.trx
+          path: |
+            TestResults/*.trx
+            TestResults/bm04-restore/
 
   web:
     runs-on: ubuntu-24.04
