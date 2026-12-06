@@ -351,6 +351,12 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
             Assert.Single(await verify.MatchRewardGrants.Where(g => g.UserId == userId && g.MatchId == seed.MatchId).ToArrayAsync());
             Assert.Equal(10L, await verify.PlayerProfiles.Where(p => p.UserId == userId).Select(p => p.ExperiencePoints).SingleAsync());
         }
+        var leaderboard = new LeaderboardService(verify);
+        var rightBoard = await leaderboard.GetAsync(LeaderboardMode.TEAM, "SciFi", "NORMAL", 1, 10, default);
+        var ranked = Assert.Single(rightBoard.Items);
+        Assert.Equal(seed.MatchId, ranked.MatchId);
+        Assert.Equal(1, ranked.Rank);
+        Assert.Empty((await leaderboard.GetAsync(LeaderboardMode.TEAM, "Scene_A", "NORMAL", 1, 10, default)).Items);
     }
 
     [Fact, Trait("Category", "M4PostgreSqlIntegration")]

@@ -97,6 +97,59 @@ public sealed class MatchAuthorityServiceTests
         Assert.False((await db.MatchPlayerBindings.SingleAsync(p => p.UserId == departed)).Participated);
         Assert.Equal(2, await db.MatchPlayerBindings.CountAsync(p => p.Participated));
     }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public async Task AuthorizedLobbyKeepsExactRosterAtEachSupportedCapacity(int capacity)
+    {
+        await using var db = CreateDb();
+        var service = CreateService(db);
+        var roster = Enumerable.Range(0, capacity).Select(_ => Guid.NewGuid()).ToArray();
+        var host = roster[0];
+        const string room = "capacity-check";
+        var created = await service.CreateAsync(host, new CreateMatchAuthorityRequest
+            { FusionSessionName = room, MaxPlayers = capacity }, default);
+        Assert.True(created.IsSuccess, created.Message);
+        var matchId = created.Data!.MatchId;
+        for (var i = 0; i < roster.Length; i++)
+            await BindAsync(service, host, roster[i], matchId, room, i + 1);
+
+        var proof = await service.IssueJoinProofAsync(Guid.NewGuid(), matchId, new IssueJoinProofRequest
+            { FusionSessionName = room, FusionActorNumber = capacity + 1 }, default);
+        Assert.True(proof.IsSuccess, proof.Message);
+        var denied = await service.BindPlayerAsync(host, matchId, new BindMatchPlayerRequest
+            { FusionActorNumber = capacity + 1, JoinProof = proof.Data!.Proof }, default);
+        Assert.Equal("MATCH_CAPACITY_REACHED", denied.ErrorCode);
+        Assert.Equal(roster.Order(), await db.MatchPlayerBindings.Select(x => x.UserId).OrderBy(x => x).ToArrayAsync());
+
+        Assert.True((await service.StartAsync(host, matchId, default)).IsSuccess);
+        Assert.Equal(roster.Order(), await db.MatchPlayerBindings.Where(x => x.Participated).Select(x => x.UserId).OrderBy(x => x).ToArrayAsync());
+    }
+
+    [Fact]
+    public async Task StartByBoundNonHostDoesNotMutateMatchOrRoster()
+    {
+        await using var db = CreateDb();
+        var service = CreateService(db);
+        var host = Guid.NewGuid();
+        var guest = Guid.NewGuid();
+        const string room = "protected-start";
+        var created = await service.CreateAsync(host, new CreateMatchAuthorityRequest { FusionSessionName = room, MaxPlayers = 2 }, default);
+        var id = created.Data!.MatchId;
+        await BindAsync(service, host, host, id, room, 1);
+        await BindAsync(service, host, guest, id, room, 2);
+
+        var unauthorized = await service.StartAsync(guest, id, default);
+        Assert.Equal(ErrorCodes.MatchAuthorityForbidden, unauthorized.ErrorCode);
+        Assert.Equal(MatchAuthorityStatus.Lobby, (await db.MatchAuthorityBindings.SingleAsync()).Status);
+        Assert.Equal(new[] { host, guest }.Order(), await db.MatchPlayerBindings.Select(r => r.UserId).OrderBy(x => x).ToArrayAsync());
+        Assert.All(await db.MatchPlayerBindings.ToArrayAsync(), row => Assert.False(row.Participated));
+        Assert.True((await service.StartAsync(host, id, default)).IsSuccess);
+        Assert.Equal(MatchAuthorityStatus.InMatch, (await db.MatchAuthorityBindings.SingleAsync()).Status);
+    }
     private static readonly DateTimeOffset Now = new(2026, 9, 1, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
