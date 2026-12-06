@@ -298,6 +298,62 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
     }
 
     [Fact, Trait("Category", "M4PostgreSqlIntegration")]
+    public async Task AuthorizedTerminalResultAndRewardSettleOnceForTheSameMatch()
+    {
+        await using var scope = await PostgresScope.CreateAsync();
+        var seed = await scope.SeedMatchAsync(mapId: "SciFi");
+        await using (var setup = scope.CreateDbContext())
+        {
+            foreach (var userId in new[] { seed.HostId, seed.PlayerId })
+            {
+                setup.Wallets.Add(new Wallet { Id = Guid.NewGuid(), UserId = userId, Balance = 100, UpdatedAt = Now.UtcDateTime });
+                setup.PlayerProfiles.Add(new PlayerProfile
+                {
+                    Id = Guid.NewGuid(), UserId = userId, DisplayName = "Settlement fixture player", Level = 1,
+                    CreatedAt = Now.UtcDateTime, UpdatedAt = Now.UtcDateTime
+                });
+            }
+            await setup.SaveChangesAsync();
+            Assert.Empty(await setup.MatchResults.ToArrayAsync());
+        }
+
+        var request = CreateRequest(seed);
+        Assert.True((await SubmitAsync(scope, seed, request)).IsSuccess);
+        await using (var pending = scope.CreateDbContext())
+        {
+            Assert.Equal(MatchRewardStatus.Pending, (await pending.MatchResults.SingleAsync()).RewardStatus);
+            Assert.Empty(await pending.MatchRewardGrants.ToArrayAsync());
+            Assert.Empty(await pending.WalletTransactions.ToArrayAsync());
+        }
+        var reward = await ProcessRewardAsync(scope, seed.MatchId);
+        Assert.True(reward.IsSuccess, reward.Message);
+        Assert.False(reward.Data!.IsReplay);
+        Assert.True((await SubmitAsync(scope, seed, request)).Data!.IsReplay);
+        Assert.True((await ProcessRewardAsync(scope, seed.MatchId)).Data!.IsReplay);
+        request.ObjectiveCompletion = 0.5m;
+        Assert.Equal(ErrorCodes.MatchResultConflict, (await SubmitAsync(scope, seed, request)).ErrorCode);
+
+        await using var verify = scope.CreateDbContext();
+        var match = await verify.MatchResults.Include(row => row.Players).SingleAsync();
+        Assert.Equal(seed.MatchId, match.MatchId);
+        Assert.Equal(seed.HostId, match.SubmittedByUserId);
+        Assert.Equal(MatchOutcome.WIN, match.Outcome);
+        Assert.Equal(MatchRewardStatus.Completed, match.RewardStatus);
+        Assert.Equal(2, match.Players.Count);
+        foreach (var userId in new[] { seed.HostId, seed.PlayerId })
+        {
+            var wallet = await verify.Wallets.SingleAsync(w => w.UserId == userId);
+            Assert.Equal(125, wallet.Balance);
+            var ledger = await verify.WalletTransactions.SingleAsync(t => t.WalletId == wallet.Id);
+            Assert.Equal(25, ledger.Amount);
+            Assert.Equal(100, ledger.BalanceBefore);
+            Assert.Equal(125, ledger.BalanceAfter);
+            Assert.Single(await verify.MatchRewardGrants.Where(g => g.UserId == userId && g.MatchId == seed.MatchId).ToArrayAsync());
+            Assert.Equal(10L, await verify.PlayerProfiles.Where(p => p.UserId == userId).Select(p => p.ExperiencePoints).SingleAsync());
+        }
+    }
+
+    [Fact, Trait("Category", "M4PostgreSqlIntegration")]
     public async Task MigrationAppliesToRealPostgreSql()
     {
         await using var scope = await PostgresScope.CreateAsync();
@@ -3038,6 +3094,18 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         Assert.Equal([8d, 9d, 10d], snapshotJson.RootElement.GetProperty("Parameters")
             .GetProperty("ChaseSpeed").GetProperty("Tiers").EnumerateArray()
             .Select(value => value.GetDouble()).ToArray());
+
+        var nextSeed = await SeedRemoteStartMatchAsync(scope, seedActiveVersion: false);
+        await using var startNext = scope.CreateDbContext();
+        var nextService = CreateRemoteMatchService(startNext);
+        var nextMatch = await nextService.StartV2Async(nextSeed.HostId, nextSeed.MatchId, RemoteStartRequest(), default);
+        Assert.True(nextMatch.IsSuccess, nextMatch.Message);
+        Assert.Equal("RFB-NEXT", nextMatch.Data!.BalanceVersion);
+        Assert.Equal(active.ContentHash, nextMatch.Data.BalanceHash);
+        var locked = await nextService.GetLockedBalanceAsync(nextSeed.HostId, nextSeed.MatchId, default);
+        Assert.True(locked.IsSuccess, locked.Message);
+        using var newSnapshot = JsonDocument.Parse(Convert.FromBase64String(locked.Data!.SnapshotPayloadBase64));
+        Assert.Equal(101, newSnapshot.RootElement.GetProperty("player").GetProperty("maxHealth").GetInt32());
     }
 
     [Fact, Trait("Category", "PR5PostgreSqlIntegration")]
@@ -3123,7 +3191,7 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         };
     }
 
-    private static async Task<MatchSeed> SeedRemoteStartMatchAsync(PostgresScope scope)
+    private static async Task<MatchSeed> SeedRemoteStartMatchAsync(PostgresScope scope, bool seedActiveVersion = true)
     {
         var hostId = Guid.NewGuid();
         var matchId = Guid.NewGuid();
@@ -3134,7 +3202,8 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
             PasswordHash = "unused", Role = UserRole.PLAYER, Status = UserStatus.ACTIVE,
             CreatedAt = Now.UtcDateTime, UpdatedAt = Now.UtcDateTime
         });
-        db.RemoteFixedBalanceVersions.Add(CreateRemoteBalance("RFB-START-1"));
+        if (seedActiveVersion)
+            db.RemoteFixedBalanceVersions.Add(CreateRemoteBalance("RFB-START-1"));
         db.MatchAuthorityBindings.Add(new MatchAuthorityBinding
         {
             MatchId = matchId, FusionSessionName = $"rfb-{matchId:N}", HostUserId = hostId,
