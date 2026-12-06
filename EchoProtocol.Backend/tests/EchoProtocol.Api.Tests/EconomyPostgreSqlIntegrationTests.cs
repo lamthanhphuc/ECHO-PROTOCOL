@@ -37,12 +37,13 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
 
         var request = new PurchaseRequest { ItemId = listing.ItemId, IdempotencyKey = "listing-request" };
         using var response = await client.PostAsJsonAsync("/api/shop/purchase", request);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var purchase = (await response.Content.ReadFromJsonAsync<ApiResponse<PurchaseResponse>>())!.Data!;
         Assert.Equal(listing.Price, purchase.PricePaid);
         Assert.Equal(400, purchase.WalletBalance);
         Assert.False(purchase.IsReplay);
         using var retry = await client.PostAsJsonAsync("/api/shop/purchase", request);
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
         var replay = (await retry.Content.ReadFromJsonAsync<ApiResponse<PurchaseResponse>>())!.Data!;
         Assert.True(replay.IsReplay);
         Assert.Equal(purchase.PurchaseId, replay.PurchaseId);
