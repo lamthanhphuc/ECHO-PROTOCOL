@@ -125,11 +125,11 @@ public sealed class AgreementHttpTests
     }
 
     private static AppDbContext Database() => new(new DbContextOptionsBuilder<AppDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
-    private static UserAgreementAcceptance Acceptance(Guid user, string version) => new() {
+    internal static UserAgreementAcceptance Acceptance(Guid user, string version) => new() {
         UserId = user, BundleVersion = version, ContentSha256 = AgreementCatalog.Hash, DocumentVersions = AgreementCatalog.DocumentVersions,
         Locale = "vi", AcceptedAtUtc = DateTime.UtcNow, AdultConfirmed = true, WarningAcknowledged = true,
         TermsAccepted = true, PrivacyNoticeAcknowledged = true, CommunityAccepted = true, TransactionsAccepted = true };
-    private static AuthenticationHeaderValue Token(Guid owner, bool expired = false, bool admin = false)
+    internal static AuthenticationHeaderValue Token(Guid owner, bool expired = false, bool admin = false)
     {
         var now = DateTime.UtcNow;
         var token = new JwtSecurityToken("agreement-tests", "agreement-tests",
@@ -137,10 +137,11 @@ public sealed class AgreementHttpTests
             new SigningCredentials(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(Secret)), SecurityAlgorithms.HmacSha256));
         return new("Bearer", new JwtSecurityTokenHandler().WriteToken(token));
     }
-    private static TestServer Server(AppDbContext db, bool probes = false) => new(new WebHostBuilder().ConfigureServices(s => {
+    internal static TestServer Server(AppDbContext db, bool probes = false) => new(new WebHostBuilder().ConfigureServices(s => {
         s.AddLogging(); s.AddSingleton(db);
         s.AddControllers().AddApplicationPart(typeof(AgreementsController).Assembly);
         s.AddScoped<IPurchaseService>(_ => new PurchaseService(db, TimeProvider.System));
+        s.AddScoped<IShopCatalogService>(_ => new ShopCatalogService(db));
         s.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o => o.TokenValidationParameters = new() {
             ValidateIssuer = true, ValidIssuer = "agreement-tests", ValidateAudience = true, ValidAudience = "agreement-tests",
             ValidateIssuerSigningKey = true, IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(Secret)),

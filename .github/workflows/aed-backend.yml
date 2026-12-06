@@ -5,6 +5,11 @@ on:
   push:
     branches: [LTP, main]
   workflow_dispatch:
+    inputs:
+      backend_filter:
+        description: Optional dotnet test filter for a focused Backend run
+        required: false
+        type: string
 permissions:
   contents: read
 jobs:
@@ -57,7 +62,11 @@ jobs:
         env:
           ECHO_BM04_SOURCE_POSTGRES: ${{ job.services.postgres.id }}
           ECHO_BM04_RESTORE_SCRIPT: ${{ github.workspace }}/EchoProtocol.Backend/tests/bm04-verify-restore.sh
-        run: dotnet test EchoProtocol.Backend/tests/EchoProtocol.Api.Tests/EchoProtocol.Api.Tests.csproj --configuration Release --no-restore --no-build --verbosity minimal --logger 'trx;LogFileName=backend.trx' --results-directory TestResults
+          BACKEND_FILTER: ${{ inputs.backend_filter }}
+        run: |
+          filter=()
+          if [[ -n "$BACKEND_FILTER" ]]; then filter=(--filter "$BACKEND_FILTER"); fi
+          dotnet test EchoProtocol.Backend/tests/EchoProtocol.Api.Tests/EchoProtocol.Api.Tests.csproj --configuration Release --no-restore --no-build --verbosity minimal --logger 'trx;LogFileName=backend.trx' --results-directory TestResults "${filter[@]}"
       - name: Summarize Backend test results
         if: always()
         run: |
@@ -86,6 +95,7 @@ jobs:
             TestResults/bm04-restore/
 
   web:
+    if: ${{ !inputs.backend_filter }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
@@ -122,6 +132,7 @@ jobs:
           path: TestResults/web/*.log
 
   images:
+    if: ${{ !inputs.backend_filter }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:

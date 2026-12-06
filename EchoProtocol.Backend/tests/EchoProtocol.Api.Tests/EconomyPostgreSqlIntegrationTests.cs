@@ -1,8 +1,12 @@
+using System.Net;
+using System.Net.Http.Json;
 using EchoProtocol.Api.Common;
 using EchoProtocol.Api.Configurations;
 using EchoProtocol.Api.DTOs.Payments;
 using EchoProtocol.Api.DTOs.Player;
+using EchoProtocol.Api.DTOs.Shop;
 using EchoProtocol.Api.Entities;
+using EchoProtocol.Api.Legal;
 using EchoProtocol.Api.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -12,6 +16,44 @@ namespace EchoProtocol.Api.Tests;
 
 public sealed partial class MatchResultPostgreSqlIntegrationTests
 {
+    [Fact, Trait("Category", "M4PurchasePostgreSqlIntegration")]
+    public async Task ActiveListingPurchaseRequestUsesConsentAndPreservesOneLedgerEntry()
+    {
+        await using var scope = await PostgresScope.CreateAsync();
+        var buyer = await scope.SeedPurchaseAsync();
+        await using var setup = scope.CreateDbContext();
+        (await setup.ShopItems.SingleAsync(item => item.ItemId == buyer.FirstItemId)).Category = "TEAM_TOOL";
+        setup.UserAgreementAcceptances.Add(AgreementHttpTests.Acceptance(buyer.UserId, AgreementCatalog.Version));
+        await setup.SaveChangesAsync();
+        Assert.Equal(500, await setup.Wallets.Where(row => row.UserId == buyer.UserId).Select(row => row.Balance).SingleAsync());
+        Assert.Empty(await setup.PurchaseTransactions.ToListAsync());
+        Assert.Empty(await setup.InventoryItems.ToListAsync());
+        using var server = AgreementHttpTests.Server(setup);
+        using var client = server.CreateClient();
+        client.DefaultRequestHeaders.Authorization = AgreementHttpTests.Token(buyer.UserId);
+        var catalog = await client.GetFromJsonAsync<ApiResponse<ShopCatalogResponse>>("/api/shop/items?category=TEAM_TOOL");
+        var listing = Assert.Single(catalog!.Data!.Items, item => item.ItemId == buyer.FirstItemId);
+        Assert.Equal(100, listing.Price);
+
+        var request = new PurchaseRequest { ItemId = listing.ItemId, IdempotencyKey = "listing-request" };
+        using var response = await client.PostAsJsonAsync("/api/shop/purchase", request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var purchase = (await response.Content.ReadFromJsonAsync<ApiResponse<PurchaseResponse>>())!.Data!;
+        Assert.Equal(listing.Price, purchase.PricePaid);
+        Assert.Equal(400, purchase.WalletBalance);
+        Assert.False(purchase.IsReplay);
+        using var retry = await client.PostAsJsonAsync("/api/shop/purchase", request);
+        var replay = (await retry.Content.ReadFromJsonAsync<ApiResponse<PurchaseResponse>>())!.Data!;
+        Assert.True(replay.IsReplay);
+        Assert.Equal(purchase.PurchaseId, replay.PurchaseId);
+
+        await using var verify = scope.CreateDbContext();
+        Assert.Equal(purchase.PurchaseId, (await verify.PurchaseTransactions.SingleAsync()).PurchaseId);
+        Assert.Equal(purchase.WalletTransactionId, (await verify.WalletTransactions.SingleAsync()).Id);
+        Assert.Equal(purchase.PurchaseId, (await verify.InventoryItems.SingleAsync(item => item.UserId == buyer.UserId)).PurchaseId);
+        Assert.Equal(400, await verify.Wallets.Where(row => row.UserId == buyer.UserId).Select(row => row.Balance).SingleAsync());
+    }
+
     [Fact, Trait("Category", "M4PostgreSqlIntegration")]
     public async Task ConcurrentCosmeticEquipPreservesOwnedRewardWithoutGrantingRetiredMilestones()
     {
