@@ -33,8 +33,10 @@ public sealed class AEDV02HistoricalCompetenceService(AppDbContext db, ITelemetr
         var cutoff = now.AddDays(-maxAge);
         var matches = await db.MatchPlayerBindings.AsNoTracking().Where(x => users.Contains(x.UserId) && x.MatchId != currentMatch)
             .Select(x => x.MatchId).Distinct().ToArrayAsync(ct);
+        var eligibleResults = MatchEligibility.ForProfileResults(db.MatchResults.AsNoTracking()).Select(result => result.MatchId);
         var ended = await db.MatchAuthorityBindings.AsNoTracking().Where(x => matches.Contains(x.MatchId) && x.Status == MatchAuthorityStatus.Ended &&
-                x.MatchDataPolicy != RemoteFixedBalanceContract.TestOnly &&
+                (eligibleResults.Contains(x.MatchId) || (x.MatchPurpose == null && x.Result == null &&
+                    x.MatchDataPolicy == RemoteFixedBalanceContract.Standard && x.MapId != MatchContentCatalog.SalvageMap)) &&
                 !db.MatchPlayerBindings.Any(player => player.MatchId == x.MatchId && (player.HadGameplayDisconnect || player.DisconnectedAtUtc != null)))
             .Select(x => x.MatchId).ToArrayAsync(ct);
         var proofs = await db.AEDV02VerifiedSources.AsNoTracking().Where(x => ended.Contains(x.MatchId) &&

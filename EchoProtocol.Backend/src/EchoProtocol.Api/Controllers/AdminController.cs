@@ -335,6 +335,7 @@ public sealed class AdminController(
     [HttpPost("matches/{matchId:guid}/recover-result")]
     public async Task<IActionResult> RecoverResult(Guid matchId, [FromBody] RecoverMatchResultRequest request,
         [FromServices] MatchResultService results, [FromServices] IRewardService rewards,
+        [FromServices] IMatchProfilePostProcessingService profiles,
         CancellationToken ct)
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var adminId)) return Unauthorized();
@@ -343,6 +344,12 @@ public sealed class AdminController(
             var result = await results.RecoverAsync(adminId, matchId, request.Result, request.EndedAtUtc, request.Reason, ct);
             if (result.IsSuccess)
             {
+                try { await profiles.EnqueueAsync(matchId, ct); }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+                catch (Exception exception)
+                {
+                    logger.LogError(exception, "Could not enqueue profiles for recovered match {MatchId}", matchId);
+                }
                 var reward = await rewards.ProcessAsync(matchId, ct);
                 if (reward.IsSuccess) result.Data!.RewardStatus = reward.Data!.RewardStatus;
                 else

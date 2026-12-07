@@ -222,13 +222,17 @@ public sealed class SalvageCheckpointsController(AppDbContext db,TimeProvider cl
     public async Task<IActionResult> Recover(CancellationToken ct)
     {
         var ids=await db.SalvageCheckpoints.AsNoTracking().Where(x=>x.OwnerId==UserId).Select(x=>x.MatchId).ToListAsync(ct);
-        var resultService=new MatchResultService(db,clock);int recovered=0;
+        var resultService=new MatchResultService(db,clock);
+        int recovered=0, pending=0;
         foreach(var id in ids)
         {
             var result=await resultService.RecoverSalvageCheckpointAsync(UserId,id,ct);
             if(!result.IsSuccess)continue;
-            await rewards.ProcessAsync(id,ct);await profiles.EnqueueAsync(id,ct);recovered++;
+            var reward=await rewards.ProcessAsync(id,ct);
+            await profiles.EnqueueAsync(id,ct);
+            if (reward.IsSuccess) recovered++;
+            else pending++;
         }
-        return Ok(ApiResponse<object>.Ok(new {recovered}));
+        return Ok(ApiResponse<object>.Ok(new {recovered,pending}));
     }
 }

@@ -90,8 +90,8 @@ public sealed class ProfileTuningService(AppDbContext db, IOptions<PlayerAIProfi
 
     public async Task<ServiceResult<object>> RequeueAsync(Guid matchId, CancellationToken ct)
     {
-        if (!await db.MatchResults.AnyAsync(x => x.MatchId == matchId && x.Match.Status == MatchAuthorityStatus.Ended &&
-            x.Match.MatchDataPolicy != RemoteFixedBalanceContract.TestOnly, ct))
+        if (!await MatchEligibility.ForProfileResults(db.MatchResults)
+            .AnyAsync(x => x.MatchId == matchId && x.Match.Status == MatchAuthorityStatus.Ended, ct))
             return ServiceResult<object>.Failure("Không tìm thấy trận đủ điều kiện xử lý hồ sơ.", ErrorCodes.NotFound);
         var published = (await LatestAsync(db, ct))?.Version;
         var changed = await db.MatchProfileProcessingJobs.Where(x => x.MatchId == matchId &&

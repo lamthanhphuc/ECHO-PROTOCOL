@@ -143,8 +143,8 @@ public sealed class AdaptiveMatchAuditService(AppDbContext db, ITelemetryEventRe
             new AdaptiveSupportEvidence(ordinarySupport, emergencySupport), latestPlanRow != null);
         var profile = await db.MatchProfileProcessingJobs.AsNoTracking().Where(x => x.MatchId == matchId)
             .Select(x => new { x.Status, x.Attempts, x.LastError, x.NextAttemptAtUtc, x.ProfileTuningVersion }).SingleOrDefaultAsync(ct);
-        var mayReprocess = match.Status == MatchAuthorityStatus.Ended && match.MatchDataPolicy != RemoteFixedBalanceContract.TestOnly &&
-            profile?.Status is "COMPLETED" or "FAILED";
+        var mayReprocess = match.Status == MatchAuthorityStatus.Ended && (profile?.Status is "COMPLETED" or "FAILED") &&
+            await MatchEligibility.ForProfileResults(db.MatchResults).AnyAsync(x => x.MatchId == matchId, ct);
         var teamProfile = await db.TeamProfiles.AsNoTracking().Where(x => x.MatchId == matchId).Select(x => new
         {
             x.ProcessingRevision, Status = x.ProcessingStatus.ToString(), x.ProcessingReason, x.TelemetryCompleteness,

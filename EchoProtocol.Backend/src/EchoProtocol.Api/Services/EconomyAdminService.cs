@@ -35,8 +35,7 @@ public sealed partial class EconomyAdminService(AppDbContext db, TimeProvider cl
     {
         var cutoff = clock.GetUtcNow().UtcDateTime.AddDays(-30);
         const int limit = 2000;
-        var rows = await db.MatchResults.AsNoTracking().Where(x => x.EndedAtUtc >= cutoff &&
-                x.Match.MatchDataPolicy == RemoteFixedBalanceContract.Standard &&
+        var rows = await db.MatchResults.AsNoTracking().Where(MatchEligibility.ForProductionResults).Where(x => x.EndedAtUtc >= cutoff &&
                 x.RewardStatus == MatchRewardStatus.Completed && x.DurationSeconds > 0)
             .OrderByDescending(x => x.EndedAtUtc).ThenBy(x => x.MatchId).Take(limit + 1)
             .Select(x => new { x.MatchId, x.Match.MapId, x.Match.Difficulty, x.PlayerCount,

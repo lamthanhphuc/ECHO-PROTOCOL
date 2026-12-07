@@ -41,8 +41,8 @@ public sealed class PlayerProfileService : IPlayerProfileService
             return ServiceResult<PlayerProfileResponse>.Failure(
                 "Player profile not found", ErrorCodes.PlayerProfileNotFound);
 
-        var activity = _db.MatchResultPlayers.AsNoTracking()
-            .Where(player => player.UserId == userId);
+        var eligible = _db.MatchResults.AsNoTracking().Where(MatchEligibility.ForProductionResults);
+        var activity = eligible.SelectMany(result => result.Players).Where(player => player.UserId == userId);
         async Task<PlayerActivityResponse?> LatestAsync(
             IQueryable<MatchResultPlayer> source) =>
             await source.OrderByDescending(player => player.MatchResult.EndedAtUtc)

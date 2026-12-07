@@ -193,11 +193,13 @@ public sealed class MatchTelemetryAggregator : IMatchTelemetryAggregator
         };
         var researchEnabled = TryReadBoolean(starts[0].ValueJson, "context", "researchCaptureEnabled", out var enabled) && enabled;
 
-        var testOnly = result.Match.MatchDataPolicy == RemoteFixedBalanceContract.TestOnly;
+        var ineligible = !MatchEligibility.ContributesToProfiles(result);
+        var reason = MatchEligibility.Read(result) == MatchEligibility.QaMatch
+            ? "TEST_ONLY_MATCH" : "MATCH_NOT_ELIGIBLE_FOR_PROFILES";
         return new MatchTelemetryAggregation(
             matchId, userId, result.EndedAtUtc,
-            testOnly ? MatchProfileEligibilityStatus.Ineligible : MatchProfileEligibilityStatus.Eligible,
-            completeness, testOnly ? [.. reasons, "TEST_ONLY_MATCH"] : reasons, SupportedSchemaVersion, sourceFingerprint,
+            ineligible ? MatchProfileEligibilityStatus.Ineligible : MatchProfileEligibilityStatus.Eligible,
+            completeness, ineligible ? [.. reasons, reason] : reasons, SupportedSchemaVersion, sourceFingerprint,
             researchEnabled, null, metrics, behaviorSignals);
     }
 

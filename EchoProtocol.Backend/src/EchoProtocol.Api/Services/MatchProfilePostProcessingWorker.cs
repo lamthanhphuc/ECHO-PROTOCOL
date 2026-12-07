@@ -64,34 +64,48 @@ public sealed class MatchProfilePostProcessingWorker(
             var tuning = scope.ServiceProvider.GetRequiredService<ProfileTuningService>();
             var result = await db.MatchResults.AsNoTracking().SingleOrDefaultAsync(item => item.MatchId == job.MatchId, ct);
             var match = await db.MatchAuthorityBindings.AsNoTracking().SingleOrDefaultAsync(item => item.MatchId == job.MatchId, ct);
-            var events = await repository.LoadAcceptedMatchEventsAsync(job.MatchId, ct);
-            if (result is null || match?.Status != MatchAuthorityStatus.Ended
-                || events.Count(item => item.EventType == "MATCH_ENDED") != 1)
+            if (result is not null && match?.Status == MatchAuthorityStatus.Ended)
             {
-                await RetryAsync(db, job.MatchId, leaseUntil, job.Attempts + 1, "MATCH_OR_TELEMETRY_PENDING", ct);
+                result.Match = match;
+                if (!MatchEligibility.ContributesToProfiles(result))
+                {
+                    await CompleteAsync(db, job.MatchId, leaseUntil, ct);
+                    return;
+                }
+            }
+            if (result is null || match?.Status != MatchAuthorityStatus.Ended)
+            {
+                await RetryAsync(db, job.MatchId, leaseUntil, job.Attempts + 1,
+                    result is null ? "MATCH_RESULT_PENDING" : "MATCH_AUTHORITY_PENDING", ct);
                 return;
             }
 
-            if (match!.MatchDataPolicy != RemoteFixedBalanceContract.TestOnly)
+            var events = await repository.LoadAcceptedMatchEventsAsync(job.MatchId, ct);
+            var terminalEvents = events.Count(item => item.EventType == "MATCH_ENDED");
+            if (terminalEvents != 1)
             {
-                var users = await db.MatchPlayerBindings.AsNoTracking().Where(item => item.MatchId == job.MatchId)
-                    .Select(item => item.UserId).Distinct().OrderBy(userId => userId).ToListAsync(ct);
-                foreach (var userId in users)
+                await RetryAsync(db, job.MatchId, leaseUntil, job.Attempts + 1,
+                    terminalEvents == 0 ? "TERMINAL_TELEMETRY_MISSING" : "TERMINAL_TELEMETRY_CONFLICT", ct);
+                return;
+            }
+
+            var users = await db.MatchPlayerBindings.AsNoTracking().Where(item => item.MatchId == job.MatchId)
+                .Select(item => item.UserId).Distinct().OrderBy(userId => userId).ToListAsync(ct);
+            foreach (var userId in users)
+            {
+                var lineage = await db.PlayerAIProfiles.AsNoTracking().Where(x => x.UserId == userId)
+                    .Select(x => new { x.AlphaConfigVersion }).SingleOrDefaultAsync(ct);
+                var policyVersion = await ProfileTuningService.ReadAsync(db, lineage == null
+                    ? job.ProfileTuningVersion : lineage.AlphaConfigVersion, ct);
+                var policy = policyVersion is not null ? tuning.PlayerPolicy(policyVersion)
+                    : lineage?.AlphaConfigVersion == "DEV_PROFILE_ALPHA_V1" ? LegacyDevelopmentPlayerPolicy
+                    : scope.ServiceProvider.GetRequiredService<IPlayerAIProfilePolicy>();
+                var updater = new PlayerAIProfileUpdater(db, new MatchTelemetryAggregator(db, repository, policy), policy, clock);
+                var updated = await updater.ProcessAsync(job.MatchId, userId, ct);
+                if (!updated.IsSuccess)
                 {
-                    var lineage = await db.PlayerAIProfiles.AsNoTracking().Where(x => x.UserId == userId)
-                        .Select(x => new { x.AlphaConfigVersion }).SingleOrDefaultAsync(ct);
-                    var policyVersion = await ProfileTuningService.ReadAsync(db, lineage == null
-                        ? job.ProfileTuningVersion : lineage.AlphaConfigVersion, ct);
-                    var policy = policyVersion is not null ? tuning.PlayerPolicy(policyVersion)
-                        : lineage?.AlphaConfigVersion == "DEV_PROFILE_ALPHA_V1" ? LegacyDevelopmentPlayerPolicy
-                        : scope.ServiceProvider.GetRequiredService<IPlayerAIProfilePolicy>();
-                    var updater = new PlayerAIProfileUpdater(db, new MatchTelemetryAggregator(db, repository, policy), policy, clock);
-                    var updated = await updater.ProcessAsync(job.MatchId, userId, ct);
-                    if (!updated.IsSuccess)
-                    {
-                        await RetryAsync(db, job.MatchId, leaseUntil, job.Attempts + 1, updated.ErrorCode ?? "PLAYER_PROFILE_PENDING", ct);
-                        return;
-                    }
+                    await RetryAsync(db, job.MatchId, leaseUntil, job.Attempts + 1, updated.ErrorCode ?? "PLAYER_PROFILE_PENDING", ct);
+                    return;
                 }
             }
             var teamVersion = await ProfileTuningService.ReadAsync(db, job.ProfileTuningVersion, ct);
@@ -103,11 +117,7 @@ public sealed class MatchProfilePostProcessingWorker(
                 await RetryAsync(db, job.MatchId, leaseUntil, job.Attempts + 1, team.ErrorCode ?? "TEAM_PROFILE_PENDING", ct);
                 return;
             }
-            await db.MatchProfileProcessingJobs.Where(item => item.MatchId == job.MatchId && item.Status == "PROCESSING" &&
-                item.LeaseExpiresAtUtc == leaseUntil)
-                .ExecuteUpdateAsync(update => update.SetProperty(item => item.Status, "COMPLETED")
-                    .SetProperty(item => item.LeaseExpiresAtUtc, (DateTime?)null)
-                    .SetProperty(item => item.LastError, string.Empty), ct);
+            await CompleteAsync(db, job.MatchId, leaseUntil, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception exception)
@@ -116,6 +126,13 @@ public sealed class MatchProfilePostProcessingWorker(
             await RetryAsync(db, job.MatchId, leaseUntil, job.Attempts + 1, exception.GetType().Name, ct);
         }
     }
+
+    private static Task<int> CompleteAsync(AppDbContext db, Guid matchId, DateTime leaseUntil, CancellationToken ct) =>
+        db.MatchProfileProcessingJobs.Where(item => item.MatchId == matchId && item.Status == "PROCESSING" &&
+            item.LeaseExpiresAtUtc == leaseUntil)
+            .ExecuteUpdateAsync(update => update.SetProperty(item => item.Status, "COMPLETED")
+                .SetProperty(item => item.LeaseExpiresAtUtc, (DateTime?)null)
+                .SetProperty(item => item.LastError, string.Empty), ct);
 
     // This policy was originally shipped in appsettings.Development.json. Retain its
     // exact scoring inputs for profiles that already accumulated samples under it.

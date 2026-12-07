@@ -94,7 +94,7 @@ public sealed class TeamProfileService : ITeamProfileService
         Guid matchId,
         CancellationToken cancellationToken)
     {
-        var result = await _db.MatchResults.AsNoTracking()
+        var result = await MatchEligibility.ForProfileResults(_db.MatchResults.AsNoTracking())
             .Include(item => item.Match)
             .Include(item => item.Players)
             .SingleOrDefaultAsync(item => item.MatchId == matchId, cancellationToken);

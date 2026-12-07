@@ -14,8 +14,9 @@ public sealed class AdminBalanceAnalyticsService(AppDbContext db)
             return ServiceResult<object>.Failure("Khoảng ngày hoặc quy mô đội không hợp lệ.", ErrorCodes.ValidationError);
 
         var cutoff = DateTime.UtcNow.AddDays(-days);
-        var policy = testOnly ? RemoteFixedBalanceContract.TestOnly : RemoteFixedBalanceContract.Standard;
-        var query = db.MatchResults.AsNoTracking().Where(x => x.EndedAtUtc >= cutoff && x.Match.MatchDataPolicy == policy);
+        var results = db.MatchResults.AsNoTracking().Where(x => x.EndedAtUtc >= cutoff);
+        var production = results.Where(MatchEligibility.ForProductionResults);
+        var query = testOnly ? results.Where(x => !production.Select(p => p.MatchId).Contains(x.MatchId)) : production;
         if (!string.IsNullOrWhiteSpace(map)) query = query.Where(x => x.Match.MapId == map);
         if (!string.IsNullOrWhiteSpace(difficulty)) query = query.Where(x => x.Match.Difficulty == difficulty);
         if (teamSize.HasValue) query = query.Where(x => x.PlayerCount == teamSize);

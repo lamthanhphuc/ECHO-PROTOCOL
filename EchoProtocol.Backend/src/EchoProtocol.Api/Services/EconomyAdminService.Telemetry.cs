@@ -29,8 +29,9 @@ public sealed partial class EconomyAdminService
                 Category = t.PurchaseTransaction == null ? null : t.PurchaseTransaction.ShopItem.Category }).ToListAsync(ct);
         bool ledgerTruncated = ledger.Count > eventLimit;
         if (ledgerTruncated) ledger.RemoveAt(eventLimit);
+        var eligibleMatches = db.MatchResults.Where(MatchEligibility.ForProductionResults).Select(x => x.MatchId);
         var grants = await db.MatchRewardGrants.AsNoTracking().Where(g => users.Contains(g.UserId) &&
-                g.ProcessedAtUtc >= cutoff && g.ResultPlayer.MatchResult.Match.MatchDataPolicy == RemoteFixedBalanceContract.Standard)
+                g.ProcessedAtUtc >= cutoff && eligibleMatches.Contains(g.MatchId))
             .OrderByDescending(g => g.ProcessedAtUtc).ThenBy(g => g.Id).Take(eventLimit + 1)
             .Select(g => new { g.UserId, g.WalletId, g.MatchId, g.CurrencyAmount, g.ExperiencePointsAwarded,
                 g.ProcessedAtUtc, g.UnlockedItemsJson, g.ResultPlayer.MatchResult.DurationSeconds }).ToListAsync(ct);
