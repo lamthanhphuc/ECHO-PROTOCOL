@@ -277,6 +277,34 @@ public sealed class MatchAuthorityServiceTests
     [Fact]
     public Task V2LocalAdaptiveStartsStandardMatch() => AssertV2LocalStartsStandardMatch("ADAPTIVE");
 
+    [Fact]
+    public async Task PracticePurposeCannotBeUpgradedAfterPrepareOrStart()
+    {
+        await using var db = CreateDb();
+        var service = CreateService(db);
+        var host = Guid.NewGuid();
+        var matchId = await CreateBoundHostMatch(service, host, "practice-purpose");
+        var request = V2Request("AUTO");
+        request.GameVersion = "0.1.1";
+        request.PrepareBalance = true;
+        request.Practice = true;
+        var prepared = await service.StartV2Async(host, matchId, request, default);
+        Assert.True(prepared.IsSuccess, prepared.Message);
+        Assert.Equal("PRACTICE", prepared.Data!.MatchPurpose);
+
+        request.PrepareBalance = false;
+        request.Practice = false;
+        Assert.Equal(ErrorCodes.MatchSessionConflict,
+            (await service.StartV2Async(host, matchId, request, default)).ErrorCode);
+        request.Practice = true;
+        var started = await service.StartV2Async(host, matchId, request, default);
+        Assert.True(started.IsSuccess, started.Message);
+        Assert.Equal("PRACTICE", started.Data!.MatchPurpose);
+        request.Practice = false;
+        Assert.Equal(ErrorCodes.MatchSessionConflict,
+            (await service.StartV2Async(host, matchId, request, default)).ErrorCode);
+    }
+
     private static async Task AssertV2LocalStartsStandardMatch(string mode)
     {
         await using var db = CreateDb();
@@ -288,6 +316,7 @@ public sealed class MatchAuthorityServiceTests
         Assert.Equal(mode, result.Data!.ResolutionMode);
         Assert.Equal("LOCAL", result.Data.BalanceSource);
         Assert.Equal("STANDARD", result.Data.MatchDataPolicy);
+        Assert.Equal("PRODUCTION", result.Data.MatchPurpose);
     }
 
     [Fact]

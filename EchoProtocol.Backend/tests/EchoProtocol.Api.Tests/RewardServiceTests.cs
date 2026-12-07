@@ -590,7 +590,7 @@ public sealed class RewardServiceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ApprovedSalvageRewardsAreAtomicAndIdempotentWithOrWithoutDemoCommands(bool debug)
+    public async Task ApprovedSalvagePaysOnlyUnassistedRunsAndReplayIsStable(bool debug)
     {
         await using var harness=await RewardHarness.CreateAsync();
         var match=await harness.Db.MatchAuthorityBindings.Include(m=>m.Result).ThenInclude(r=>r!.Players).Include(m=>m.Players).SingleAsync();
@@ -607,8 +607,32 @@ public sealed class RewardServiceTests
         var first=await harness.Service.ProcessAsync(harness.MatchId);Assert.True(first.IsSuccess,first.Message);
         var replay=await harness.Service.ProcessAsync(harness.MatchId);Assert.True(replay.IsSuccess,replay.Message);Assert.True(replay.Data!.IsReplay);
         Assert.Equal(2,await harness.Db.MatchRewardGrants.CountAsync());
-        Assert.All(await harness.Db.Wallets.ToListAsync(), w => Assert.Equal(180, w.Balance));
-        Assert.All(await harness.Db.PlayerProfiles.ToListAsync(), p => Assert.Equal(200, p.ExperiencePoints));
+        Assert.All(await harness.Db.Wallets.ToListAsync(), w => Assert.Equal(debug ? 100 : 180, w.Balance));
+        Assert.All(await harness.Db.PlayerProfiles.ToListAsync(), p => Assert.Equal(debug ? 0 : 200, p.ExperiencePoints));
+        Assert.Equal(debug ? "DEBUG_ASSISTED_V1" : "ELIGIBLE_V1",
+            await harness.Db.MatchResults.Select(result => result.Eligibility).SingleAsync());
+    }
+
+    [Theory]
+    [InlineData("PRACTICE", null, "PRACTICE_V1")]
+    [InlineData("QA", null, "QA_V1")]
+    [InlineData("PRODUCTION", "DEBUG_ASSISTED_V1", "DEBUG_ASSISTED_V1")]
+    public async Task NonCompetitiveResultsPreserveBalancesAndProfiles(string purpose, string? storedEligibility, string expected)
+    {
+        await using var harness = await RewardHarness.CreateAsync();
+        var result = await harness.Db.MatchResults.Include(x => x.Match).SingleAsync();
+        result.Match.MatchPurpose = purpose;
+        result.Eligibility = storedEligibility;
+        await harness.Db.SaveChangesAsync();
+
+        Assert.True((await harness.Service.ProcessAsync(result.MatchId)).IsSuccess);
+        Assert.True((await harness.Service.ProcessAsync(result.MatchId)).Data!.IsReplay);
+        Assert.Equal(expected, await harness.Db.MatchResults.Select(x => x.Eligibility).SingleAsync());
+        var playerId = await harness.Db.Wallets.Select(x => x.UserId).FirstAsync();
+        Assert.Equal(expected, (await harness.Service.GetForUserAsync(result.MatchId, playerId)).Data!.Eligibility);
+        Assert.All(await harness.Db.Wallets.ToListAsync(), wallet => Assert.Equal(100, wallet.Balance));
+        Assert.All(await harness.Db.PlayerProfiles.ToListAsync(), profile => Assert.Equal(0, profile.TotalMatches));
+        Assert.All(await harness.Db.MatchRewardGrants.ToListAsync(), grant => Assert.Equal(0, grant.ExperiencePointsAwarded));
     }
 
     private sealed class RewardHarness : IAsyncDisposable

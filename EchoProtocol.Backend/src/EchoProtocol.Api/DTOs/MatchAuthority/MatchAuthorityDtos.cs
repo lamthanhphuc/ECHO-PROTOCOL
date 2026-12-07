@@ -33,6 +33,7 @@ public sealed class MatchAuthorityResponse
     public string? BalanceHash { get; set; }
     public string? BalanceBuildVersion { get; set; }
     public string MatchDataPolicy { get; set; } = "STANDARD";
+    public string? MatchPurpose { get; set; }
     public string? RewardPolicyVersion { get; set; }
 }
 
@@ -45,6 +46,7 @@ public sealed class MatchRosterPlayerResponse
 
 public sealed class StartMatchAuthorityRequest
 {
+    public bool Practice { get; set; }
     public bool SupportsSalvageDaily { get; set; }
     public bool SupportsSalvageRunRules { get; set; }
 
@@ -57,6 +59,7 @@ public sealed class StartMatchAuthorityRequest
 
 public sealed class StartMatchV2Request
 {
+    public bool Practice { get; set; }
     public bool PrepareBalance { get; set; }
     public bool SupportsRelativeAdaptiveV02 { get; set; }
     [StringLength(80)] public string? GameVersion { get; set; }

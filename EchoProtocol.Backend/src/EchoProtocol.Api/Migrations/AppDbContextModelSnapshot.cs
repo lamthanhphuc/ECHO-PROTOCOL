@@ -955,6 +955,10 @@ namespace EchoProtocol.Api.Migrations
                         .HasColumnType("character varying(20)")
                         .HasDefaultValue("STANDARD");
 
+                    b.Property<string>("MatchPurpose")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
                     b.Property<int>("MaxPlayers")
                         .HasColumnType("integer");
 
@@ -1116,6 +1120,10 @@ namespace EchoProtocol.Api.Migrations
 
                     b.Property<int>("DurationSeconds")
                         .HasColumnType("integer");
+
+                    b.Property<string>("Eligibility")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
 
                     b.Property<DateTime>("EndedAtUtc")
                         .HasColumnType("timestamp with time zone");

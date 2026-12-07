@@ -83,7 +83,16 @@ namespace EchoProtocol.UI.Result
                 reward.currencyAmount, reward.experiencePointsAwarded,
                 reward.balanceAfter, reward.currentExperiencePoints,
                 reward.currentLevel, reward.policyVersion,
-                reward.progressionPolicyVersion, null, null, BuildLevelNotification(reward));
+                reward.progressionPolicyVersion, null, null, BuildSettlementNotice(reward));
+
+        private static string BuildSettlementNotice(RewardMeResponseDto reward) => reward.eligibility switch
+        {
+            "PRACTICE_V1" => EchoProtocol.Settings.GameLanguage.Choose("Trận luyện tập không tính thưởng.", "Practice match. No account rewards."),
+            "QA_V1" => EchoProtocol.Settings.GameLanguage.Choose("Trận kiểm thử không tính thưởng.", "Test match. No account rewards."),
+            "DEBUG_ASSISTED_V1" => EchoProtocol.Settings.GameLanguage.Choose("Trận có hỗ trợ debug không tính thưởng.", "Debug-assisted match. No account rewards."),
+            "UNKNOWN_V1" => EchoProtocol.Settings.GameLanguage.Choose("Chưa xác định được điều kiện thưởng của trận.", "Reward eligibility could not be confirmed."),
+            _ => BuildLevelNotification(reward)
+        };
 
         public static string BuildLevelNotification(RewardMeResponseDto reward)
         {

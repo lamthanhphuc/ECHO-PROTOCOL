@@ -21,6 +21,8 @@ public sealed class MatchResultServiceTests
         request.UsedDebugCheats = true;
         var result = await harness.Service.SubmitAsync(harness.HostId, harness.MatchId, request);
         Assert.True(result.IsSuccess, result.Message);
+        Assert.Equal("DEBUG_ASSISTED_V1", result.Data!.Eligibility);
+        Assert.Equal("DEBUG_ASSISTED_V1", (await harness.Db.MatchResults.SingleAsync()).Eligibility);
         Assert.Equal(RemoteFixedBalanceContract.Standard, (await harness.Db.MatchAuthorityBindings.SingleAsync()).MatchDataPolicy);
         request.UsedDebugCheats = false;
         Assert.Equal(ErrorCodes.MatchResultConflict,

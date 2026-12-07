@@ -129,6 +129,7 @@ namespace EchoProtocol.Networking.Authority
     [Serializable]
     public sealed class StartMatchAuthorityRequest
     {
+        public bool practice;
         public string mapId;
         public string difficulty;
         public bool supportsSalvageDaily;
@@ -138,6 +139,7 @@ namespace EchoProtocol.Networking.Authority
     [Serializable]
     public sealed class StartMatchV2Request
     {
+        public bool practice;
         public bool prepareBalance;
         public bool supportsRelativeAdaptiveV02;
         public string gameVersion;
@@ -251,6 +253,7 @@ namespace EchoProtocol.Networking.Authority
     [Serializable]
     public sealed class RewardMeResponseDto
     {
+        public string eligibility;
         public string matchId;
         public string rewardStatus;
         public int currencyAmount;

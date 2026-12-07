@@ -130,6 +130,7 @@ namespace EchoProtocol.Networking.Authority
                 $"/api/matches/{matchId:D}/start",
                 new StartMatchAuthorityRequest
                 {
+                    practice = UnityEngine.Debug.isDebugBuild,
                     mapId = mapId,
                     difficulty = difficulty,
                     supportsSalvageDaily = supportsSalvageDaily,
@@ -142,6 +143,7 @@ namespace EchoProtocol.Networking.Authority
                 $"/api/matches/{matchId:D}/start-v2",
                 new StartMatchV2Request
                 {
+                    practice = UnityEngine.Debug.isDebugBuild,
                     mapId = mapId,
                     difficulty = difficulty,
                     resolutionMode = adaptive ? "ADAPTIVE" : "FIXED",

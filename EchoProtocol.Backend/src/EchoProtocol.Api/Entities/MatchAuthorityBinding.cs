@@ -23,6 +23,8 @@ public sealed class MatchAuthorityBinding
     public string? SalvageRulesVersion { get; set; }
     public string? BalanceHash { get; set; }
     public string MatchDataPolicy { get; set; } = "STANDARD";
+    [System.ComponentModel.DataAnnotations.MaxLength(16)]
+    public string? MatchPurpose { get; set; }
     public string? RewardPolicyVersion { get; set; }
     public string? ProgressionPolicyVersion { get; set; }
     public string? RewardConfigurationJson { get; set; }

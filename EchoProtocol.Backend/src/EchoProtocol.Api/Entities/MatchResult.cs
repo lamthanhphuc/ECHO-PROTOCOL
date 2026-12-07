@@ -16,6 +16,8 @@ public sealed class MatchResult
     public int? SalvageCompletedDays {get;set;}
     public int? SalvageReachedLevel { get; set; }
     public bool? SalvageUsedDebugCheats {get;set;}
+    [System.ComponentModel.DataAnnotations.MaxLength(32)]
+    public string? Eligibility { get; set; }
     public int PlayerCount { get; set; }
     public string? RosterKey { get; set; }
     public string PayloadHash { get; set; } = string.Empty;

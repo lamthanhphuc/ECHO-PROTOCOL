@@ -6,6 +6,7 @@ public sealed class RewardMeResponse
 {
     public Guid MatchId { get; init; }
     public MatchRewardStatus RewardStatus { get; init; }
+    public string? Eligibility { get; init; }
     public int CurrencyAmount { get; init; }
     public int BalanceBefore { get; init; }
     public int BalanceAfter { get; init; }

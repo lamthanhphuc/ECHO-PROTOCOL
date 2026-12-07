@@ -11,7 +11,7 @@ namespace EchoProtocol.Salvage
     {
         [Networked] private int DemoStartDay { get; set; }
 
-        internal bool CanOpenDemoCommands => Object != null && Object.IsValid && Runner != null
+        internal bool CanOpenDemoCommands => Debug.isDebugBuild && Object != null && Object.IsValid && Runner != null
             && Runner.IsRunning && AuthSession.IsAuthenticated && Seat(Runner.LocalPlayer) >= 0;
 
         internal void RequestDemoCommand(string input)
@@ -23,7 +23,7 @@ namespace EchoProtocol.Salvage
         [Rpc(RpcSources.All, RpcTargets.StateAuthority, HostMode = RpcHostMode.SourceIsHostPlayer)]
         private void RPC_DemoCommand(string input, bool english, RpcInfo info = default)
         {
-            if (!AuthSession.IsAuthenticated || string.IsNullOrWhiteSpace(input) || input.Length > 80
+            if (!Debug.isDebugBuild || !AuthSession.IsAuthenticated || string.IsNullOrWhiteSpace(input) || input.Length > 80
                 || !TryActor(info.Source, out var player)) return;
             int seat = Seat(info.Source);
             var crew = Crew[seat];

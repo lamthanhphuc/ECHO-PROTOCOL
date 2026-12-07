@@ -1,5 +1,6 @@
 using System.Text.Json;
 using EchoProtocol.Api.DTOs.MatchResults;
+using EchoProtocol.Api.Entities;
 namespace EchoProtocol.Api.Services;
 
 // Structural and cross-field validation of host-authoritative saves. The host still owns simulation.
@@ -9,6 +10,23 @@ public static class SalvageDailyCheckpoint
         (root.GetProperty("completed").GetBoolean()&&root.GetProperty("sold").GetInt32()>=root.GetProperty("quota").GetInt32()?1:0);
     public static int DemoStartDay(JsonElement root) =>
         root.TryGetProperty("demoStartDay", out var demo) ? demo.GetInt32() : 0;
+
+    internal static bool HasAssistedCheckpoint(SalvageCheckpoint? checkpoint) =>
+        HasEvidence(checkpoint?.StateJson, "demoStartDay",
+            value => value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int day) && day > 0) ||
+        HasEvidence(checkpoint?.ResultJson, "usedDebugCheats", value => value.ValueKind == JsonValueKind.True);
+
+    private static bool HasEvidence(string? json, string property, Func<JsonElement, bool> isMarked)
+    {
+        if (string.IsNullOrEmpty(json)) return false;
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            return document.RootElement.ValueKind == JsonValueKind.Object &&
+                document.RootElement.TryGetProperty(property, out var value) && isMarked(value);
+        }
+        catch (JsonException) { return false; }
+    }
     public static int LeaderboardDays(JsonElement root) =>
         Math.Max(0, CompletedDays(root) - Math.Max(0, DemoStartDay(root) - 1));
     public static int Quota(int day,int crew)=>(int)Math.Min(100000000,Math.Ceiling((250L+100L*(Math.Min(5,day)-1)+150L*Math.Max(0,day-5))*(.5+.25*crew)/10)*10);

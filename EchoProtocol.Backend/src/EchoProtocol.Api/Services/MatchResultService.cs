@@ -93,7 +93,7 @@ public sealed class MatchResultService : IMatchResultService
                 return ResolveReplay(match.Result, payloadHash);
             }
 
-            if (match.MatchDataPolicy != RemoteFixedBalanceContract.TestOnly &&
+            if (MatchEligibility.ForResult(match, request.UsedDebugCheats) == MatchEligibility.Eligible &&
                 match.RewardPolicyVersion is "REWARD_V2" or "REWARD_V3" &&
                 (request.EvidenceVersion != 2 || request.Players.Any(player => player.EvidenceComplete != true)))
                 return Failure("Complete V2 reward evidence is required", ErrorCodes.MatchResultInvalidPayload);
@@ -144,6 +144,7 @@ public sealed class MatchResultService : IMatchResultService
             var checkpoint = salvage
                 ? await _db.SalvageCheckpoints.SingleOrDefaultAsync(x => x.MatchId == matchId, cancellationToken)
                 : null;
+            bool usedDebugCheats = request.UsedDebugCheats || SalvageDailyCheckpoint.HasAssistedCheckpoint(checkpoint);
             if(salvage && match.RewardPolicyVersion==SalvageDailyRewardPolicy.PolicyVersion)
             {
                 if(checkpoint==null)return Failure("Daily result requires its verified checkpoint",ErrorCodes.MatchResultInvalidPayload);
@@ -168,7 +169,8 @@ public sealed class MatchResultService : IMatchResultService
                 ObjectiveCompletion = request.ObjectiveCompletion,
                 EvidenceVersion = request.EvidenceVersion,
                 SalvageCompletedLevels = request.SalvageCompletedLevels,
-                SalvageUsedDebugCheats = salvage ? request.UsedDebugCheats : null,
+                SalvageUsedDebugCheats = salvage ? usedDebugCheats : null,
+                Eligibility = MatchEligibility.ForResult(match, usedDebugCheats),
                 SalvageCompletedDays = request.SalvageCompletedDays,
                 SalvageReachedLevel = ReadSalvageLevel(checkpoint?.StateJson),
                 PlayerCount = request.Players.Count,
@@ -436,6 +438,7 @@ public sealed class MatchResultService : IMatchResultService
         ObjectiveCompletion = result.ObjectiveCompletion,
         PlayerCount = result.PlayerCount,
         RewardStatus = result.RewardStatus,
+        Eligibility = result.Eligibility,
         SubmittedAtUtc = result.SubmittedAtUtc,
         IsReplay = isReplay,
         Players = result.Players

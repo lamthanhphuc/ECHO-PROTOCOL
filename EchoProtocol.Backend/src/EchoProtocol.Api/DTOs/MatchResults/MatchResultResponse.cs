@@ -12,6 +12,7 @@ public sealed class MatchResultResponse
     public decimal ObjectiveCompletion { get; set; }
     public int PlayerCount { get; set; }
     public MatchRewardStatus RewardStatus { get; set; }
+    public string? Eligibility { get; set; }
     public DateTime SubmittedAtUtc { get; set; }
     public bool IsReplay { get; set; }
     public IReadOnlyList<MatchResultPlayerResponse> Players { get; set; } = [];

@@ -11,6 +11,58 @@ using Xunit;
 namespace EchoProtocol.Api.Tests;
 public class SalvageRetirementTests
 {
+    [Fact]
+    public async Task LatestCheckpointUsesTheServerOwnedPurpose()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:;Foreign Keys=False");
+        await connection.OpenAsync();
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var owner = Guid.NewGuid();
+        var now = DateTime.UtcNow;
+        Guid AddCheckpoint(string? purpose, DateTime savedAt)
+        {
+            var id = Guid.NewGuid();
+            db.MatchAuthorityBindings.Add(new MatchAuthorityBinding
+            {
+                MatchId = id, HostUserId = owner, MaxPlayers = 4, FusionSessionName = id.ToString(),
+                MapId = "Salvage_SciFi", Difficulty = "NORMAL", MatchPurpose = purpose
+            });
+            db.SalvageCheckpoints.Add(new SalvageCheckpoint
+            {
+                MatchId = id, OwnerId = owner, StateJson = "{\"cycle\":4}", SavedAtUtc = savedAt
+            });
+            return id;
+        }
+
+        var production = AddCheckpoint(null, now.AddMinutes(-1));
+        var practice = AddCheckpoint("PRACTICE", now);
+        var qa = AddCheckpoint("QA", now.AddMinutes(1));
+        await db.SaveChangesAsync();
+        var controller = new SalvageCheckpointsController(db, TimeProvider.System, null!, null!)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext
+                {
+                    User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, owner.ToString())], "test"))
+                }
+            }
+        };
+
+        async Task<Guid> LatestMatchId(Guid? scope)
+        {
+            var latest = Assert.IsType<OkObjectResult>(await controller.Latest(default, matchId: scope));
+            using var json = JsonDocument.Parse(JsonSerializer.Serialize(latest.Value, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+            return json.RootElement.GetProperty("data").GetProperty("matchId").GetGuid();
+        }
+
+        Assert.Equal(production, await LatestMatchId(null));
+        Assert.Equal(production, await LatestMatchId(production));
+        Assert.Equal(practice, await LatestMatchId(practice));
+        Assert.Equal(qa, await LatestMatchId(qa));
+    }
+
  [Theory][InlineData(false)][InlineData(true)]
  public async Task RetiredOrFailedRunCannotBeResumedAndRewardEvidenceIsPreserved(bool failed)
  {

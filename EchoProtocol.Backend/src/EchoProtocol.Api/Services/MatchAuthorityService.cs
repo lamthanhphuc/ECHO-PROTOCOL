@@ -539,9 +539,12 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
         var protocol = v2Request?.BalanceProtocolVersion?.Trim();
         var prepare = v2Request?.PrepareBalance == true;
         var buildVersion = v2Request?.GameVersion?.Trim();
+        var practice = (v2Request?.Practice ?? legacyRequest?.Practice) == true;
 
         MatchAuthorityBinding? match = await _db.MatchAuthorityBindings.Include(item => item.Players)
             .SingleOrDefaultAsync(item => item.MatchId == matchId, cancellationToken);
+        bool purposeConflict = match?.MatchPurpose is not null &&
+            practice != (match.MatchPurpose == MatchEligibility.Practice);
         if (match is not null && (await IsRoomClosedAsync(match, cancellationToken)
             || await IsRoomPublicationPendingAsync(match, cancellationToken)))
             return Failure<MatchAuthorityResponse>("Room is closed or publication is pending", ErrorCodes.MatchAuthorityForbidden);
@@ -553,7 +556,7 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
 
             if (match!.Status == MatchAuthorityStatus.InMatch)
             {
-                if (match.MapId != mapId || match.Difficulty != difficulty
+                if (purposeConflict || match.MapId != mapId || match.Difficulty != difficulty
                     || (!prepare && match.ResolutionMode != mode)
                     || (match.BalanceBuildVersion != null && match.BalanceBuildVersion != buildVersion)
                     || (autoSource ? match.BalanceSource is not ("LOCAL" or "REMOTE_FIXED") : match.BalanceSource != source)
@@ -602,6 +605,8 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
         {
             return Failure<MatchAuthorityResponse>(authorityFailure.Value.Message, authorityFailure.Value.Code);
         }
+        if (purposeConflict)
+            return Failure<MatchAuthorityResponse>("Locked match purpose differs from the request", ErrorCodes.MatchSessionConflict);
 
         if (match!.Status == MatchAuthorityStatus.InMatch)
         {
@@ -708,6 +713,10 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
                 ? RemoteFixedBalanceContract.TestOnly : RemoteFixedBalanceContract.Standard;
             if (MatchContentCatalog.IsSalvage(mapId)) match.MatchDataPolicy = RemoteFixedBalanceContract.TestOnly;
         }
+        match.MatchPurpose ??= practice ? MatchEligibility.Practice
+            : match.MatchDataPolicy == RemoteFixedBalanceContract.TestOnly && !MatchContentCatalog.IsSalvage(mapId)
+                ? MatchEligibility.Qa
+                : MatchEligibility.Production;
         if (prepare)
         {
             var configuration = v2Request?.SupportsRelativeAdaptiveV02 == true && _pilot.Enabled &&
@@ -1124,6 +1133,7 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
         BalanceVersion = match.BalanceVersion,
         BalanceHash = match.BalanceHash,
         MatchDataPolicy = match.MatchDataPolicy,
+        MatchPurpose = match.MatchPurpose,
         RewardPolicyVersion = match.RewardPolicyVersion,
         Players = match.Players.Where(player => match.Status != MatchAuthorityStatus.InMatch || player.Participated).Select(player => new MatchRosterPlayerResponse
         {

@@ -50,6 +50,13 @@ public sealed class RewardService : IRewardService
             await _db.Entry(result).Reference(item => item.Match).LoadAsync(cancellationToken);
             await _db.Entry(result.Match).Collection(item => item.Players).LoadAsync(cancellationToken);
 
+            if (result.RewardStatus == MatchRewardStatus.Completed)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                _db.ChangeTracker.Clear();
+                return await LoadCompletedResponseAsync(matchId, isReplay: true, cancellationToken);
+            }
+
             if(MatchContentCatalog.IsSalvage(result.Match.MapId))await _db.SalvageCheckpoints.Where(x=>x.MatchId==matchId).LoadAsync(cancellationToken);
             bool salvage=MatchContentCatalog.IsSalvage(result.Match.MapId);
             if(salvage && (result.Match.RewardPolicyVersion is not (SalvageRewardPolicy.PolicyVersion or SalvageDailyRewardPolicy.PolicyVersion)
@@ -58,13 +65,6 @@ public sealed class RewardService : IRewardService
                 || !(result.Match.RewardPolicyVersion==SalvageDailyRewardPolicy.PolicyVersion?SalvageDailyRewardPolicy.ValidEvidence(result.SalvageCompletedLevels.Value,result.SalvageCompletedDays.Value):SalvageRewardPolicy.ValidEvidence(result.SalvageCompletedLevels.Value,result.SalvageCompletedDays.Value))
                 || result.EvidenceVersion!=2 || result.Players.Any(p=>p.EvidenceComplete!=true)))
                 return Failure("Missing approved Salvage reward evidence",ErrorCodes.RewardPolicyInvalid);
-
-            if (result.RewardStatus == MatchRewardStatus.Completed)
-            {
-                await transaction.RollbackAsync(cancellationToken);
-                _db.ChangeTracker.Clear();
-                return await LoadCompletedResponseAsync(matchId, isReplay: true, cancellationToken);
-            }
 
             if (result.RewardStatus != MatchRewardStatus.Pending ||
                 result.Match.Status != MatchAuthorityStatus.Ended ||
@@ -76,7 +76,10 @@ public sealed class RewardService : IRewardService
                     ErrorCodes.RewardInvalidResult);
             }
 
-            var testOnly = result.Match.MatchDataPolicy == RemoteFixedBalanceContract.TestOnly && !salvage;
+            var checkpoint = salvage ? _db.SalvageCheckpoints.Local.SingleOrDefault(x => x.MatchId == matchId) : null;
+            var eligibility = SalvageDailyCheckpoint.HasAssistedCheckpoint(checkpoint)
+                ? MatchEligibility.DebugAssisted : MatchEligibility.Read(result);
+            var nonRewarded = eligibility != MatchEligibility.Eligible;
             var policy = _policy;
             IProgressionService progressionService = _progressionService;
             if(salvage)
@@ -84,7 +87,7 @@ public sealed class RewardService : IRewardService
                 policy=result.Match.RewardPolicyVersion==SalvageDailyRewardPolicy.PolicyVersion?new SalvageDailyRewardPolicy():new SalvageRewardPolicy();
                 progressionService=new ProgressionService(result.Match.RewardPolicyVersion==SalvageDailyRewardPolicy.PolicyVersion?new SalvageDailyProgressionPolicy():new SalvageProgressionPolicy());
             }
-            if (!testOnly && !salvage)
+            if (!nonRewarded && !salvage)
             {
                 var version = result.Match.RewardPolicyVersion;
                 if (version is null)
@@ -138,12 +141,12 @@ public sealed class RewardService : IRewardService
                         return Failure("Progression policy snapshot mismatch", ErrorCodes.ProgressionPolicyInvalid);
                 }
             }
-            var rewardVersion = testOnly ? TestOnlyRewardVersion : policy.Version;
-            var progressionVersion = testOnly
+            var rewardVersion = nonRewarded ? TestOnlyRewardVersion : policy.Version;
+            var progressionVersion = nonRewarded
                 ? TestOnlyProgressionVersion
                 : progressionService.PolicyVersion;
 
-            if (!testOnly)
+            if (!nonRewarded)
             {
                 if (!policy.IsConfigured)
                 {
@@ -169,7 +172,7 @@ public sealed class RewardService : IRewardService
             IReadOnlyList<RewardAllocation> allocations;
             try
             {
-                allocations = testOnly
+                allocations = nonRewarded
                     ? result.Players.Select(player => new RewardAllocation(player.UserId, 0)).ToArray()
                     : policy.Calculate(CreateSnapshot(result));
             }
@@ -216,7 +219,7 @@ public sealed class RewardService : IRewardService
             }
 
             Dictionary<Guid, ProgressionUpdate>? progressionByUser = null;
-            if (!testOnly)
+            if (!nonRewarded)
             {
                 var progressionResult = progressionService.Calculate(CreateSnapshot(result), profiles);
                 if (!progressionResult.IsSuccess)
@@ -234,7 +237,7 @@ public sealed class RewardService : IRewardService
                 {
                     balancesAfter[userId] = checked(
                         wallet.Balance + allocationsByUser[userId].CurrencyAmount);
-                    if (!testOnly)
+                    if (!nonRewarded)
                         _ = checked(profiles[userId].LifetimeExperiencePoints + progressionByUser![userId].ExperiencePointsAwarded);
                 }
             }
@@ -251,10 +254,10 @@ public sealed class RewardService : IRewardService
                 var amount = allocationsByUser[userId].CurrencyAmount;
                 var balanceBefore = wallet.Balance;
                 var balanceAfter = balancesAfter[userId];
-                var progression = testOnly ? null : progressionByUser![userId];
+                var progression = nonRewarded ? null : progressionByUser![userId];
                 var levelBefore = Math.Min(profiles[userId].Level, ProgressionCurveV3.LevelCap);
                 var levelAfter = progression?.Level ?? levelBefore;
-                var cosmetics = !testOnly ? await ProgressionCosmeticService.StageEligibleAsync(
+                var cosmetics = !nonRewarded ? await ProgressionCosmeticService.StageEligibleAsync(
                     _db, userId, levelAfter, now, cancellationToken) : [];
                 var unlocked = levelAfter > levelBefore
                     ? (await LevelUnlockService.ReadAsync(_db, userId, levelAfter, progression!.ExperiencePoints,
@@ -291,7 +294,7 @@ public sealed class RewardService : IRewardService
                     CreatedAtUtc = now
                 });
 
-                if (!testOnly)
+                if (!nonRewarded)
                 {
                     wallet.Balance = balanceAfter;
                     wallet.UpdatedAt = now;
@@ -312,6 +315,7 @@ public sealed class RewardService : IRewardService
                 });
             }
 
+            result.Eligibility = eligibility;
             result.RewardStatus = MatchRewardStatus.Completed;
             await _db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
@@ -347,7 +351,7 @@ public sealed class RewardService : IRewardService
     {
         var result = await _db.MatchResults.AsNoTracking()
             .Where(item => item.MatchId == matchId)
-            .Select(item => new { item.RewardStatus })
+            .Select(item => new { item.RewardStatus, item.Eligibility })
             .SingleOrDefaultAsync(cancellationToken);
         if (result is null)
         {
@@ -400,6 +404,7 @@ public sealed class RewardService : IRewardService
         {
             MatchId = matchId,
             RewardStatus = MatchRewardStatus.Completed,
+            Eligibility = result.Eligibility,
             CurrencyAmount = grant.CurrencyAmount,
             BalanceBefore = ledger.BalanceBefore,
             BalanceAfter = ledger.BalanceAfter,

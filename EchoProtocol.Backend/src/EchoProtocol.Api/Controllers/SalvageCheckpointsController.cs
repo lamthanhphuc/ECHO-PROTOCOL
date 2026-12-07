@@ -26,7 +26,7 @@ public sealed class SalvageCheckpointsController(AppDbContext db,TimeProvider cl
     [HttpGet("latest")]
     public async Task<IActionResult> Latest(CancellationToken ct, bool daily = false, Guid? matchId = null)
     {
-        var row=await db.SalvageCheckpoints.AsNoTracking().Where(x=>x.OwnerId==UserId).OrderByDescending(x=>x.SavedAtUtc).FirstOrDefaultAsync(ct);
+        string? matchPurpose = null;
         string? rulesVersion = null;
         string? rulesJson = null;
         if (matchId.HasValue)
@@ -34,11 +34,23 @@ public sealed class SalvageCheckpointsController(AppDbContext db,TimeProvider cl
             var binding = await db.MatchAuthorityBindings.AsNoTracking().SingleOrDefaultAsync(
                 x => x.MatchId == matchId.Value && x.HostUserId == UserId, ct);
             if (binding == null || !MatchContentCatalog.IsSalvage(binding.MapId)) return Forbid();
+            matchPurpose = binding.MatchPurpose;
             rulesVersion = binding.SalvageRulesVersion;
             rulesJson = await ReadRulesJson(rulesVersion, ct);
             if (rulesVersion != null && rulesJson == null) return Conflict();
         }
+        var row = await OwnedCheckpoints(matchPurpose).AsNoTracking().OrderByDescending(x => x.SavedAtUtc).FirstOrDefaultAsync(ct);
         return Ok(ApiResponse<object>.Ok(new {stateJson=row==null||row.Failed||IsRetired(row.StateJson)||(!daily&&IsDaily(row.StateJson))?"":row.StateJson,matchId=row?.MatchId,failed=row?.Failed??false,rulesVersion,rulesJson}));
+    }
+
+    private IQueryable<SalvageCheckpoint> OwnedCheckpoints(string? purpose)
+    {
+        var matches = db.MatchAuthorityBindings.AsNoTracking();
+        matches = purpose is null or MatchEligibility.Production
+            ? matches.Where(match => match.MatchPurpose == null || match.MatchPurpose == MatchEligibility.Production)
+            : matches.Where(match => match.MatchPurpose == purpose);
+        return db.SalvageCheckpoints
+            .Where(row => row.OwnerId == UserId && matches.Any(match => match.MatchId == row.MatchId));
     }
 
     private Task<string?> ReadRulesJson(string? version, CancellationToken ct) => string.IsNullOrEmpty(version)
@@ -88,7 +100,8 @@ public sealed class SalvageCheckpointsController(AppDbContext db,TimeProvider cl
         if(row==null)
         {
             if(currentHost&&binding!=null)
-                row=await db.SalvageCheckpoints.Where(x=>x.OwnerId==UserId&&x.SavedAtUtc<=binding.CreatedAtUtc).OrderByDescending(x=>x.SavedAtUtc).FirstOrDefaultAsync(ct);
+                row = await OwnedCheckpoints(binding.MatchPurpose).Where(x => x.SavedAtUtc <= binding.CreatedAtUtc)
+                    .OrderByDescending(x => x.SavedAtUtc).FirstOrDefaultAsync(ct);
         }
         if(row!=null)
         {
@@ -122,10 +135,12 @@ public sealed class SalvageCheckpointsController(AppDbContext db,TimeProvider cl
         try
         {
             using var json=JsonDocument.Parse(request.StateJson);var root=json.RootElement;
+            request.Result.UsedDebugCheats |= SalvageDailyCheckpoint.HasAssistedCheckpoint(row);
             if(match.RewardPolicyVersion==SalvageDailyRewardPolicy.PolicyVersion)
             {
                 if (!await ValidateRunRules(root, match, row, request.Result, ct)) return BadRequest();
                 int demoDay = SalvageDailyCheckpoint.DemoStartDay(root);
+                request.Result.UsedDebugCheats |= demoDay > 0;
                 bool startsDemo = demoDay > 0
                     && root.GetProperty("cycle").GetInt32() == demoDay
                     && root.GetProperty("rewardStartDays").GetInt32() == 0
@@ -145,8 +160,10 @@ public sealed class SalvageCheckpointsController(AppDbContext db,TimeProvider cl
                 }
                 else if(root.GetProperty("cycle").GetInt32()>1 && !startsDemo)
                 {
-                    var previous=await db.SalvageCheckpoints.AsNoTracking().Where(x=>x.OwnerId==UserId&&x.MatchId!=request.MatchId).OrderByDescending(x=>x.SavedAtUtc).FirstOrDefaultAsync(ct);
+                    var previous=await OwnedCheckpoints(match.MatchPurpose).AsNoTracking().Where(x=>x.MatchId!=request.MatchId)
+                        .OrderByDescending(x=>x.SavedAtUtc).FirstOrDefaultAsync(ct);
                     if(previous==null||previous.Failed)return BadRequest();
+                    request.Result.UsedDebugCheats |= SalvageDailyCheckpoint.HasAssistedCheckpoint(previous);
                     using var prior=JsonDocument.Parse(previous.StateJson);var p=prior.RootElement;
                     int expected=p.GetProperty("version").GetInt32()==2?SalvageDailyCheckpoint.CompletedDays(p):(p.GetProperty("cycle").GetInt32()-1)*3+p.GetProperty("day").GetInt32()-1+(p.GetProperty("completed").GetBoolean()?1:0);
                     int priorDemo = p.GetProperty("version").GetInt32() == 2 ? SalvageDailyCheckpoint.DemoStartDay(p) : 0;
@@ -172,8 +189,8 @@ public sealed class SalvageCheckpointsController(AppDbContext db,TimeProvider cl
         SubmitMatchResultRequest result, CancellationToken ct)
     {
         var version = RulesVersion(root);
-        var previous = current ?? await db.SalvageCheckpoints.AsNoTracking()
-            .Where(x => x.OwnerId == UserId && x.MatchId != match.MatchId)
+        var previous = current ?? await OwnedCheckpoints(match.MatchPurpose).AsNoTracking()
+            .Where(x => x.MatchId != match.MatchId)
             .OrderByDescending(x => x.SavedAtUtc).FirstOrDefaultAsync(ct);
         if (previous != null && (current != null || (!previous.Failed && !IsRetired(previous.StateJson))))
         {
