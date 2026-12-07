@@ -1189,6 +1189,47 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
     }
 
     [Fact, Trait("Category", "PR4PostgreSqlIntegration")]
+    public async Task MissingLegacyDebugMarkerCannotGrantProductionCreditsOrXpOnRetry()
+    {
+        await using var scope = await PostgresScope.CreateAsync();
+        var seed = await scope.SeedMatchAsync();
+        await using (var db = scope.CreateDbContext())
+        {
+            foreach (var userId in new[] { seed.HostId, seed.PlayerId })
+            {
+                db.Wallets.Add(new Wallet { Id = Guid.NewGuid(), UserId = userId, Balance = 100, UpdatedAt = Now.UtcDateTime });
+                db.PlayerProfiles.Add(new PlayerProfile
+                {
+                    Id = Guid.NewGuid(), UserId = userId, DisplayName = "Player", Level = 1,
+                    CreatedAt = Now.UtcDateTime, UpdatedAt = Now.UtcDateTime
+                });
+            }
+            await db.SaveChangesAsync();
+        }
+        var request = CreateRequest(seed);
+        request.UsedDebugCheats = null;
+
+        var submission = await SubmitAsync(scope, seed, request);
+        Assert.True(submission.IsSuccess, submission.Message);
+        Assert.Equal("UNKNOWN_V1", submission.Data!.Eligibility);
+        await using (var db = scope.CreateDbContext())
+            await new MatchProfilePostProcessingService(db, new FixedTimeProvider(Now)).EnqueueAsync(seed.MatchId);
+        var settlement = await ProcessRewardAsync(scope, seed.MatchId);
+        Assert.True(settlement.IsSuccess, settlement.Message);
+        var replay = await ProcessRewardAsync(scope, seed.MatchId);
+        Assert.True(replay.IsSuccess, replay.Message);
+
+        await using var verify = scope.CreateDbContext();
+        Assert.Equal("UNKNOWN_V1", (await verify.MatchResults.SingleAsync()).Eligibility);
+        Assert.Empty(await verify.MatchProfileProcessingJobs.ToListAsync());
+        Assert.Equal(2, await verify.MatchRewardGrants.CountAsync());
+        Assert.All(await verify.MatchRewardGrants.ToListAsync(), grant => Assert.Equal(0, grant.CurrencyAmount));
+        Assert.All(await verify.WalletTransactions.ToListAsync(), transaction => Assert.Equal(0, transaction.Amount));
+        Assert.All(await verify.Wallets.ToListAsync(), wallet => Assert.Equal(100, wallet.Balance));
+        Assert.All(await verify.PlayerProfiles.ToListAsync(), profile => Assert.Equal(0, profile.ExperiencePoints));
+    }
+
+    [Fact, Trait("Category", "PR4PostgreSqlIntegration")]
     public async Task TestOnlyRewardAtomicCompletion()
     {
         await using var scope = await PostgresScope.CreateAsync();
@@ -2503,6 +2544,7 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
 
     private static SubmitMatchResultRequest CreateRequest(MatchSeed seed) => new()
     {
+        UsedDebugCheats = false,
         Outcome = MatchOutcome.WIN,
         ObjectiveCompletion = 1m,
         Players =

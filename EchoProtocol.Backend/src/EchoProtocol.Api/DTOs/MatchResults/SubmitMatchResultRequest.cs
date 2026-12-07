@@ -13,7 +13,7 @@ public sealed class SubmitMatchResultRequest
     [Range(typeof(decimal), "0", "1")]
     public decimal ObjectiveCompletion { get; set; }
     public int? EvidenceVersion { get; set; }
-    public bool UsedDebugCheats { get; set; }
+    public bool? UsedDebugCheats { get; set; }
     public int? SalvageCompletedLevels {get;set;}
     public int? SalvageCompletedDays {get;set;}
     public bool SalvageRunFailed {get;set;}

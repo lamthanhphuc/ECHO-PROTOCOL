@@ -1,5 +1,6 @@
 using EchoProtocol.Api.Data;
 using EchoProtocol.Api.Entities;
+using EchoProtocol.Api.Enums;
 using EchoProtocol.Api.Services.Interfaces;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,7 +12,10 @@ public sealed class MatchProfilePostProcessingService(AppDbContext db, TimeProvi
     public async Task EnqueueAsync(Guid matchId, CancellationToken cancellationToken = default)
     {
         if (matchId == Guid.Empty) return;
-        if (await db.MatchProfileProcessingJobs.AnyAsync(job => job.MatchId == matchId, cancellationToken)) return;
+        if (!await MatchEligibility.ForProfileResults(db.MatchResults).AnyAsync(result =>
+                result.MatchId == matchId && result.Match.Status == MatchAuthorityStatus.Ended &&
+                !db.MatchProfileProcessingJobs.Any(job => job.MatchId == result.MatchId), cancellationToken))
+            return;
         db.MatchProfileProcessingJobs.Add(new MatchProfileProcessingJob
         {
             MatchId = matchId,

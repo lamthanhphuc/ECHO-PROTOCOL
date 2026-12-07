@@ -93,7 +93,7 @@ public sealed class MatchResultService : IMatchResultService
                 return ResolveReplay(match.Result, payloadHash);
             }
 
-            if (MatchEligibility.ForResult(match, request.UsedDebugCheats) == MatchEligibility.Eligible &&
+            if (request.UsedDebugCheats != true && MatchEligibility.ForResult(match, false) == MatchEligibility.Eligible &&
                 match.RewardPolicyVersion is "REWARD_V2" or "REWARD_V3" &&
                 (request.EvidenceVersion != 2 || request.Players.Any(player => player.EvidenceComplete != true)))
                 return Failure("Complete V2 reward evidence is required", ErrorCodes.MatchResultInvalidPayload);
@@ -144,7 +144,8 @@ public sealed class MatchResultService : IMatchResultService
             var checkpoint = salvage
                 ? await _db.SalvageCheckpoints.SingleOrDefaultAsync(x => x.MatchId == matchId, cancellationToken)
                 : null;
-            bool usedDebugCheats = request.UsedDebugCheats || SalvageDailyCheckpoint.HasAssistedCheckpoint(checkpoint);
+            var usedDebugCheats = SalvageDailyCheckpoint.HasAssistedCheckpoint(checkpoint)
+                ? true : request.UsedDebugCheats;
             if(salvage && match.RewardPolicyVersion==SalvageDailyRewardPolicy.PolicyVersion)
             {
                 if(checkpoint==null)return Failure("Daily result requires its verified checkpoint",ErrorCodes.MatchResultInvalidPayload);
@@ -387,7 +388,8 @@ public sealed class MatchResultService : IMatchResultService
         {
             writer.WriteStartObject();
             writer.WriteString("outcome", request.Outcome!.Value.ToString());
-            if (request.UsedDebugCheats) writer.WriteBoolean("usedDebugCheats", true);
+            // Keep historical payload hashes stable for a missing or explicitly false marker.
+            if (request.UsedDebugCheats == true) writer.WriteBoolean("usedDebugCheats", true);
             writer.WriteNumber("objectiveCompletion", request.ObjectiveCompletion);
             if(request.SalvageCompletedLevels.HasValue)writer.WriteNumber("salvageCompletedLevels",request.SalvageCompletedLevels.Value);
             if(request.SalvageCompletedDays.HasValue)writer.WriteNumber("salvageCompletedDays",request.SalvageCompletedDays.Value);

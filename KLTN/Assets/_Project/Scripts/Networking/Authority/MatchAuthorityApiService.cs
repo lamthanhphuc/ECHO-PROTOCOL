@@ -184,22 +184,27 @@ namespace EchoProtocol.Networking.Authority
                         usedDebugCheats=request.usedDebugCheats,evidenceVersion=request.evidenceVersion,
                         salvageCompletedLevels=request.salvageCompletedLevels,salvageCompletedDays=request.salvageCompletedDays,
                         salvageRunFailed=request.salvageRunFailed,outcome=request.outcome,objectiveCompletion=request.objectiveCompletion,players=request.players});
-            if (request.evidenceVersion == 0 && !request.usedDebugCheats)
-                return PutAsync<LegacySubmitMatchResultRequestDto, MatchResultResponseDto>(
-                    $"/api/matches/{matchId:D}/result",
-                    new LegacySubmitMatchResultRequestDto
-                    {
-                        outcome = request.outcome,
-                        objectiveCompletion = request.objectiveCompletion,
-                        players = Array.ConvertAll(request.players, player => new LegacySubmitMatchResultPlayerDto
-                        {
-                            userId = player.userId, survived = player.survived,
-                            disconnected = player.disconnected, detectionCount = player.detectionCount,
-                            downedCount = player.downedCount, reviveCount = player.reviveCount,
-                            objectiveContribution = player.objectiveContribution
-                        })
-                    });
-            if (!request.usedDebugCheats)
+            if (request.evidenceVersion == 0)
+            {
+                var endpoint = $"/api/matches/{matchId:D}/result";
+                LegacySubmitMatchResultRequestDto payload = request.debugMarkerRecorded || request.usedDebugCheats
+                    ? new MarkedLegacySubmitMatchResultRequestDto { usedDebugCheats = request.usedDebugCheats }
+                    : new LegacySubmitMatchResultRequestDto();
+                payload.outcome = request.outcome;
+                payload.objectiveCompletion = request.objectiveCompletion;
+                payload.players = Array.ConvertAll(request.players, player => new LegacySubmitMatchResultPlayerDto
+                {
+                    userId = player.userId, survived = player.survived,
+                    disconnected = player.disconnected, detectionCount = player.detectionCount,
+                    downedCount = player.downedCount, reviveCount = player.reviveCount,
+                    objectiveContribution = player.objectiveContribution
+                });
+                return payload is MarkedLegacySubmitMatchResultRequestDto marked
+                    ? PutAsync<MarkedLegacySubmitMatchResultRequestDto, MatchResultResponseDto>(endpoint, marked)
+                    : PutAsync<LegacySubmitMatchResultRequestDto, MatchResultResponseDto>(endpoint, payload);
+            }
+            // A queue entry from an older player may predate the release debug guard.
+            if (!request.debugMarkerRecorded && !request.usedDebugCheats)
                 return PutAsync<StandardSubmitMatchResultRequestDto, MatchResultResponseDto>(
                     $"/api/matches/{matchId:D}/result", new StandardSubmitMatchResultRequestDto
                     {

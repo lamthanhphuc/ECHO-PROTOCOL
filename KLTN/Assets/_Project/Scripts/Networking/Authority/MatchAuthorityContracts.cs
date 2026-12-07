@@ -165,6 +165,7 @@ namespace EchoProtocol.Networking.Authority
     public sealed class SubmitMatchResultRequestDto
     {
         public bool usedDebugCheats;
+        public bool debugMarkerRecorded;
         public bool salvageEvidence;
         public bool salvageRunFailed;
         public int salvageCompletedLevels,salvageCompletedDays;
@@ -219,11 +220,17 @@ namespace EchoProtocol.Networking.Authority
     }
 
     [Serializable]
-    public sealed class LegacySubmitMatchResultRequestDto
+    public class LegacySubmitMatchResultRequestDto
     {
         public string outcome;
         public float objectiveCompletion;
         public LegacySubmitMatchResultPlayerDto[] players;
+    }
+
+    [Serializable]
+    public sealed class MarkedLegacySubmitMatchResultRequestDto : LegacySubmitMatchResultRequestDto
+    {
+        public bool usedDebugCheats;
     }
 
     [Serializable]

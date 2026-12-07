@@ -135,12 +135,12 @@ public sealed class SalvageCheckpointsController(AppDbContext db,TimeProvider cl
         try
         {
             using var json=JsonDocument.Parse(request.StateJson);var root=json.RootElement;
-            request.Result.UsedDebugCheats |= SalvageDailyCheckpoint.HasAssistedCheckpoint(row);
+            if (SalvageDailyCheckpoint.HasAssistedCheckpoint(row)) request.Result.UsedDebugCheats = true;
             if(match.RewardPolicyVersion==SalvageDailyRewardPolicy.PolicyVersion)
             {
                 if (!await ValidateRunRules(root, match, row, request.Result, ct)) return BadRequest();
                 int demoDay = SalvageDailyCheckpoint.DemoStartDay(root);
-                request.Result.UsedDebugCheats |= demoDay > 0;
+                if (demoDay > 0) request.Result.UsedDebugCheats = true;
                 bool startsDemo = demoDay > 0
                     && root.GetProperty("cycle").GetInt32() == demoDay
                     && root.GetProperty("rewardStartDays").GetInt32() == 0
@@ -163,7 +163,7 @@ public sealed class SalvageCheckpointsController(AppDbContext db,TimeProvider cl
                     var previous=await OwnedCheckpoints(match.MatchPurpose).AsNoTracking().Where(x=>x.MatchId!=request.MatchId)
                         .OrderByDescending(x=>x.SavedAtUtc).FirstOrDefaultAsync(ct);
                     if(previous==null||previous.Failed)return BadRequest();
-                    request.Result.UsedDebugCheats |= SalvageDailyCheckpoint.HasAssistedCheckpoint(previous);
+                    if (SalvageDailyCheckpoint.HasAssistedCheckpoint(previous)) request.Result.UsedDebugCheats = true;
                     using var prior=JsonDocument.Parse(previous.StateJson);var p=prior.RootElement;
                     int expected=p.GetProperty("version").GetInt32()==2?SalvageDailyCheckpoint.CompletedDays(p):(p.GetProperty("cycle").GetInt32()-1)*3+p.GetProperty("day").GetInt32()-1+(p.GetProperty("completed").GetBoolean()?1:0);
                     int priorDemo = p.GetProperty("version").GetInt32() == 2 ? SalvageDailyCheckpoint.DemoStartDay(p) : 0;

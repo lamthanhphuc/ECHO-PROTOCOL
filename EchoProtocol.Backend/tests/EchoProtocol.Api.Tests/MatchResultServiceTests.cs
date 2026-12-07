@@ -30,6 +30,24 @@ public sealed class MatchResultServiceTests
     }
 
     [Fact]
+    public async Task LegacyResultWithoutDebugMarkerIsRecordedWithoutProductionEligibility()
+    {
+        await using var harness = await UnitHarness.CreateAsync();
+        var request = harness.ValidRequest();
+        request.UsedDebugCheats = null;
+
+        var submitted = await harness.Service.SubmitAsync(harness.HostId, harness.MatchId, request);
+        Assert.True(submitted.IsSuccess, submitted.Message);
+        Assert.Equal("UNKNOWN_V1", submitted.Data!.Eligibility);
+
+        request.UsedDebugCheats = false;
+        var replay = await harness.Service.SubmitAsync(harness.HostId, harness.MatchId, request);
+        Assert.True(replay.IsSuccess, replay.Message);
+        Assert.True(replay.Data!.IsReplay);
+        Assert.Equal("UNKNOWN_V1", replay.Data.Eligibility);
+    }
+
+    [Fact]
     public async Task V2RequiresCompleteEvidenceAndPersistsItWithoutChangingLegacyReplay()
     {
         await using var harness = await UnitHarness.CreateAsync();
@@ -635,6 +653,7 @@ public sealed class MatchResultServiceTests
 
         public SubmitMatchResultRequest ValidRequest(bool secondPlayerDisconnected = false) => new()
         {
+            UsedDebugCheats = false,
             Outcome = MatchOutcome.WIN,
             ObjectiveCompletion = 1m,
             Players =

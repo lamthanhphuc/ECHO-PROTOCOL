@@ -3578,6 +3578,7 @@ namespace EchoProtocol.Networking.Authority
                 outcome = _pendingBackendOutcome,
                 objectiveCompletion = _pendingObjectiveCompletion,
                 usedDebugCheats = _pendingUsedDebugCheats,
+                debugMarkerRecorded = true,
                 evidenceVersion = 2,
                 players = players.ToArray()
             };

@@ -14,9 +14,9 @@ internal static class MatchEligibility
     internal const string QaMatch = "QA_V1";
     internal const string Unknown = "UNKNOWN_V1";
 
-    internal static string ForResult(MatchAuthorityBinding match, bool usedDebugCheats)
+    internal static string ForResult(MatchAuthorityBinding match, bool? usedDebugCheats)
     {
-        if (usedDebugCheats) return DebugAssisted;
+        if (usedDebugCheats == true) return DebugAssisted;
         if (match.MatchPurpose == Practice) return PracticeMatch;
         if (match.MatchPurpose == Qa) return QaMatch;
         if (match.MatchPurpose is not (null or Production)) return Unknown;
@@ -25,7 +25,7 @@ internal static class MatchEligibility
         if (match.MatchDataPolicy == RemoteFixedBalanceContract.Standard ||
             (match.MapId == MatchContentCatalog.SalvageMap &&
              match.RewardPolicyVersion is SalvageRewardPolicy.PolicyVersion or SalvageDailyRewardPolicy.PolicyVersion))
-            return Eligible;
+            return usedDebugCheats == false ? Eligible : Unknown;
 
         return match.MatchDataPolicy == RemoteFixedBalanceContract.TestOnly ? QaMatch : Unknown;
     }
