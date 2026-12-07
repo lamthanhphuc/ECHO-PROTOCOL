@@ -46,12 +46,7 @@ public static class DbInitializer
             ? settings.Username.Trim()
             : settings.DisplayName.Trim();
 
-        if (await db.Users.AnyAsync(
-                u => u.Username == normalizedAdmin || u.Email == normalizedEmail,
-                cancellationToken))
-        {
-            return;
-        }
+        if (await HasBootstrapAdminAsync(db, normalizedAdmin, normalizedEmail, cancellationToken)) return;
 
         var now = DateTime.UtcNow;
         var admin = new User
@@ -91,8 +86,25 @@ public static class DbInitializer
         }
         catch (DbUpdateException ex) when (IsUserUniqueViolation(ex))
         {
+            db.Entry(admin.Wallet!).State = EntityState.Detached;
+            db.Entry(admin.PlayerProfile!).State = EntityState.Detached;
+            db.Entry(admin).State = EntityState.Detached;
+            if (!await HasBootstrapAdminAsync(db, normalizedAdmin, normalizedEmail, cancellationToken)) throw;
             logger.LogInformation("Admin already exists (race).");
         }
+    }
+
+    private static async Task<bool> HasBootstrapAdminAsync(
+        AppDbContext db, string username, string email, CancellationToken cancellationToken)
+    {
+        var identities = await db.Users.AsNoTracking()
+            .Where(user => user.Username == username || user.Email == email)
+            .Select(user => new { user.Username, user.Email, user.Role })
+            .ToListAsync(cancellationToken);
+        if (identities.Count == 0) return false;
+        if (identities.Count == 1 && identities[0].Role == UserRole.ADMIN &&
+            identities[0].Username == username && identities[0].Email == email) return true;
+        throw new InvalidOperationException("Production admin seed identity conflicts with an existing account.");
     }
 
     private static bool IsUserUniqueViolation(DbUpdateException ex)

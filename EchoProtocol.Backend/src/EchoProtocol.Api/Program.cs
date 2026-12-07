@@ -395,7 +395,7 @@ if (app.Environment.IsProduction())
         }
     }
 }
-if (app.Services.GetRequiredService<IOptions<AEDV02PilotSettings>>().Value.Enabled)
+if (app.Environment.IsProduction() || app.Services.GetRequiredService<IOptions<AEDV02PilotSettings>>().Value.Enabled)
 {
     using var registryScope = app.Services.CreateScope();
     await AEDV02SceneRegistry.RegisterPilotAsync(registryScope.ServiceProvider.GetRequiredService<AppDbContext>(),

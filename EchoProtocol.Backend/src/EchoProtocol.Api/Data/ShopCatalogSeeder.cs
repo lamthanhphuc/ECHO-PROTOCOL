@@ -273,6 +273,13 @@ public static class ShopCatalogSeeder
         ILogger logger,
         CancellationToken cancellationToken = default)
     {
+        // Multiple app instances may start against the same empty catalog.
+        await using var transaction = db.Database.IsNpgsql() && db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        if (db.Database.IsNpgsql())
+            await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(357642219042)", cancellationToken);
+
         await EnsureCatalogAsync(
             db,
             ProductionCatalog,
@@ -291,6 +298,7 @@ public static class ShopCatalogSeeder
             timeProvider,
             logger,
             cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
     }
 
     public static async Task SeedTestCatalogAsync(
