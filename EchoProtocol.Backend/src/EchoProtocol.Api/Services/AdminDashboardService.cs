@@ -34,7 +34,16 @@ public sealed class AdminDashboardService(AppDbContext db)
                 db.Users.Where(user => user.Id == room.HostUserId).Select(user => user.Username).FirstOrDefault() ?? "",
                 room.CurrentMatchId, room.CreatedAtUtc, room.LeaseExpiresAtUtc, room.ActivatedAtUtc, room.ClosedAtUtc))
             .ToArrayAsync(ct);
+        var processing = await db.MatchProfileProcessingJobs.AsNoTracking()
+            .Where(job => job.Status == "PENDING" || job.Status == "PROCESSING" || job.Status == "FAILED")
+            .GroupBy(job => 1)
+            .Select(jobs => new AdminProfileProcessingSummary(
+                jobs.Count(job => job.Status == "PENDING"),
+                jobs.Count(job => job.Status == "PROCESSING"),
+                jobs.Count(job => job.Status == "PROCESSING" && job.LeaseExpiresAtUtc < now),
+                jobs.Count(job => job.Status == "FAILED")))
+            .SingleOrDefaultAsync(ct) ?? new AdminProfileProcessingSummary(0, 0, 0, 0);
         return new AdminDashboardResponse(now, onlinePlayers, activeRoomCount, activeMatchCount,
-            registeredPlayers, recentRooms);
+            registeredPlayers, recentRooms, processing);
     }
 }

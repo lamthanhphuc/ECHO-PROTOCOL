@@ -52,6 +52,16 @@ export default async function AdminDashboard() {
       </Link>)}
     </div>
 
+    {dashboard.profileProcessing && <Panel className="mt-5">
+      <h2 className="admin-section-title mb-3">Xử lý hồ sơ sau trận</h2>
+      <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <div><dt className="muted text-sm">Đang chờ</dt><dd className="tabular-nums">{dashboard.profileProcessing.pending}</dd></div>
+        <div><dt className="muted text-sm">Đang xử lý</dt><dd className="tabular-nums">{dashboard.profileProcessing.processing}</dd></div>
+        <div><dt className="muted text-sm">Lease hết hạn</dt><dd className="tabular-nums">{dashboard.profileProcessing.expiredLeases}</dd></div>
+        <div><dt className="muted text-sm">Thất bại</dt><dd className="tabular-nums">{dashboard.profileProcessing.failed}</dd></div>
+      </dl>
+    </Panel>}
+
     <Panel className="mt-5">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div><h2 className="admin-section-title">Phòng gần đây</h2></div>

@@ -24,6 +24,12 @@ export interface AdminDashboard {
   activeRooms: number;
   activeMatches: number;
   registeredPlayers: number;
+  profileProcessing?: {
+    pending: number;
+    processing: number;
+    expiredLeases: number;
+    failed: number;
+  };
   recentRooms: Array<{
     roomInstanceId: string;
     fusionSessionName: string;

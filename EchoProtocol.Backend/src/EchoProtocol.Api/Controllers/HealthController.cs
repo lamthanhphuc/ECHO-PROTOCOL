@@ -18,9 +18,20 @@ public class HealthController : ControllerBase
     [HttpGet]
     [ProducesResponseType<HealthResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<HealthResponse>(StatusCodes.Status503ServiceUnavailable)]
-    public async Task<ActionResult<HealthResponse>> Get(CancellationToken cancellationToken)
+    public Task<ActionResult<HealthResponse>> Get(CancellationToken cancellationToken) =>
+        ReportAsync(check => check.Tags.Contains("dependency"), cancellationToken);
+
+    [HttpGet("live")]
+    public IActionResult Live() => Ok(new HealthResponse { Status = HealthStatus.Healthy.ToString(), Service = "EchoProtocol.Api" });
+
+    [HttpGet("ready")]
+    public Task<ActionResult<HealthResponse>> Ready(CancellationToken cancellationToken) =>
+        ReportAsync(check => check.Tags.Contains("readiness"), cancellationToken);
+
+    private async Task<ActionResult<HealthResponse>> ReportAsync(
+        Func<HealthCheckRegistration, bool> predicate, CancellationToken cancellationToken)
     {
-        var report = await _healthCheckService.CheckHealthAsync(cancellationToken);
+        var report = await _healthCheckService.CheckHealthAsync(predicate, cancellationToken);
         var response = new HealthResponse
         {
             Status = report.Status.ToString(),

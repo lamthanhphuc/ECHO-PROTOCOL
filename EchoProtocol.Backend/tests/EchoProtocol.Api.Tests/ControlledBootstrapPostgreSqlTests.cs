@@ -1,0 +1,125 @@
+using EchoProtocol.Api.Configurations;
+using EchoProtocol.Api.Data;
+using EchoProtocol.Api.Entities;
+using EchoProtocol.Api.Health;
+using EchoProtocol.Api.Services;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Xunit;
+
+namespace EchoProtocol.Api.Tests;
+
+public sealed partial class MatchResultPostgreSqlIntegrationTests
+{
+    [Fact, Trait("Category", "ControlledBootstrapPostgreSql")]
+    public async Task ConcurrentBootstrapsPreserveCatalogOverridesAndSceneRegistration()
+    {
+        await using var scope = await PostgresScope.CreateAsync();
+        var manifest = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory,
+            "Content", "AEDV02", "Rev02SceneManifest.json"));
+        async Task Bootstrap()
+        {
+            await using var db = scope.CreateDbContext();
+            await ShopCatalogSeeder.SeedProductionCatalogAsync(db, TimeProvider.System, NullLogger.Instance);
+            await AEDV02SceneRegistry.RegisterPilotAsync(db, manifest, DateTime.UtcNow);
+        }
+
+        await Task.WhenAll(Bootstrap(), Bootstrap());
+        await using var verify = scope.CreateDbContext();
+        var count = await verify.ShopItems.CountAsync();
+        var scanner = await verify.ShopItems.SingleAsync(x => x.ItemName == "Field Scanner");
+        scanner.Price = 123;
+        scanner.RequiredLevel = 5;
+        scanner.IsActive = false;
+        await verify.SaveChangesAsync();
+        var registration = await verify.AEDV02SceneContents.AsNoTracking().SingleAsync();
+
+        await Bootstrap();
+        await verify.Entry(scanner).ReloadAsync();
+        Assert.Equal((123, 5, false), (scanner.Price, scanner.RequiredLevel, scanner.IsActive));
+        Assert.Equal(count, await verify.ShopItems.CountAsync());
+        var unchanged = await verify.AEDV02SceneContents.AsNoTracking().SingleAsync();
+        Assert.Equal(registration.RegisteredAtUtc, unchanged.RegisteredAtUtc);
+        Assert.Equal(registration.Fingerprint, unchanged.Fingerprint);
+    }
+
+    [Fact, Trait("Category", "ControlledBootstrapPostgreSql")]
+    public async Task RepeatAdminBootstrapPreservesExistingWalletAndRejectsPlayerCollision()
+    {
+        await using var scope = await PostgresScope.CreateAsync();
+        await using var db = scope.CreateDbContext();
+        var options = Options.Create(new AdminSeedSettings
+        {
+            Username = "bootstrap-admin",
+            Email = "bootstrap-admin@echo.invalid",
+            Password = "isolated-test-only",
+            InitialWalletBalance = 10
+        });
+        var hasher = new BCryptPasswordHasher();
+        Task Seed() => DbInitializer.InitializeAsync(db, options, hasher, NullLogger.Instance);
+        await Seed();
+        var admin = await db.Users.Include(x => x.Wallet).SingleAsync();
+        var passwordHash = admin.PasswordHash;
+        options.Value.Password = "different-isolated-test";
+        options.Value.InitialWalletBalance = 50;
+        await Seed();
+        Assert.Equal(passwordHash, admin.PasswordHash);
+        Assert.Equal(10, admin.Wallet!.Balance);
+
+        options.Value.Username = "bootstrap-player";
+        db.Users.Add(new User
+        {
+            Username = options.Value.Username,
+            Email = "player@echo.invalid",
+            PasswordHash = "isolated",
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow
+        });
+        options.Value.Email = "player@echo.invalid";
+        await db.SaveChangesAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(Seed);
+        Assert.Equal(2, await db.Users.CountAsync());
+    }
+
+    [Fact, Trait("Category", "ControlledBootstrapPostgreSql")]
+    public async Task SchemaReadinessAndIntegrityUpgradePreserveIndependentLifecycleColumns()
+    {
+        const string previous = "20261201145736_PinSalvageRunRules";
+        await using var scope = await PostgresScope.CreateAsync(previous);
+        await using var db = scope.CreateDbContext();
+        var check = new SchemaHealthCheck(db);
+        Assert.Equal(HealthStatus.Unhealthy, (await check.CheckHealthAsync(new())).Status);
+
+        // These columns model the observed schema overlap. Exact production migration remains a release gate.
+        await db.Database.ExecuteSqlRawAsync("""
+            ALTER TABLE "RemoteFixedBalanceVersions"
+                ADD COLUMN "HasBeenActivated" boolean NOT NULL DEFAULT false,
+                ADD COLUMN "IsArchived" boolean NOT NULL DEFAULT false;
+            """);
+        const string snapshot = "{}";
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "RemoteFixedBalanceVersions"
+                ("Version", "MapId", "Difficulty", "ProtocolVersion", "SnapshotJson", "ContentHash", "IsActive",
+                 "CreatedAtUtc", "HasBeenActivated", "IsArchived")
+            VALUES ('synthetic-pre-existing', 'SciFi', 'NORMAL', 'RFB-1', {snapshot}, {new string('f', 64)}, false,
+                 {DateTime.UtcNow}, true, true)
+            """);
+
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync();
+        await migrator.MigrateAsync();
+        Assert.Equal(HealthStatus.Healthy, (await check.CheckHealthAsync(new())).Status);
+
+        Task<bool> LifecycleValuesStillPresent() => db.Database.SqlQueryRaw<bool>("""
+            SELECT "HasBeenActivated" AND "IsArchived" AS "Value" FROM "RemoteFixedBalanceVersions"
+            """).SingleAsync();
+        Assert.True(await LifecycleValuesStillPresent());
+        await migrator.MigrateAsync(previous);
+        Assert.True(await LifecycleValuesStillPresent());
+        Assert.Equal(HealthStatus.Unhealthy, (await check.CheckHealthAsync(new())).Status);
+    }
+}

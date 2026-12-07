@@ -131,8 +131,9 @@ builder.Services.AddSingleton(sp =>
 builder.Services.AddSingleton<ITelemetryEventRepository, MongoTelemetryEventRepository>();
 
 builder.Services.AddHealthChecks()
-    .AddCheck<DatabaseHealthCheck>("postgresql")
-    .AddCheck<MongoDatabaseHealthCheck>("mongodb");
+    .AddCheck<DatabaseHealthCheck>("postgresql", tags: ["dependency", "readiness"])
+    .AddCheck<MongoDatabaseHealthCheck>("mongodb", tags: ["dependency", "readiness"])
+    .AddCheck<SchemaHealthCheck>("schema", tags: ["readiness"], timeout: TimeSpan.FromSeconds(5));
 
 var jwtSettings = builder.Configuration
     .GetSection(JwtSettings.SectionName)

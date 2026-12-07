@@ -62,7 +62,10 @@ public sealed record AdminDashboardRoom(Guid RoomInstanceId, string FusionSessio
     DateTime? ClosedAtUtc);
 
 public sealed record AdminDashboardResponse(DateTime ObservedAtUtc, int OnlinePlayersEstimate,
-    int ActiveRooms, int ActiveMatches, int RegisteredPlayers, IReadOnlyList<AdminDashboardRoom> RecentRooms);
+    int ActiveRooms, int ActiveMatches, int RegisteredPlayers, IReadOnlyList<AdminDashboardRoom> RecentRooms,
+    AdminProfileProcessingSummary ProfileProcessing);
+
+public sealed record AdminProfileProcessingSummary(int Pending, int Processing, int ExpiredLeases, int Failed);
 
 public sealed class AdminMatchResponse
 {
