@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 
 namespace EchoProtocol.Telemetry
 {
@@ -31,13 +33,16 @@ namespace EchoProtocol.Telemetry
         private readonly ITelemetryTransport _transport;
         private readonly ITelemetryLocalLog _localLog;
         private readonly int _batchSize;
+        private readonly TelemetryBoundaryOutbox _boundaryOutbox;
+        private DateTime _nextBoundaryReplayAt;
         private bool _inFlight;
 
         public TelemetryBatchSender(
             TelemetryBuffer buffer,
             ITelemetryTransport transport,
             int batchSize,
-            ITelemetryLocalLog localLog = null)
+            ITelemetryLocalLog localLog = null,
+            TelemetryBoundaryOutbox boundaryOutbox = null)
         {
             _buffer = buffer ?? throw new ArgumentNullException(nameof(buffer));
             _transport = transport ?? throw new ArgumentNullException(nameof(transport));
@@ -48,6 +53,7 @@ namespace EchoProtocol.Telemetry
 
             _batchSize = batchSize;
             _localLog = localLog ?? new NullTelemetryLocalLog();
+            _boundaryOutbox = boundaryOutbox;
         }
 
         public bool IsInFlight => _inFlight;
@@ -62,10 +68,11 @@ namespace EchoProtocol.Telemetry
                 return false;
             }
 
+            var folder = _boundaryOutbox?.CurrentFolder();
             var batch = _buffer.GetReadyBatch(_batchSize, nowUtc);
             if (batch.Count == 0)
             {
-                return false;
+                return TryReplayBoundaries(folder, nowUtc);
             }
 
             var immutableBatch = new List<TelemetryBufferedEvent>(batch);
@@ -88,6 +95,8 @@ namespace EchoProtocol.Telemetry
                         immutableBatch,
                         result.Acknowledgements,
                         completedAt);
+                    AcknowledgeBoundaries(folder, result.Acknowledgements,
+                        immutableBatch.Select(item => item.Event.Id));
                     _localLog.Append(
                         "BATCH_ACKNOWLEDGED",
                         null,
@@ -109,6 +118,36 @@ namespace EchoProtocol.Telemetry
             });
 
             return true;
+        }
+
+        private bool TryReplayBoundaries(string folder, DateTime nowUtc)
+        {
+            if (folder == null || nowUtc < _nextBoundaryReplayAt) return false;
+            _nextBoundaryReplayAt = nowUtc.AddSeconds(15);
+            IReadOnlyList<(Guid Id, string Wire)> batch;
+            try { batch = _boundaryOutbox.ReadReady(folder, nowUtc, _batchSize, _buffer.ContainsPending); }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+            if (batch.Count == 0) return false;
+
+            var wire = "{\"events\":[" + string.Join(",", batch.Select(item => item.Wire)) + "]}";
+            _inFlight = true;
+            _transport.SendBatch(wire, result =>
+            {
+                _inFlight = false;
+                if (result?.HasTrustworthyResponse == true)
+                    AcknowledgeBoundaries(folder, result.Acknowledgements, batch.Select(item => item.Id));
+            });
+            return true;
+        }
+
+        private void AcknowledgeBoundaries(string folder, IReadOnlyList<TelemetryAckItem> acknowledgements,
+            IEnumerable<Guid> sent)
+        {
+            if (folder == null) return;
+            try { _boundaryOutbox.Acknowledge(folder, acknowledgements, sent); }
+            catch (IOException) { /* The saved envelope can be replayed with its original ID. */ }
+            catch (UnauthorizedAccessException) { /* Keep the original for a later ack or recovery. */ }
         }
     }
 }

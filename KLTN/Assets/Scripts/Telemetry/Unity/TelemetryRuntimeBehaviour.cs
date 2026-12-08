@@ -147,6 +147,11 @@ namespace EchoProtocol.Telemetry.Unity
 
             LocalLogPath = Path.Combine(Application.persistentDataPath, "telemetry", "telemetry-v1.1.jsonl");
             _localLog = new TelemetryFileLocalLog(LocalLogPath);
+            var boundaryOutbox = new TelemetryBoundaryOutbox(
+                Path.Combine(Application.persistentDataPath, "telemetry", "boundary-outbox"),
+                () => AuthSession.IsAuthenticated
+                    ? authRuntime.Configuration.BuildApiUrl(string.Empty) + "\n" + AuthSession.CurrentUserId
+                    : null);
             _sequenceAllocator = new TelemetrySequenceAllocator();
             int effectiveOccurrenceCapacity =
                 Mathf.Max(
@@ -161,7 +166,7 @@ namespace EchoProtocol.Telemetry.Unity
                 authority,
                 provenance,
                 effectiveOccurrenceCapacity);
-            _emitter = new TelemetryEmitter(_eventFactory, _buffer, provenance, _localLog);
+            _emitter = new TelemetryEmitter(_eventFactory, _buffer, provenance, _localLog, boundaryOutbox);
             _matchAdapter = new MatchTelemetryAdapter(_emitter);
             _objectiveAdapter = new ObjectiveTelemetryAdapter(_emitter);
             _playerAdapter = new PlayerTelemetryAdapter(_emitter);
@@ -172,7 +177,8 @@ namespace EchoProtocol.Telemetry.Unity
                 _buffer,
                 new TelemetryApiTransport(authRuntime.Client),
                 batchSize,
-                _localLog);
+                _localLog,
+                boundaryOutbox);
             _nextFlushAt = Time.unscaledTime + flushIntervalSeconds;
             _initialized = true;
             return true;

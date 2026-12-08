@@ -232,18 +232,21 @@ namespace EchoProtocol.Telemetry
         private readonly TelemetryBuffer _buffer;
         private readonly ITelemetryProvenanceProvider _provenanceProvider;
         private readonly ITelemetryLocalLog _localLog;
+        private readonly TelemetryBoundaryOutbox _boundaryOutbox;
         private readonly HashSet<Guid> _failedEnqueueIds = new HashSet<Guid>();
 
         public TelemetryEmitter(
             TelemetryEventFactory factory,
             TelemetryBuffer buffer,
             ITelemetryProvenanceProvider provenanceProvider,
-            ITelemetryLocalLog localLog = null)
+            ITelemetryLocalLog localLog = null,
+            TelemetryBoundaryOutbox boundaryOutbox = null)
         {
             _factory = factory ?? throw new ArgumentNullException(nameof(factory));
             _buffer = buffer ?? throw new ArgumentNullException(nameof(buffer));
             _provenanceProvider = provenanceProvider ?? throw new ArgumentNullException(nameof(provenanceProvider));
             _localLog = localLog ?? new NullTelemetryLocalLog();
+            _boundaryOutbox = boundaryOutbox;
         }
 
         public bool TryEmit(
@@ -288,6 +291,15 @@ namespace EchoProtocol.Telemetry
             out TelemetryBufferFailureReason failureReason)
         {
             var serialized = TelemetryWireSerializer.SerializeEvent(telemetryEvent);
+            if (_boundaryOutbox != null &&
+                (telemetryEvent.EventType == TelemetryEventTypes.MatchStarted ||
+                 telemetryEvent.EventType == TelemetryEventTypes.MatchEnded) &&
+                !_boundaryOutbox.TrySave(telemetryEvent, serialized))
+            {
+                _failedEnqueueIds.Add(telemetryEvent.Id);
+                failureReason = TelemetryBufferFailureReason.DurableStorageUnavailable;
+                return false;
+            }
             if (!_buffer.TryEnqueue(telemetryEvent, serialized, DateTime.UtcNow, out failureReason))
             {
                 _failedEnqueueIds.Add(telemetryEvent.Id);

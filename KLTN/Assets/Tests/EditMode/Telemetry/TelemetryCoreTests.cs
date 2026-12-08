@@ -713,6 +713,52 @@ namespace EchoProtocol.Telemetry.Tests
                 "TEST_WHITELIST", false, out _, out _);
         }
 
+        [Test]
+        public void BoundaryOutbox_ReplaysOriginalEnvelopeAfterRestartForTheOwningAccount()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "echo-telemetry-tests", Guid.NewGuid().ToString("N"));
+            var owner = "local-api/account-a";
+            try
+            {
+                var fixture = new Fixture();
+                fixture.Factory.BeginMatch();
+                var outbox = new TelemetryBoundaryOutbox(root, () => owner);
+                var emitter = new TelemetryEmitter(fixture.Factory, fixture.Buffer, fixture.Provenance,
+                    boundaryOutbox: outbox);
+                var adapter = new MatchTelemetryAdapter(emitter);
+                var now = DateTime.UtcNow;
+                Assert.That(adapter.EmitMatchStarted("start", now, "GAME", 1, "BUILD", "MAP", "WHITELIST",
+                    false, out _, out _), Is.True);
+                Assert.That(adapter.EmitMatchEnded("end", now.AddSeconds(5), "ABORTED", 5, 1, "MATCH_ABORTED",
+                    out var end, out _), Is.True);
+
+                var reopened = new TelemetryBoundaryOutbox(root, () => owner);
+                var folder = reopened.CurrentFolder();
+                var replay = reopened.ReadReady(folder, now, 8, _ => false);
+                Assert.That(replay.Count, Is.EqualTo(2));
+                Assert.That(replay[1], Is.EqualTo((end.Id, TelemetryWireSerializer.SerializeEvent(end))));
+                owner = "local-api/account-b";
+                Assert.That(reopened.ReadReady(reopened.CurrentFolder(), now, 8, _ => false), Is.Empty);
+                owner = "local-api/account-a";
+                var transport = new CapturingTransport();
+                var sender = new TelemetryBatchSender(new TelemetryBuffer(8), transport, 8, boundaryOutbox: reopened);
+                Assert.That(sender.TryFlush(now), Is.True);
+                StringAssert.Contains(TelemetryWireSerializer.SerializeEvent(end), transport.LastBatchJson);
+                var original = transport.LastBatchJson;
+                transport.CompleteFailure("OFFLINE");
+                Assert.That(sender.TryFlush(now.AddSeconds(20)), Is.True);
+                Assert.That(transport.LastBatchJson, Is.EqualTo(original));
+                transport.CompleteWith(TelemetryAckStatus.DuplicateAlreadyAccepted);
+                Assert.That(sender.TryFlush(now.AddSeconds(40)), Is.True);
+                transport.CompleteWith(TelemetryAckStatus.Accepted);
+                Assert.That(reopened.ReadReady(folder, now.AddSeconds(40), 8, _ => false), Is.Empty);
+            }
+            finally
+            {
+                if (Directory.Exists(root)) Directory.Delete(root, true);
+            }
+        }
+
         private sealed class Fixture
         {
             public Fixture(

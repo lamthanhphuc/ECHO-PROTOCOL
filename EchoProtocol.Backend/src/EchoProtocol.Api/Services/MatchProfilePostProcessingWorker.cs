@@ -1,10 +1,12 @@
 using EchoProtocol.Api.Common;
+using EchoProtocol.Api.Configurations;
 using EchoProtocol.Api.Data;
 using EchoProtocol.Api.Data.Telemetry;
 using EchoProtocol.Api.Entities;
 using EchoProtocol.Api.Enums;
 using EchoProtocol.Api.Services.Interfaces;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace EchoProtocol.Api.Services;
 
@@ -29,8 +31,10 @@ public sealed class MatchProfilePostProcessingWorker(
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var now = clock.GetUtcNow().UtcDateTime;
 
-        var missing = await db.MatchResults.AsNoTracking()
-            .Where(result => !db.MatchProfileProcessingJobs.Any(job => job.MatchId == result.MatchId))
+        var missing = await MatchEligibility.ForProfileResults(db.MatchResults.AsNoTracking())
+            .Where(result => result.Eligibility == MatchEligibility.Eligible &&
+                result.Match.Status == MatchAuthorityStatus.Ended &&
+                !db.MatchProfileProcessingJobs.Any(job => job.MatchId == result.MatchId))
             .OrderBy(result => result.SubmittedAtUtc).Select(result => result.MatchId)
             .Take(10).ToListAsync(ct);
         if (missing.Count > 0)
@@ -84,8 +88,13 @@ public sealed class MatchProfilePostProcessingWorker(
             var terminalEvents = events.Count(item => item.EventType == "MATCH_ENDED");
             if (terminalEvents != 1)
             {
+                var retention = scope.ServiceProvider.GetService<IOptions<MatchAuthoritySettings>>()?.Value.TelemetryDelegationRetentionHours
+                    ?? new MatchAuthoritySettings().TelemetryDelegationRetentionHours;
+                var retryUntil = terminalEvents == 0
+                    ? match.EndedAtUtc?.AddHours(retention) : null;
                 await RetryAsync(db, job.MatchId, leaseUntil, job.Attempts + 1,
-                    terminalEvents == 0 ? "TERMINAL_TELEMETRY_MISSING" : "TERMINAL_TELEMETRY_CONFLICT", ct);
+                    terminalEvents == 0 ? "TERMINAL_TELEMETRY_MISSING" : "TERMINAL_TELEMETRY_CONFLICT", ct,
+                    retryUntil);
                 return;
             }
 
@@ -153,16 +162,19 @@ public sealed class MatchProfilePostProcessingWorker(
                 NoisePenaltyTypes = ["SPRINT"]
             }));
 
-    private async Task RetryAsync(AppDbContext db, Guid matchId, DateTime leaseUntil, int attempts, string error, CancellationToken ct)
+    private async Task RetryAsync(AppDbContext db, Guid matchId, DateTime leaseUntil, int attempts, string error,
+        CancellationToken ct, DateTime? retryUntil = null)
     {
         // shortcut: retry ends after 20 attempts, add an operator replay path before raising this ceiling.
-        var dead = attempts >= 20 || error is ErrorCodes.AIProfileLineageVersionConflict
+        var now = clock.GetUtcNow().UtcDateTime;
+        var dead = (retryUntil is DateTime limit ? now >= limit : attempts >= 20)
+            || error is ErrorCodes.AIProfileLineageVersionConflict
             or ErrorCodes.AIProfileImmutableScoreConflict;
         await db.MatchProfileProcessingJobs.Where(item => item.MatchId == matchId && item.Status == "PROCESSING" &&
             item.LeaseExpiresAtUtc == leaseUntil)
             .ExecuteUpdateAsync(update => update
                 .SetProperty(item => item.Status, dead ? "FAILED" : "PENDING")
-                .SetProperty(item => item.NextAttemptAtUtc, clock.GetUtcNow().UtcDateTime.AddSeconds(Math.Min(300, attempts * 5)))
+                .SetProperty(item => item.NextAttemptAtUtc, now.AddSeconds(Math.Min(300, attempts * 5)))
                 .SetProperty(item => item.LeaseExpiresAtUtc, (DateTime?)null)
                 .SetProperty(item => item.LastError, error), ct);
     }

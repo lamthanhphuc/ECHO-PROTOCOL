@@ -93,7 +93,8 @@ namespace EchoProtocol.Telemetry
         None,
         BufferCapacityExceeded,
         RetryExhausted,
-        SerializationFailed
+        SerializationFailed,
+        DurableStorageUnavailable
     }
 
     public enum TelemetryStreamCompleteness

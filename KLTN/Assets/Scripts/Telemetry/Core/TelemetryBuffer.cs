@@ -115,6 +115,7 @@ namespace EchoProtocol.Telemetry
         }
 
         public int PendingCount => _pending.Count;
+        public bool ContainsPending(Guid id) => _pendingById.ContainsKey(id);
         public int QuarantinedCount => _quarantine.Count;
         public int BufferOverflowCount { get; private set; }
         public int RetryExhaustedCount { get; private set; }
