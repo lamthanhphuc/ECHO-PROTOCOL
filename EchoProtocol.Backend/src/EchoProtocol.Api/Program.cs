@@ -76,8 +76,9 @@ builder.Services.Configure<AdminSeedSettings>(
     builder.Configuration.GetSection(AdminSeedSettings.SectionName));
 builder.Services.Configure<MongoDbSettings>(
     builder.Configuration.GetSection(MongoDbSettings.SectionName));
-builder.Services.Configure<MatchAuthoritySettings>(
-    builder.Configuration.GetSection(MatchAuthoritySettings.SectionName));
+builder.Services.AddOptions<MatchAuthoritySettings>()
+    .Configure(settings => settings.EnableRemoteFixed = builder.Environment.IsProduction())
+    .Bind(builder.Configuration.GetSection(MatchAuthoritySettings.SectionName));
 builder.Services.Configure<PlayerAIProfileSettings>(
     builder.Configuration.GetSection(PlayerAIProfileSettings.SectionName));
 builder.Services.Configure<TeamProfileSettings>(
