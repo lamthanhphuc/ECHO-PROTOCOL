@@ -17,19 +17,22 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
     private readonly MatchAuthoritySettings _settings;
     private readonly TimeProvider _timeProvider;
     private readonly AEDV02PilotSettings _pilot;
+    private readonly bool _requireRewardIntegrityClient;
 
     public MatchAuthorityService(
         AppDbContext db,
         IMatchJoinProofService proofs,
         IOptions<MatchAuthoritySettings> settings,
         TimeProvider timeProvider,
-        IOptions<AEDV02PilotSettings>? pilot = null)
+        IOptions<AEDV02PilotSettings>? pilot = null,
+        IHostEnvironment? environment = null)
     {
         _db = db;
         _proofs = proofs;
         _settings = settings.Value;
         _timeProvider = timeProvider;
         _pilot = pilot?.Value ?? new AEDV02PilotSettings();
+        _requireRewardIntegrityClient = environment?.IsProduction() == true;
     }
 
     public async Task<ServiceResult<MatchAuthorityResponse>> CreateAsync(
@@ -548,6 +551,12 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
         if (match is not null && (await IsRoomClosedAsync(match, cancellationToken)
             || await IsRoomPublicationPendingAsync(match, cancellationToken)))
             return Failure<MatchAuthorityResponse>("Room is closed or publication is pending", ErrorCodes.MatchAuthorityForbidden);
+        if (_requireRewardIntegrityClient && !practice && match?.Status == MatchAuthorityStatus.Lobby &&
+            ValidateActiveHost(match, hostUserId) is null &&
+            (v2Request?.SupportsRewardIntegrity ?? legacyRequest?.SupportsRewardIntegrity) != true)
+            return Failure<MatchAuthorityResponse>(
+                "Cập nhật ECHO PROTOCOL Windows từ trang tải chính thức để bắt đầu trận có thưởng. Update the Windows client before starting a rewarded match.",
+                ErrorCodes.MatchClientUpdateRequired);
         if (isV2)
         {
             var existingFailure = ValidateActiveHost(match, hostUserId);

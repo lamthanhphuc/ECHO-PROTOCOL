@@ -131,6 +131,7 @@ namespace EchoProtocol.Networking.Authority
                 new StartMatchAuthorityRequest
                 {
                     practice = UnityEngine.Debug.isDebugBuild,
+                    supportsRewardIntegrity = true,
                     mapId = mapId,
                     difficulty = difficulty,
                     supportsSalvageDaily = supportsSalvageDaily,
@@ -144,6 +145,7 @@ namespace EchoProtocol.Networking.Authority
                 new StartMatchV2Request
                 {
                     practice = UnityEngine.Debug.isDebugBuild,
+                    supportsRewardIntegrity = true,
                     mapId = mapId,
                     difficulty = difficulty,
                     resolutionMode = adaptive ? "ADAPTIVE" : "FIXED",

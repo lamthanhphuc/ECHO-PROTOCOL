@@ -7,6 +7,7 @@ using EchoProtocol.Api.Enums;
 using EchoProtocol.Api.Services;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Xunit;
 
@@ -14,6 +15,28 @@ namespace EchoProtocol.Api.Tests;
 
 public sealed class MatchAuthorityServiceTests
 {
+    [Fact]
+    public async Task ProductionRejectsANewRewardedMatchFromAnOldClientAndKeepsExistingMatchReplay()
+    {
+        await using var db = CreateDb();
+        var service = CreateService(db, environment: new Microsoft.Extensions.Hosting.Internal.HostingEnvironment
+            { EnvironmentName = Environments.Production });
+        var host = Guid.NewGuid();
+        const string room = "release01-compat";
+        var created = await service.CreateAsync(host,
+            new CreateMatchAuthorityRequest { FusionSessionName = room, MaxPlayers = 4 }, default);
+        var id = created.Data!.MatchId;
+        await BindAsync(service, host, host, id, room, 1);
+
+        var oldClient = await service.StartAsync(host, id, default);
+        Assert.Equal(ErrorCodes.MatchClientUpdateRequired, oldClient.ErrorCode);
+        Assert.Equal(MatchAuthorityStatus.Lobby, (await db.MatchAuthorityBindings.SingleAsync()).Status);
+        var newClient = await service.StartAsync(host, id, default,
+            new StartMatchAuthorityRequest { SupportsRewardIntegrity = true });
+        Assert.True(newClient.IsSuccess, newClient.Message);
+        Assert.True((await service.StartAsync(host, id, default)).IsSuccess);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -2038,7 +2061,7 @@ public sealed class MatchAuthorityServiceTests
     }
 
     private static MatchAuthorityService CreateService(AppDbContext db, bool remoteEnabled = false, AEDV02PilotSettings? pilot = null,
-        bool? gameplayTestEnabled = null)
+        bool? gameplayTestEnabled = null, IHostEnvironment? environment = null)
     {
         var time = new FixedTimeProvider(Now);
         var settings = Options.Create(new MatchAuthoritySettings
@@ -2056,7 +2079,7 @@ public sealed class MatchAuthorityServiceTests
             new MatchJoinProofService(settings, time),
             settings,
             time,
-            pilot == null ? null : Options.Create(pilot));
+            pilot == null ? null : Options.Create(pilot), environment);
     }
 
     private static RemoteFixedBalanceVersion SeedBalance(AppDbContext db)

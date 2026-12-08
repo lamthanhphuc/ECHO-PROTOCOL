@@ -90,7 +90,9 @@ namespace EchoProtocol.UI.Result
             "PRACTICE_V1" => EchoProtocol.Settings.GameLanguage.Choose("Trận luyện tập không tính thưởng.", "Practice match. No account rewards."),
             "QA_V1" => EchoProtocol.Settings.GameLanguage.Choose("Trận kiểm thử không tính thưởng.", "Test match. No account rewards."),
             "DEBUG_ASSISTED_V1" => EchoProtocol.Settings.GameLanguage.Choose("Trận có hỗ trợ debug không tính thưởng.", "Debug-assisted match. No account rewards."),
-            "UNKNOWN_V1" => EchoProtocol.Settings.GameLanguage.Choose("Chưa xác định được điều kiện thưởng của trận.", "Reward eligibility could not be confirmed."),
+            "UNKNOWN_V1" => EchoProtocol.Settings.GameLanguage.Choose(
+                "Trận đã lưu. Máy chủ chưa xác minh đủ điều kiện thưởng. Hãy dùng bản Windows mới trước trận tiếp theo.",
+                "Result saved. The server could not verify reward eligibility. Update the Windows client before your next match."),
             _ => BuildLevelNotification(reward)
         };
 
