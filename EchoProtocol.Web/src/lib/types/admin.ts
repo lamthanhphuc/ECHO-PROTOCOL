@@ -227,7 +227,7 @@ export interface RemoteFixedActivationResponse {
   changed: boolean;
 }
 export interface RemoteFixedAudit {
-  id: string; action: "CREATE" | "ACTIVATE" | "DEACTIVATE"; mapId: string; difficulty: string;
+  id: string; action: "CREATE" | "ACTIVATE" | "DEACTIVATE" | "EDIT" | "DELETE" | "ARCHIVE"; mapId: string; difficulty: string;
   previousVersion: string | null; targetVersion: string | null; adminUserId: string; reason: string; createdAtUtc: string;
 }
 export interface RemoteFixedStatus {

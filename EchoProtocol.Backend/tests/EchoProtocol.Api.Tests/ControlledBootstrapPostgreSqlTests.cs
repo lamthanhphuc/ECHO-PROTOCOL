@@ -1,5 +1,6 @@
 using EchoProtocol.Api.Configurations;
 using EchoProtocol.Api.Data;
+using EchoProtocol.Api.DTOs.Admin;
 using EchoProtocol.Api.Entities;
 using EchoProtocol.Api.Health;
 using EchoProtocol.Api.Services;
@@ -155,5 +156,39 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         Assert.False(stored.IsArchived);
         Assert.Equal(("original", "original-hash"), (stored.SnapshotJson, stored.ContentHash));
         Assert.DoesNotContain("20261207061836_AddMatchConfigurationLifecycle", await db.Database.GetAppliedMigrationsAsync());
+    }
+
+    [Fact, Trait("Category", "ControlledBootstrapPostgreSql")]
+    public async Task DraftLifecycleUsesSnapshotVersionsAndKeepsArchivedConfigurationsReadable()
+    {
+        await using var scope = await PostgresScope.CreateAsync();
+        await using var db = scope.CreateDbContext();
+        var service = new RemoteFixedBalanceAdminService(db, TimeProvider.System, Options.Create(new MatchAuthoritySettings()));
+        var admin = Guid.NewGuid();
+        const string version = "RELEASE01-DRAFT";
+        var json = RemoteFixedBalanceTests.ValidSnapshot;
+        var created = await service.CreateVersionAsync(admin, new()
+            { Version = version, MapId = "SciFi", Difficulty = "NORMAL", SnapshotJson = json }, default);
+        Assert.True(created.IsSuccess, created.Message);
+        var originalHash = created.Data!.ContentHash;
+        var edited = await service.EditDraftAsync(admin, version, new()
+            { ExpectedContentHash = originalHash, SnapshotJson = json + "\n" }, default);
+        Assert.True(edited.IsSuccess, edited.Message);
+        var afterHash = edited.Data!.ContentHash;
+        Assert.NotEqual(originalHash, afterHash);
+        Assert.False((await service.DeleteDraftAsync(admin, version, new() { ExpectedContentHash = originalHash }, default)).IsSuccess);
+        Assert.True((await service.ActivateVersionAsync(admin, version, new()
+            { Reason = "Publish fixture", ExpectedContentHash = afterHash }, default)).IsSuccess);
+        Assert.False((await service.DeleteDraftAsync(admin, version, new() { ExpectedContentHash = afterHash }, default)).IsSuccess);
+        Assert.True((await service.DeactivateVersionAsync(admin, version, new()
+            { ExpectedActiveVersion = version, Reason = "Deactivate fixture" }, default)).IsSuccess);
+        Assert.True((await service.ArchiveAsync(admin, version, new() { Reason = "Archive fixture" }, default)).IsSuccess);
+        Assert.False((await service.ActivateVersionAsync(admin, version, new() { Reason = "Try reactivation" }, default)).IsSuccess);
+        Assert.Empty((await service.GetVersionsAsync(new RemoteFixedVersionsQuery(), default)).Data!.Items);
+        var retained = Assert.Single((await service.GetVersionsAsync(new() { IncludeArchived = true }, default)).Data!.Items);
+        Assert.True(retained.HasBeenActivated && retained.IsArchived);
+        var details = (await service.GetVersionAsync(version, default)).Data!;
+        Assert.Equal(json + "\n", details.SnapshotJson);
+        Assert.Equal(afterHash, details.ContentHash);
     }
 }

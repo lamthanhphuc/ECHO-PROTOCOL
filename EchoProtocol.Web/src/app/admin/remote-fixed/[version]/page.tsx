@@ -92,11 +92,12 @@ export default async function RemoteFixedDetailPage({ params }: { params: Promis
             {changes.map(({ label, before, after }) => <div key={label} className="flex flex-wrap justify-between gap-2"><dt>{label}</dt><dd>{before ?? "Mặc định"} → {after ?? "Mặc định"}</dd></div>)}
           </dl> : <p className="muted mt-2">Các thông số hiển thị có cùng giá trị.</p>}
         </div>}
-        <RemoteFixedActivation version={detail.version} activeVersion={activeVersion} isActive={detail.isActive} activationBlocked={activationBlocked} scope={scopeLabel} /></Panel>
+        <RemoteFixedActivation version={detail.version} activeVersion={activeVersion} isActive={detail.isActive}
+          activationBlocked={activationBlocked} scope={scopeLabel} lifecycle={detail} /></Panel>
     </div>
     <Panel className="mt-5"><h2 className="admin-section-title mb-4">Lịch sử thay đổi trong phạm vi</h2>
       {history.items.length === 0 ? <p className="muted text-sm">Chưa có thao tác.</p> : <div className="table-wrap"><table><thead><tr><th>Thao tác</th><th>Trước đó</th><th>Áp dụng</th><th>Người thực hiện</th><th>Lý do</th><th>Thời gian</th></tr></thead><tbody>
-        {history.items.map((item) => <tr key={item.id} className={item.targetVersion === detail.version || item.previousVersion === detail.version ? "bg-white/5" : undefined}><td>{item.action === "CREATE" ? "Tạo" : item.action === "ACTIVATE" ? "Kích hoạt" : "Ngừng kích hoạt"}</td><td className="code">{item.previousVersion ?? "—"}</td><td className="code">{item.targetVersion ?? "—"}</td><td><Link className="admin-link" href={"/admin/users/" + item.adminUserId}>Tài khoản {item.adminUserId.slice(0, 8)}</Link></td><td>{item.reason}</td><td>{formatDate(item.createdAtUtc)}</td></tr>)}
+        {history.items.map((item) => <tr key={item.id} className={item.targetVersion === detail.version || item.previousVersion === detail.version ? "bg-white/5" : undefined}><td>{{ CREATE: "Tạo", ACTIVATE: "Kích hoạt", DEACTIVATE: "Ngừng kích hoạt", EDIT: "Sửa bản nháp", DELETE: "Xóa bản nháp", ARCHIVE: "Lưu trữ" }[item.action]}</td><td className="code">{item.previousVersion ?? "—"}</td><td className="code">{item.targetVersion ?? "—"}</td><td><Link className="admin-link" href={"/admin/users/" + item.adminUserId}>Tài khoản {item.adminUserId.slice(0, 8)}</Link></td><td>{item.reason}</td><td>{formatDate(item.createdAtUtc)}</td></tr>)}
       </tbody></table></div>}
     </Panel>
   </>;

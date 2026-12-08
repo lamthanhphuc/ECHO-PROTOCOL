@@ -13,6 +13,7 @@ public sealed class CreateRemoteFixedVersionRequest
 public sealed class ChangeRemoteFixedActivationRequest
 {
     [StringLength(80)] public string ExpectedActiveVersion { get; set; } = "";
+    [StringLength(64)] public string? ExpectedContentHash { get; set; }
     [Required, StringLength(500, MinimumLength = 1)] public string Reason { get; set; } = "";
 }
 
@@ -21,6 +22,7 @@ public sealed class RemoteFixedVersionsQuery : AdminPagedQuery
     public string? MapId { get; set; }
     public string? Difficulty { get; set; }
     public bool ActiveOnly { get; set; }
+    public bool IncludeArchived { get; set; }
 }
 
 public class RemoteFixedVersionResponse
@@ -47,6 +49,16 @@ public sealed class RemoteFixedActivationResponse
     public string? PreviousActiveVersion { get; init; }
     public string? ActiveVersion { get; init; }
     public bool Changed { get; init; }
+}
+
+public class RemoteFixedDraftRequest
+{
+    [Required, StringLength(64, MinimumLength = 64)] public string ExpectedContentHash { get; set; } = "";
+}
+
+public sealed class UpdateRemoteFixedDraftRequest : RemoteFixedDraftRequest
+{
+    [Required] public string SnapshotJson { get; set; } = "";
 }
 
 public sealed class RemoteFixedAuditResponse

@@ -170,6 +170,21 @@ public sealed class AdminController(
         [FromServices] RemoteFixedBalanceAdminService remoteFixed, CancellationToken ct) =>
         WithAdmin(adminId => remoteFixed.DeactivateVersionAsync(adminId, version, request, ct), ct);
 
+    [HttpPost("remote-fixed/versions/{version}/edit")]
+    public Task<IActionResult> EditRemoteFixedDraft(string version, [FromBody] UpdateRemoteFixedDraftRequest request,
+        [FromServices] RemoteFixedBalanceAdminService remoteFixed, CancellationToken ct) =>
+        WithAdmin(adminId => remoteFixed.EditDraftAsync(adminId, version, request, ct), ct);
+
+    [HttpPost("remote-fixed/versions/{version}/delete")]
+    public Task<IActionResult> DeleteRemoteFixedDraft(string version, [FromBody] RemoteFixedDraftRequest request,
+        [FromServices] RemoteFixedBalanceAdminService remoteFixed, CancellationToken ct) =>
+        WithAdmin(adminId => remoteFixed.DeleteDraftAsync(adminId, version, request, ct), ct);
+
+    [HttpPost("remote-fixed/versions/{version}/archive")]
+    public Task<IActionResult> ArchiveRemoteFixedVersion(string version, [FromBody] ChangeRemoteFixedActivationRequest request,
+        [FromServices] RemoteFixedBalanceAdminService remoteFixed, CancellationToken ct) =>
+        WithAdmin(adminId => remoteFixed.ArchiveAsync(adminId, version, request, ct), ct);
+
     [HttpGet("remote-fixed/history")]
     public Task<IActionResult> RemoteFixedHistory([FromQuery] RemoteFixedVersionsQuery query,
         [FromServices] RemoteFixedBalanceAdminService remoteFixed, CancellationToken ct) =>
