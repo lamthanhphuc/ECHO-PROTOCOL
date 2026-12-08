@@ -48,6 +48,7 @@ jobs:
           date -u +%Y-%m-%dT%H:%M:%SZ > release/BUILT_AT_UTC
           if [[ "$SERVICES" == backend || "$SERVICES" == both ]]; then
             docker build --platform linux/amd64 --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --build-arg "SOURCE_REVISION=$GITHUB_SHA" \
               -t "aws-lightsail-backend:$GITHUB_SHA" -f EchoProtocol.Backend/Dockerfile EchoProtocol.Backend
             docker image inspect "aws-lightsail-backend:$GITHUB_SHA" --format '{{.Id}}' > release/backend-image-id.txt
             docker save "aws-lightsail-backend:$GITHUB_SHA" | gzip -1 > release/backend-image.tar.gz

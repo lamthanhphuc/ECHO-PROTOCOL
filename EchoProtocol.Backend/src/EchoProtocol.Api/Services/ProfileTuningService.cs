@@ -42,6 +42,24 @@ public sealed class ProfileTuningService(AppDbContext db, IOptions<PlayerAIProfi
         AEDV02PilotOpportunities.HistoryMatches, AEDV02PilotOpportunities.HistoryResolved,
         AEDV02PilotOpportunities.HistoryMaxAgeDays, AEDV02PilotOpportunities.HistoryHalfLifeDays);
 
+    public async Task EnsureReleaseBaselineAsync(CancellationToken ct)
+    {
+        if (await db.ProfileTuningVersions.AnyAsync(ct)) return;
+        var baseline = Defaults;
+        if (!Valid(baseline)) throw new InvalidOperationException("Release profile baseline failed policy validation.");
+        var json = JsonSerializer.Serialize(baseline);
+        var fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(json)));
+        var version = Prefix + "RELEASE01_" + fingerprint[..40];
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "ProfileTuningVersions"
+                ("Version", "Revision", "SettingsJson", "PublishedByUserId", "PublishedAtUtc")
+            SELECT {version}, 0, CAST({json} AS jsonb), {Guid.Empty}, {clock.GetUtcNow().UtcDateTime}
+            WHERE NOT EXISTS (SELECT 1 FROM "ProfileTuningVersions")
+            ON CONFLICT DO NOTHING
+            """, ct);
+    }
+
     public async Task<ServiceResult<object>> GetAsync(CancellationToken ct)
     {
         var current = await LatestAsync(db, ct);

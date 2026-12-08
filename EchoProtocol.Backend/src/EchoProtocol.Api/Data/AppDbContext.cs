@@ -348,6 +348,8 @@ public class AppDbContext : DbContext
             entity.Property(e => e.ProtocolVersion).IsRequired().HasMaxLength(20);
             entity.Property(e => e.SnapshotJson).IsRequired().HasColumnType("text");
             entity.Property(e => e.ContentHash).IsRequired().HasMaxLength(64);
+            entity.Property(e => e.HasBeenActivated).HasDefaultValue(false);
+            entity.Property(e => e.IsArchived).HasDefaultValue(false);
             entity.HasIndex(e => new { e.MapId, e.Difficulty, e.ProtocolVersion })
                 .IsUnique()
                 .HasFilter("\"IsActive\"")

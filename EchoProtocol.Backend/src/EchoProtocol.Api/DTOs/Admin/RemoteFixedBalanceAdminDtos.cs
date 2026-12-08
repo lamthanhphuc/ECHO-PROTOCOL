@@ -31,6 +31,8 @@ public class RemoteFixedVersionResponse
     public string ProtocolVersion { get; init; } = "";
     public string ContentHash { get; init; } = "";
     public bool IsActive { get; init; }
+    public bool HasBeenActivated { get; init; }
+    public bool IsArchived { get; init; }
     public DateTime CreatedAtUtc { get; init; }
 }
 

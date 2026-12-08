@@ -6,9 +6,11 @@ COPY src/EchoProtocol.Api/EchoProtocol.Api.csproj src/EchoProtocol.Api/
 RUN dotnet restore src/EchoProtocol.Api/EchoProtocol.Api.csproj
 
 COPY . ./
+ARG SOURCE_REVISION
 RUN dotnet publish src/EchoProtocol.Api/EchoProtocol.Api.csproj \
     --configuration Release \
     --output /app/publish \
+    -p:SourceRevisionId="$SOURCE_REVISION" \
     --no-restore
 
 FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS runtime

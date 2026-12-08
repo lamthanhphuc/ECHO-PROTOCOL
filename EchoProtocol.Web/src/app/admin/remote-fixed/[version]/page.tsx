@@ -50,7 +50,9 @@ export default async function RemoteFixedDetailPage({ params }: { params: Promis
   const oldBuild = (previous?.content as { gameVersion?: string } | undefined)?.gameVersion;
   const scopeParams = { mapId: detail.mapId, difficulty: detail.difficulty, gameVersion: content?.gameVersion };
   const scopeLabel = `${mapLabel(detail.mapId)} · ${difficultyLabel(detail.difficulty)} · ${content?.gameVersion ? `Bản game ${content.gameVersion}` : "Chưa ghi phiên bản game"}`;
-  const activationBlocked = snapshot?.schemaVersion === "RFB-2" && !status.gameplayTestEnabled
+  const activationBlocked = detail.isArchived
+    ? "Cấu hình đã lưu trữ. Hãy sao chép thành bản mới để kích hoạt."
+    : snapshot?.schemaVersion === "RFB-2" && !status.gameplayTestEnabled
     ? "Hãy bật Thử nghiệm RFB-2 trên Backend để kích hoạt cấu hình này."
     : content && !catalog.gameVersions.includes(content.gameVersion)
       ? `Build Unity ${content.gameVersion} chưa có trong danh sách tương thích.`
@@ -60,7 +62,8 @@ export default async function RemoteFixedDetailPage({ params }: { params: Promis
     <PageHeader title={detail.version} description={scopeLabel} />
     <Link className="button button-secondary mb-4" href={"/admin/remote-fixed" + queryString({ ...scopeParams, create: 1, copy: detail.version })}>Sao chép thành bản mới</Link>
     <div className="grid gap-4 sm:grid-cols-3">
-      <StatCard label="Trạng thái" value={<StatusBadge status={detail.isActive ? "ACTIVE" : "INACTIVE"} />} />
+      <StatCard label="Trạng thái" value={detail.isArchived ? "Đã lưu trữ" : detail.isActive
+        ? <StatusBadge status="ACTIVE" /> : detail.hasBeenActivated ? "Đã ngừng kích hoạt" : <StatusBadge status="INACTIVE" />} />
       <StatCard label="Ngày tạo" value={formatDate(detail.createdAtUtc)} />
       <StatCard label="Bản được kích hoạt trên Web" value={activeVersion ?? "Chưa có"} />
     </div>

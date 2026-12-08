@@ -9,5 +9,7 @@ public sealed class RemoteFixedBalanceVersion
     public string SnapshotJson { get; set; } = string.Empty;
     public string ContentHash { get; set; } = string.Empty;
     public bool IsActive { get; set; }
+    public bool HasBeenActivated { get; set; }
+    public bool IsArchived { get; set; }
     public DateTime CreatedAtUtc { get; set; }
 }

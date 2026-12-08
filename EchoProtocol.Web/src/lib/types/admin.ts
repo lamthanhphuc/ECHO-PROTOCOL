@@ -199,6 +199,8 @@ export interface ChatWordsData {
 }
 
 export interface RemoteFixedVersion {
+  hasBeenActivated?: boolean;
+  isArchived?: boolean;
   version: string;
   mapId: "SciFi" | "Scene_A" | "Scene_B" | "Salvage_SciFi";
   difficulty: "EASY" | "NORMAL" | "HARD";

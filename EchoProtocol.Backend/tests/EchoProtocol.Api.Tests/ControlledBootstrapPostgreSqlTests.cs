@@ -26,6 +26,8 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
             await using var db = scope.CreateDbContext();
             await ShopCatalogSeeder.SeedProductionCatalogAsync(db, TimeProvider.System, NullLogger.Instance);
             await AEDV02SceneRegistry.RegisterPilotAsync(db, manifest, DateTime.UtcNow);
+            await new ProfileTuningService(db, Options.Create(new PlayerAIProfileSettings()),
+                Options.Create(new TeamProfileSettings()), TimeProvider.System).EnsureReleaseBaselineAsync(default);
         }
 
         await Task.WhenAll(Bootstrap(), Bootstrap());
@@ -37,6 +39,8 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         scanner.IsActive = false;
         await verify.SaveChangesAsync();
         var registration = await verify.AEDV02SceneContents.AsNoTracking().SingleAsync();
+        var profilePolicy = await verify.ProfileTuningVersions.AsNoTracking().SingleAsync();
+        Assert.StartsWith("AI_PROFILE_ADMIN_RELEASE01_", profilePolicy.Version);
 
         await Bootstrap();
         await verify.Entry(scanner).ReloadAsync();
@@ -45,6 +49,7 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         var unchanged = await verify.AEDV02SceneContents.AsNoTracking().SingleAsync();
         Assert.Equal(registration.RegisteredAtUtc, unchanged.RegisteredAtUtc);
         Assert.Equal(registration.Fingerprint, unchanged.Fingerprint);
+        Assert.Equal(profilePolicy.Version, (await verify.ProfileTuningVersions.AsNoTracking().SingleAsync()).Version);
     }
 
     [Fact, Trait("Category", "ControlledBootstrapPostgreSql")]
@@ -94,11 +99,14 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         var check = new SchemaHealthCheck(db);
         Assert.Equal(HealthStatus.Unhealthy, (await check.CheckHealthAsync(new())).Status);
 
-        // These columns model the observed schema overlap. Exact production migration remains a release gate.
-        await db.Database.ExecuteSqlRawAsync("""
-            ALTER TABLE "RemoteFixedBalanceVersions"
-                ADD COLUMN "HasBeenActivated" boolean NOT NULL DEFAULT false,
-                ADD COLUMN "IsArchived" boolean NOT NULL DEFAULT false;
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync();
+        Assert.Equal(HealthStatus.Healthy, (await check.CheckHealthAsync(new())).Status);
+        await migrator.MigrateAsync(previous);
+        // The synthetic fixture now has the historically observed guard and an independent ledger entry.
+        const string observed = "20261207061836_AddMatchConfigurationLifecycle";
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion") VALUES ({observed}, '8.0.0')
             """);
         const string snapshot = "{}";
         await db.Database.ExecuteSqlInterpolatedAsync($"""
@@ -109,7 +117,6 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
                  {DateTime.UtcNow}, true, true)
             """);
 
-        var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync();
         await migrator.MigrateAsync();
         Assert.Equal(HealthStatus.Healthy, (await check.CheckHealthAsync(new())).Status);
@@ -118,8 +125,35 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
             SELECT "HasBeenActivated" AND "IsArchived" AS "Value" FROM "RemoteFixedBalanceVersions"
             """).SingleAsync();
         Assert.True(await LifecycleValuesStillPresent());
+        Assert.Contains(observed, await db.Database.GetAppliedMigrationsAsync());
+        Assert.True((await db.RemoteFixedBalanceVersions.SingleAsync()).IsArchived);
+        await db.Database.ExecuteSqlRawAsync("""
+            ALTER TABLE "RemoteFixedBalanceVersions" ALTER COLUMN "IsArchived" SET DEFAULT true
+            """);
+        Assert.Equal(HealthStatus.Unhealthy, (await check.CheckHealthAsync(new())).Status);
+        await db.Database.ExecuteSqlRawAsync("""
+            ALTER TABLE "RemoteFixedBalanceVersions" ALTER COLUMN "IsArchived" SET DEFAULT false
+            """);
         await migrator.MigrateAsync(previous);
         Assert.True(await LifecycleValuesStillPresent());
         Assert.Equal(HealthStatus.Unhealthy, (await check.CheckHealthAsync(new())).Status);
+    }
+
+    [Fact, Trait("Category", "ControlledBootstrapPostgreSql")]
+    public async Task ReconciliationFreezesPriorBaselineRowsAndPreservesTheOriginalSnapshot()
+    {
+        await using var scope = await PostgresScope.CreateAsync("20261201145736_PinSalvageRunRules");
+        await using var db = scope.CreateDbContext();
+        await db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO "RemoteFixedBalanceVersions"
+                ("Version", "MapId", "Difficulty", "ProtocolVersion", "SnapshotJson", "ContentHash", "IsActive", "CreatedAtUtc")
+            VALUES ('pre-release', 'SciFi', 'NORMAL', 'RFB-1', 'original', 'original-hash', true, CURRENT_TIMESTAMP)
+            """);
+        await db.GetService<IMigrator>().MigrateAsync();
+        var stored = await db.RemoteFixedBalanceVersions.AsNoTracking().SingleAsync();
+        Assert.True(stored.IsActive && stored.HasBeenActivated);
+        Assert.False(stored.IsArchived);
+        Assert.Equal(("original", "original-hash"), (stored.SnapshotJson, stored.ContentHash));
+        Assert.DoesNotContain("20261207061836_AddMatchConfigurationLifecycle", await db.Database.GetAppliedMigrationsAsync());
     }
 }

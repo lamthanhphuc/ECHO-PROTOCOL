@@ -155,6 +155,13 @@ public sealed partial class RemoteFixedBalanceAdminService(
             await db.Database.ExecuteSqlInterpolatedAsync(
                 $"SELECT pg_advisory_xact_lock(hashtextextended({target.MapId + "\n" + target.Difficulty + "\n" + target.ProtocolVersion}, 0))", ct);
         await db.Entry(target).ReloadAsync(ct);
+        if (db.Entry(target).State == EntityState.Detached)
+            return ServiceResult<RemoteFixedActivationResponse>.Failure("Remote Fixed version not found.", ErrorCodes.NotFound);
+        if (activate && target.IsArchived)
+            return Conflict<RemoteFixedActivationResponse>("Archived versions cannot be activated.");
+        if (activate && !string.Equals(RemoteFixedBalanceContract.ComputeHash(target.SnapshotJson),
+                target.ContentHash, StringComparison.Ordinal))
+            return Invalid<RemoteFixedActivationResponse>("Stored snapshot or hash is invalid.");
 
         var active = await db.RemoteFixedBalanceVersions.SingleOrDefaultAsync(x =>
             x.MapId == target.MapId && x.Difficulty == target.Difficulty &&
@@ -177,6 +184,7 @@ public sealed partial class RemoteFixedBalanceAdminService(
         if (activate)
         {
             target.IsActive = true;
+            target.HasBeenActivated = true;
             await db.SaveChangesAsync(ct);
         }
         var now = timeProvider.GetUtcNow().UtcDateTime;
@@ -215,7 +223,8 @@ public sealed partial class RemoteFixedBalanceAdminService(
     private static RemoteFixedVersionResponse ToResponse(RemoteFixedBalanceVersion x) => new()
     {
         Version = x.Version, MapId = x.MapId, Difficulty = x.Difficulty, ProtocolVersion = x.ProtocolVersion,
-        ContentHash = x.ContentHash, IsActive = x.IsActive, CreatedAtUtc = x.CreatedAtUtc
+        ContentHash = x.ContentHash, IsActive = x.IsActive, CreatedAtUtc = x.CreatedAtUtc,
+        HasBeenActivated = x.HasBeenActivated, IsArchived = x.IsArchived
     };
 
     private async Task<RemoteFixedVersionDetailResponse> ToDetailAsync(RemoteFixedBalanceVersion x, CancellationToken ct)
@@ -228,6 +237,7 @@ public sealed partial class RemoteFixedBalanceAdminService(
         {
             Version = x.Version, MapId = x.MapId, Difficulty = x.Difficulty, ProtocolVersion = x.ProtocolVersion,
             ContentHash = x.ContentHash, IsActive = x.IsActive, CreatedAtUtc = x.CreatedAtUtc,
+            HasBeenActivated = x.HasBeenActivated, IsArchived = x.IsArchived,
             SnapshotJson = x.SnapshotJson, ActiveVersion = activeVersion
         };
     }

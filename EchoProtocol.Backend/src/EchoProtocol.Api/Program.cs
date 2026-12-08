@@ -299,6 +299,13 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
+if (args is ["migrate-release"])
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    await RemoteFixedLifecycleSchema.MigrateReleaseAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>());
+    return;
+}
+
 try
 {
     await MongoTelemetryInitializer.InitializeAsync(
@@ -357,44 +364,20 @@ if (app.Environment.IsProduction())
     var seedAdmin =
         app.Configuration.GetValue<bool>("AdminSeed:Enabled");
 
-    if (migrateOnStartup || seedAdmin)
-    {
-        using var scope = app.Services.CreateScope();
+    await using var schemaScope = app.Services.CreateAsyncScope();
+    var db = schemaScope.ServiceProvider.GetRequiredService<AppDbContext>();
+    var adminSettings = schemaScope.ServiceProvider.GetRequiredService<IOptions<AdminSeedSettings>>();
+    if (seedAdmin && (string.IsNullOrWhiteSpace(adminSettings.Value.Username) ||
+                      string.IsNullOrWhiteSpace(adminSettings.Value.Password)))
+        throw new InvalidOperationException("Production admin bootstrap requires username and password.");
 
-        var db = scope.ServiceProvider
-            .GetRequiredService<AppDbContext>();
+    if (migrateOnStartup) await RemoteFixedLifecycleSchema.MigrateReleaseAsync(db);
+    else await RemoteFixedLifecycleSchema.RequireReadyAsync(db);
 
-        if (seedAdmin)
-        {
-            var settings = scope.ServiceProvider
-                .GetRequiredService<IOptions<AdminSeedSettings>>();
-
-            if (string.IsNullOrWhiteSpace(settings.Value.Username) ||
-                string.IsNullOrWhiteSpace(settings.Value.Password))
-            {
-                throw new InvalidOperationException(
-                    "Production admin bootstrap requires username and password.");
-            }
-        }
-
-        if (migrateOnStartup)
-        {
-            await db.Database.MigrateAsync();
-        }
-
-        if (seedAdmin)
-        {
-            await DbInitializer.InitializeAsync(
-                db,
-                scope.ServiceProvider
-                    .GetRequiredService<IOptions<AdminSeedSettings>>(),
-                scope.ServiceProvider
-                    .GetRequiredService<IPasswordHasher>(),
-                scope.ServiceProvider
-                    .GetRequiredService<ILoggerFactory>()
-                    .CreateLogger("DbInitializer"));
-        }
-    }
+    if (seedAdmin)
+        await DbInitializer.InitializeAsync(db, adminSettings,
+            schemaScope.ServiceProvider.GetRequiredService<IPasswordHasher>(),
+            schemaScope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("DbInitializer"));
 }
 if (app.Environment.IsProduction() || app.Services.GetRequiredService<IOptions<AEDV02PilotSettings>>().Value.Enabled)
 {
@@ -420,6 +403,8 @@ if (app.Environment.IsProduction())
             shopScope.ServiceProvider
                 .GetRequiredService<ILoggerFactory>()
                 .CreateLogger("ShopCatalogSeeder"));
+    await shopScope.ServiceProvider.GetRequiredService<ProfileTuningService>()
+        .EnsureReleaseBaselineAsync(app.Lifetime.ApplicationStopping);
 }
 app.UseHttpsRedirection();
 app.UseCors("EchoProtocolDev");
