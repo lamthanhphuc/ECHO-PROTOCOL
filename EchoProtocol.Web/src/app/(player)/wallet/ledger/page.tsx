@@ -29,12 +29,12 @@ export default async function WalletLedgerPage({ searchParams }: { searchParams:
 
   return <>
     <PageHeader title="Biến động số dư" />
-    <WalletNavigation path={path} />
-    <div className="max-w-4xl">
-      <Panel className="mb-4">
+    <WalletNavigation path={path} fullWidth />
+    <div>
+      <Panel className="mb-3 !p-0">
         <details open={Boolean(type || from || through)}>
-          <summary className="font-semibold">Lọc biến động số dư</summary>
-          <form key={queryString(filters)} action={path} className="mt-2 grid items-end gap-3 sm:grid-cols-3">
+          <summary className="min-h-11 px-4 py-3 text-sm font-semibold sm:px-5">Lọc biến động số dư</summary>
+          <form key={queryString(filters)} action={path} className="grid items-end gap-3 px-4 pb-4 sm:grid-cols-3 sm:px-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
             <label className="admin-field">Loại giao dịch<select name="type" className="input" defaultValue={type}>
               <option value="">Tất cả</option>
               {Object.entries(walletTypes).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
@@ -42,20 +42,23 @@ export default async function WalletLedgerPage({ searchParams }: { searchParams:
             <VietnamDateInput name="from" label="Từ ngày" value={from} error={fromError ? "Chọn ngày bắt đầu hợp lệ." : undefined} />
             <VietnamDateInput name="through" label="Đến hết ngày" value={through}
               error={throughError ? "Chọn ngày kết thúc hợp lệ." : !fromError && !validRange ? "Ngày kết thúc phải bằng hoặc sau ngày bắt đầu." : undefined} />
-            <div className="flex flex-wrap items-center gap-3 sm:col-span-3">
+            <div className="flex flex-wrap items-center gap-3 sm:col-span-3 lg:col-span-1">
               <button className="button" type="submit">Lọc</button>
               {(type || from || through) && <Link className="admin-link text-sm" href={path}>Xóa bộ lọc</Link>}
             </div>
           </form>
         </details>
       </Panel>
+      <div className="muted hidden px-5 pb-2 text-sm md:grid md:grid-cols-[minmax(0,1fr)_10rem_10rem] md:gap-5" aria-hidden="true">
+        <span>Giao dịch</span><span className="text-right">Thay đổi</span><span className="text-right">Số dư sau giao dịch</span>
+      </div>
       {ledger.items.length > 0 ? <ul className="panel divide-y divide-[var(--line)] rounded-lg" aria-label="Giao dịch số dư">
-        {ledger.items.map(entry => <WalletHistoryRow key={entry.id} date={entry.createdAtUtc}
+        {ledger.items.map(entry => <WalletHistoryRow key={entry.id} date={entry.createdAtUtc} alignBalance
           title={<Link className="admin-link" href={path + "/" + encodeURIComponent(entry.id) + queryString({ from: backToLedger !== path ? backToLedger : undefined })}>
             {entry.itemName ?? walletTypes[entry.type] ?? "Giao dịch khác"}
           </Link>}
           amount={`${entry.amount > 0 ? "+" : ""}${formatNumber(entry.amount)} Credits`}
-          status={<p className="muted text-xs">Số dư {formatNumber(entry.balanceAfter)} Credits</p>} />)}
+          status={<p className="muted text-xs md:text-sm"><span className="md:sr-only">Số dư </span>{formatNumber(entry.balanceAfter)} Credits</p>} />)}
       </ul> : <Panel><p className="muted text-sm">Chưa có giao dịch trong trang này.</p></Panel>}
       <Pagination page={ledger.page} totalPages={ledger.totalPages} pathname={path}
         params={Object.fromEntries(Object.entries(filters).filter(([, value]) => value))} />

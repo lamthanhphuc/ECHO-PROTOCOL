@@ -42,6 +42,39 @@ const aboutFeatures = [
   },
 ];
 
+const modeGuides = [
+  {
+    title: "Khám phá",
+    image: "/media/gallery-research-station-dec01.webp",
+    objective: "Khôi phục hệ thống và sơ tán.",
+    steps: [
+      "Xem mục tiêu đang hiện trong trận. Ở Cơ sở nghiên cứu, hãy tìm lõi năng lượng và lắp vào trạm cấp điện.",
+      "Hoàn thành nhiệm vụ từng khu vực. Chia nhau tìm đường, mang vật phẩm và hỗ trợ đồng đội.",
+      "Khi lối thoát mở, tập trung ở điểm sơ tán trước khi hết giờ.",
+    ],
+  },
+  {
+    title: "Thanh trừng",
+    image: "/media/gallery-flooded-furnace-dec01.webp",
+    objective: "Bắt và đốt đủ Alien non theo mục tiêu.",
+    steps: [
+      "Tìm thịt, đặt làm mồi gần ổ Alien rồi bắt Alien non khi nó đến ăn.",
+      "Mang can nhiên liệu đến lò, đổ nhiên liệu trước khi đặt Alien non vào.",
+      "Châm lửa, đợi lò đốt xong và lặp lại cho đến khi đủ số lượng.",
+    ],
+  },
+  {
+    title: "Thu hồi",
+    image: "/media/salvage-daily-target.webp",
+    objective: "Bán đủ giá trị hàng để qua ngày.",
+    steps: [
+      "Xem chỉ tiêu ở terminal tại căn cứ rồi bấm Khởi hành.",
+      "Tìm hàng trong khu vực. Phối hợp kéo hoặc dùng xe đẩy với hàng nặng.",
+      "Đưa hàng về căn cứ và bán để tính vào chỉ tiêu. Kiểm tra số tiền còn thiếu trước khi Kết thúc ngày.",
+    ],
+  },
+];
+
 export default function Home() {
   return (
     <main className={styles.landing}>
@@ -96,9 +129,16 @@ export default function Home() {
       <section id="game-modes" tabIndex={-1} className={styles.section} aria-labelledby="modes-title">
         <div className={styles.sectionHead}><h2 id="modes-title">Hướng dẫn chơi</h2></div>
         <div className={styles.modeGrid}>
-          <article><h3>Khám phá</h3><p>Khôi phục hệ thống, hoàn thành mục tiêu và mở đường sơ tán.</p></article>
-          <article><h3>Thanh trừng</h3><p>Phối hợp với đồng đội để săn và tiêu diệt các sinh vật bất thường.</p></article>
-          <article><h3>Thu hồi</h3><p>Tìm và đưa phế liệu về điểm tập kết để hoàn thành chỉ tiêu mỗi ngày.</p></article>
+          {modeGuides.map(({ title, image, objective, steps }) => <article key={title}>
+            <div className={styles.modeImage}>
+              <Image src={image} alt="" fill sizes="(max-width: 760px) 92vw, 33vw" />
+            </div>
+            <div className={styles.modeBody}>
+              <h3>{title}</h3>
+              <p>{objective}</p>
+              <ol>{steps.map(step => <li key={step}>{step}</li>)}</ol>
+            </div>
+          </article>)}
         </div>
       </section>
 

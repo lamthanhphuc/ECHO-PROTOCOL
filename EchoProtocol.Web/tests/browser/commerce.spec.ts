@@ -56,7 +56,7 @@ test("returning to an open shop shows regular sale after an admin ends a sold-ou
   await context.addCookies([account("commerce-fixture", "PLAYER")]);
   await page.goto("/shop");
   await expect(page.getByText("Hết suất", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Tải lại cửa hàng" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Tải lại cửa hàng" })).toHaveCount(0);
 
   const adminContext = await browser.newContext({ baseURL: url, viewport: testInfo.project.use.viewport });
   try {
@@ -74,6 +74,15 @@ test("returning to an open shop shows regular sale after an admin ends a sold-ou
     await expect(page.getByText("Hết suất", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Mua", exact: true })).toHaveCount(2);
     await expect(page).toHaveURL(/\/shop$/);
+    await page.goto("/shop?page=2");
+    const filter = page.getByRole("combobox", { name: "Loại vật phẩm" });
+    await filter.selectOption("CHARACTER_OUTFIT");
+    await expect(page).toHaveURL(/\/shop\?category=CHARACTER_OUTFIT$/);
+    await expect(page.getByRole("heading", { name: "Limited Coat" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Field Scanner" })).toHaveCount(0);
+    await filter.selectOption("");
+    await expect(page).toHaveURL(/\/shop$/);
+    await expect(page.getByRole("heading", { name: "Field Scanner" })).toBeVisible();
   } finally {
     await adminContext.close();
   }

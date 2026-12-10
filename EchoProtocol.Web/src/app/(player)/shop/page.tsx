@@ -1,6 +1,7 @@
 import { StatusBadge } from "@/components/ui/status-badge";
 import Link from "next/link";
 import { ShopItemImage } from "@/components/ui/shop-item-image";
+import { ShopCategoryFilter } from "@/components/player/shop-category-filter";
 import { RefreshCatalogAt, RentalTimeLeft, ShopBuyButton, ShopOfferCountdown } from "@/components/player/shop-buy-button";
 import { Pagination } from "@/components/ui/pagination";
 import { PageHeader, Panel } from "@/components/ui/panel";
@@ -20,13 +21,7 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
     <div className="mb-4 flex flex-wrap items-center gap-4">
       <Link href="/wallet" className="admin-link">{formatNumber(profile.walletBalance)} Credits</Link>
       <Link href="/inventory" className="admin-link">Kho đồ</Link>
-      <form className="flex max-w-full min-w-0 flex-wrap gap-2 sm:flex-nowrap" action="/shop">
-        <select className="input min-w-0" name="category" aria-label="Loại vật phẩm" defaultValue={category}>
-          <option value="">Tất cả loại</option>
-          {Object.entries(catalogCategories).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>
-        <button className="button button-secondary">Lọc</button>
-      </form>
+      <ShopCategoryFilter category={category} />
       <RefreshCatalogAt refreshAtUtc={catalog.refreshAtUtc} watchAvailability={catalog.items.some((item) => item.saleBatch || item.promotion || item.dailyRental)} />
     </div>
     {catalog.items.length === 0 && <Panel><p>Chưa có vật phẩm đang bán trong mục này.</p></Panel>}

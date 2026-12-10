@@ -110,9 +110,16 @@
 .trailerLink:hover { color: var(--accent); }
 .mobileNav { display: none; }
 .modeGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
-.modeGrid article { border: 1px solid var(--edge); border-radius: .5rem; background: #181314; padding: clamp(1rem, 3vw, 1.6rem); }
-.modeGrid h3 { font-size: 1.2rem; }
-.modeGrid p { margin-top: .6rem; color: var(--muted-copy); line-height: 1.55; }
+.modeGrid article { overflow: hidden; border: 1px solid var(--edge); border-radius: .5rem; background: #181314; }
+.modeImage { position: relative; aspect-ratio: 2.3; background: #100d0e; border-bottom: 1px solid var(--edge); }
+.modeImage img { object-fit: cover; }
+.modeBody { padding: clamp(1rem, 2vw, 1.5rem); }
+.modeGrid h3 { font-size: 1.35rem; }
+.modeGrid p { margin-top: .4rem; color: #f3ddd6; }
+.modeGrid ol { margin-top: 1rem; padding-inline-start: 1.25rem; list-style: decimal; color: var(--muted-copy); line-height: 1.55; }
+.modeGrid li + li { margin-top: .55rem; }
+.modeGrid li::marker { color: var(--accent); font-weight: 600; }
+@media (max-width: 760px) { .modeGrid { grid-template-columns: 1fr; } }
 
 .section { padding-block: clamp(3rem, 6vw, 5.5rem); }
 .sectionHead { display: flex; align-items: end; justify-content: space-between; gap: 1.4rem; margin-bottom: 2rem; }
@@ -161,7 +168,6 @@
 @media (max-width: 640px) {
   .hero { min-height: 0; }
   .heroContent { padding-block: 3.25rem; }
-  .modeGrid { grid-template-columns: 1fr; }
   .featuredPortrait { min-height: 0; aspect-ratio: 1.15; }
   .hero::after { background: linear-gradient(90deg, #0d0b0ce8, #0d0b0c54), linear-gradient(0deg, #0d0b0c, transparent 40%); }
   .aboutGrid, .roster { grid-template-columns: 1fr; }

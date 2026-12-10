@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { formatAdminDate } from "@/lib/utils/format";
@@ -11,7 +11,6 @@ export function RefreshCatalogAt({ refreshAtUtc, watchAvailability }: {
   watchAvailability: boolean;
 }) {
   const router = useRouter();
-  const [refreshing, startRefresh] = useTransition();
   useEffect(() => {
     function refreshVisibleShop() {
       if (document.visibilityState === "visible") router.refresh();
@@ -31,10 +30,7 @@ export function RefreshCatalogAt({ refreshAtUtc, watchAvailability }: {
     const timer = window.setTimeout(() => router.refresh(), Math.min(2147483647, Math.max(250, next - Date.now() + 250)));
     return () => window.clearTimeout(timer);
   }, [refreshAtUtc, router]);
-  return <button className="button button-secondary" type="button" disabled={refreshing}
-    onClick={() => startRefresh(() => router.refresh())}>
-    {refreshing ? "Đang tải lại…" : "Tải lại cửa hàng"}
-  </button>;
+  return null;
 }
 
 export function ShopOfferCountdown({ untilUtc, label }: { untilUtc: string; label: string }) {

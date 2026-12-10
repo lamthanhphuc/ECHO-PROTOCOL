@@ -698,7 +698,8 @@ createServer(async (request, response) => {
     saleBatch: storefrontSale ? (storefrontSale.returnToRegularSale ? null : storefrontSale)
       : { id: batchId, state: limitedSold ? "SOLD_OUT" : "OPEN", quantity: 1, remaining: limitedSold ? 0 : 1,
         soldCount: limitedSold ? 1 : 0, startsAtUtc: "2026-12-01T00:00:00Z", endsAtUtc: "2026-12-31T00:00:00Z" },
-  }], page: 1, totalPages: 1 };
+  }].filter(entry => !url.searchParams.get("category") || entry.category === url.searchParams.get("category")),
+    page: Number(url.searchParams.get("page")) || 1, totalPages: 1 };
   else if (commerce && path === "/api/shop/purchase" && input.itemId === outfitId) {
     if (promotion && input.expectedPromotionId === promotionId && input.expectedPrice === 70 &&
         input.expectedSaleBatchId === batchId && input.idempotencyKey) {
