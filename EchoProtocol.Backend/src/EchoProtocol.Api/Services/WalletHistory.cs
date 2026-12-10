@@ -40,6 +40,15 @@ internal static class WalletHistory
                     Experience = x.RewardGrant == null ? (long?)null : x.RewardGrant.ExperiencePointsAwarded })
                 .SingleOrDefaultAsync(ct)
             : null;
-        return ServiceResult<object>.Success(new { entry, payment, match });
+        var adminGrant = !owner.HasValue && entry.Type == WalletTransactionType.ADMIN_GRANT
+            ? await query.Select(x => new
+            {
+                Reason = x.Description,
+                AdminUserId = x.ActorAdminUserId,
+                AdminUsername = db.Users.Where(user => user.Id == x.ActorAdminUserId)
+                    .Select(user => user.Username).FirstOrDefault(),
+            }).SingleOrDefaultAsync(ct)
+            : null;
+        return ServiceResult<object>.Success(new { entry, payment, match, adminGrant });
     }
 }

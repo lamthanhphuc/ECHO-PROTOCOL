@@ -1,5 +1,6 @@
 using EchoProtocol.Api.Data;
 using EchoProtocol.Api.DTOs.Admin;
+using EchoProtocol.Api.Entities;
 using EchoProtocol.Api.Enums;
 using Microsoft.EntityFrameworkCore;
 
@@ -7,16 +8,25 @@ namespace EchoProtocol.Api.Services;
 
 public sealed class AdminDashboardService(AppDbContext db)
 {
+    internal static IQueryable<RoomSession> ActiveRooms(AppDbContext db, DateTime now) =>
+        db.RoomSessions.AsNoTracking().Where(room => room.ClosedAtUtc == null
+            && room.ActivatedAtUtc != null && room.LeaseExpiresAtUtc > now);
+
+    internal static IQueryable<MatchAuthorityBinding> LiveMatches(AppDbContext db, DateTime now)
+    {
+        var rooms = ActiveRooms(db, now);
+        return db.MatchAuthorityBindings.AsNoTracking().Where(match =>
+            (match.Status == MatchAuthorityStatus.Lobby || match.Status == MatchAuthorityStatus.InMatch)
+            && match.LeaseExpiresAtUtc > now
+            && (match.RoomSessionId == null || rooms.Any(room => room.Id == match.RoomSessionId
+                && room.CurrentMatchId == match.MatchId && room.MatchPublished)));
+    }
+
     public async Task<AdminDashboardResponse> GetAsync(CancellationToken ct)
     {
         var now = DateTime.UtcNow;
-        var activeRooms = db.RoomSessions.AsNoTracking().Where(room => room.ClosedAtUtc == null
-            && room.ActivatedAtUtc != null && room.LeaseExpiresAtUtc > now);
-        var activeMatches = db.MatchAuthorityBindings.AsNoTracking().Where(match =>
-            (match.Status == MatchAuthorityStatus.Lobby || match.Status == MatchAuthorityStatus.InMatch)
-            && match.LeaseExpiresAtUtc > now
-            && (match.RoomSessionId == null || activeRooms.Any(room => room.Id == match.RoomSessionId
-                && room.CurrentMatchId == match.MatchId && room.MatchPublished)));
+        var activeRooms = ActiveRooms(db, now);
+        var activeMatches = LiveMatches(db, now);
 
         var sessionPlayers = db.MatchPlayerBindings.AsNoTracking()
             .Where(player => player.DisconnectedAtUtc == null && player.KickedAtUtc == null
@@ -32,7 +42,11 @@ public sealed class AdminDashboardService(AppDbContext db)
             .OrderByDescending(room => room.CreatedAtUtc).ThenByDescending(room => room.Id).Take(5)
             .Select(room => new AdminDashboardRoom(room.Id, room.FusionSessionName,
                 db.Users.Where(user => user.Id == room.HostUserId).Select(user => user.Username).FirstOrDefault() ?? "",
-                room.CurrentMatchId, room.CreatedAtUtc, room.LeaseExpiresAtUtc, room.ActivatedAtUtc, room.ClosedAtUtc))
+                room.CurrentMatchId, room.CreatedAtUtc, room.LeaseExpiresAtUtc, room.ActivatedAtUtc, room.ClosedAtUtc,
+                activeMatches.Any(match => match.MatchId == room.CurrentMatchId && match.Status == MatchAuthorityStatus.InMatch),
+                db.AdminModerationActions.Any(action => action.TargetId == room.Id && action.Action == "CLOSE_ROOM"),
+                db.AdminModerationActions.Where(action => action.TargetId == room.Id && action.Action == "CLOSE_ROOM")
+                    .Select(action => action.HostExecutedAtUtc).FirstOrDefault()))
             .ToArrayAsync(ct);
         var processing = await db.MatchProfileProcessingJobs.AsNoTracking()
             .Where(job => job.Status == "PENDING" || job.Status == "PROCESSING" || job.Status == "FAILED")

@@ -223,6 +223,8 @@ public sealed class RoomSessionService(AppDbContext db, IOptions<MatchAuthorityS
                 ? ServiceResult<RoomSessionResponse>.Success(Map(room))
                 : Deny<RoomSessionResponse>("Room already closed");
         var now = DateTime.UtcNow;
+        if (room.ClosedAtUtc is not null || room.LeaseExpiresAtUtc <= now)
+            return Deny<RoomSessionResponse>("Room is not active", ErrorCodes.Conflict);
         room.ClosedAtUtc = now;
         room.CloseReason = reason;
         if (room.CurrentMatchId is Guid matchId)
@@ -294,20 +296,37 @@ public sealed class RoomSessionService(AppDbContext db, IOptions<MatchAuthorityS
     {
         if (!await db.Users.AnyAsync(x => x.Id == admin && x.Role == UserRole.ADMIN && x.Status == UserStatus.ACTIVE, ct))
             return Deny<IReadOnlyList<RoomSessionResponse>>("Admin access required", ErrorCodes.MatchAuthorityForbidden);
-        var query = db.RoomSessions.AsNoTracking();
+        var now = DateTime.UtcNow;
+        var query = activeOnly ? AdminDashboardService.ActiveRooms(db, now) : db.RoomSessions.AsNoTracking();
         if (!string.IsNullOrWhiteSpace(roomCode))
         {
             var search = roomCode.Trim().ToLowerInvariant();
             query = query.Where(room => room.FusionSessionName.ToLower().Contains(search));
         }
-        if (activeOnly)
-        {
-            var now = DateTime.UtcNow;
-            query = query.Where(room => room.ClosedAtUtc == null && room.ActivatedAtUtc != null && room.LeaseExpiresAtUtc > now);
-        }
         var rooms = await query.OrderByDescending(x => x.CreatedAtUtc).ThenByDescending(x => x.Id)
             .Take(100).ToArrayAsync(ct);
-        return ServiceResult<IReadOnlyList<RoomSessionResponse>>.Success(rooms.Select(Map).ToArray());
+        var roomIds = rooms.Select(room => room.Id).ToArray();
+        var hostIds = rooms.Select(room => room.HostUserId).Distinct().ToArray();
+        var hostNames = await db.Users.AsNoTracking().Where(user => hostIds.Contains(user.Id))
+            .Select(user => new { user.Id, user.Username }).ToDictionaryAsync(user => user.Id, user => user.Username, ct);
+        var closeActions = await db.AdminModerationActions.AsNoTracking()
+            .Where(action => action.Action == "CLOSE_ROOM" && roomIds.Contains(action.TargetId))
+            .ToDictionaryAsync(action => action.TargetId, ct);
+        var inProgress = (await AdminDashboardService.LiveMatches(db, now)
+            .Where(match => match.RoomSessionId.HasValue && roomIds.Contains(match.RoomSessionId.Value)
+                && match.Status == MatchAuthorityStatus.InMatch)
+            .Select(match => match.MatchId).ToArrayAsync(ct)).ToHashSet();
+        return ServiceResult<IReadOnlyList<RoomSessionResponse>>.Success(rooms.Select(room =>
+        {
+            closeActions.TryGetValue(room.Id, out var action);
+            return Map(room) with
+            {
+                AdminCloseRequested = action is not null,
+                HostExecutedAtUtc = action?.HostExecutedAtUtc,
+                MatchInProgress = room.CurrentMatchId is Guid matchId && inProgress.Contains(matchId),
+                HostUsername = hostNames.GetValueOrDefault(room.HostUserId),
+            };
+        }).ToArray());
     }
 
     public async Task<ServiceResult<RoomSessionResponse>> GetForAdminAsync(Guid admin, Guid id, CancellationToken ct)
@@ -318,10 +337,17 @@ public sealed class RoomSessionService(AppDbContext db, IOptions<MatchAuthorityS
         if (room is null) return Deny<RoomSessionResponse>("Room not found", ErrorCodes.NotFound);
         var action = await db.AdminModerationActions.AsNoTracking().SingleOrDefaultAsync(
             x => x.TargetId == id && x.Action == "CLOSE_ROOM", ct);
+        var hostUsername = await db.Users.AsNoTracking().Where(user => user.Id == room.HostUserId)
+            .Select(user => user.Username).SingleOrDefaultAsync(ct);
+        var matchInProgress = await AdminDashboardService.LiveMatches(db, DateTime.UtcNow)
+            .AnyAsync(match => match.RoomSessionId == id && match.Status == MatchAuthorityStatus.InMatch, ct);
         return ServiceResult<RoomSessionResponse>.Success(Map(room) with
         {
+            AdminCloseRequested = action is not null,
+            MatchInProgress = matchInProgress,
             CurrentMatchId = room.ClosedAtUtc is null ? room.CurrentMatchId : null,
             HostExecutedAtUtc = action?.HostExecutedAtUtc,
+            HostUsername = hostUsername,
         });
     }
 

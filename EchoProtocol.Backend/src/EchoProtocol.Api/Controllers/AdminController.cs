@@ -23,6 +23,65 @@ public sealed class AdminController(
     public async Task<IActionResult> Dashboard([FromServices] AdminDashboardService dashboard, CancellationToken ct) =>
         Ok(ApiResponse<AdminDashboardResponse>.Ok(await dashboard.GetAsync(ct)));
 
+    private static readonly string[] ExplainedProfileJobErrors =
+    [
+        "MATCH_RESULT_PENDING", "MATCH_AUTHORITY_PENDING", "TERMINAL_TELEMETRY_MISSING",
+        "TERMINAL_TELEMETRY_CONFLICT", ErrorCodes.AIProfilePolicyNotConfigured,
+        ErrorCodes.AIProfileLineageVersionConflict, ErrorCodes.AIProfileImmutableScoreConflict,
+        "PLAYER_PROFILE_PENDING", "TEAM_PROFILE_PENDING"
+    ];
+
+    [HttpGet("profile-jobs")]
+    public async Task<IActionResult> ProfileJobs([FromQuery] AdminProfileJobsQuery query,
+        [FromServices] AppDbContext db, [FromServices] TimeProvider clock, CancellationToken ct)
+    {
+        if (query.Page < 1 || query.PageSize is < 1 or > 100 ||
+            (long)(query.Page - 1) * query.PageSize > int.MaxValue ||
+            query.MinAttempts < 0 || query.Reason?.Length > 200 ||
+            query.Status is not (null or "" or "failed" or "expired"))
+            return BadRequest(ApiResponse<object>.Fail("Bộ lọc hồ sơ AI không hợp lệ.", ErrorCodes.ValidationError));
+
+        var now = clock.GetUtcNow().UtcDateTime;
+        var jobs = db.MatchProfileProcessingJobs.AsNoTracking().Where(job =>
+            job.Status == "FAILED" || (job.Status == "PROCESSING" && job.LeaseExpiresAtUtc < now));
+        if (query.Status == "failed") jobs = jobs.Where(job => job.Status == "FAILED");
+        if (query.Status == "expired") jobs = jobs.Where(job => job.Status == "PROCESSING");
+
+        var storedReasons = await jobs.Where(job => job.LastError != "").Select(job => job.LastError)
+            .Distinct().ToArrayAsync(ct);
+        var reasons = storedReasons.Select(reason => ExplainedProfileJobErrors.Contains(reason) ? reason : "other")
+            .Distinct().Order().ToArray();
+        if (query.Reason == "other")
+            jobs = jobs.Where(job => job.LastError != "" && !ExplainedProfileJobErrors.Contains(job.LastError));
+        else if (!string.IsNullOrWhiteSpace(query.Reason))
+            jobs = jobs.Where(job => job.LastError == query.Reason);
+        if (query.MinAttempts is { } attempts)
+            jobs = jobs.Where(job => job.Attempts >= attempts);
+
+        var total = await jobs.CountAsync(ct);
+        var items = await (
+            from job in jobs
+            join match in db.MatchAuthorityBindings.AsNoTracking() on job.MatchId equals match.MatchId into linked
+            from match in linked.DefaultIfEmpty()
+            orderby match == null || match.EndedAtUtc == null,
+                match == null ? (DateTime?)null : match.EndedAtUtc descending, job.MatchId
+            select new AdminProfileJobResponse(job.MatchId, match == null ? null : match.FusionSessionName,
+                match == null ? null : match.MapId, match == null ? null : match.EndedAtUtc, match != null,
+                job.Status == "FAILED" ? "FAILED" : "EXPIRED", job.Attempts, job.LastError))
+            .Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).ToArrayAsync(ct);
+        return Ok(ApiResponse<AdminProfileJobsResponse>.Ok(
+            new(items, query.Page, (int)Math.Ceiling(total / (double)query.PageSize), total, reasons)));
+    }
+
+    [HttpGet("finance")]
+    public async Task<IActionResult> Finance([FromServices] AppDbContext db, [FromServices] TimeProvider clock,
+        [FromQuery] int days = 30, [FromQuery] Guid? userId = null, CancellationToken ct = default)
+    {
+        if (days is not (1 or 7 or 30 or 90))
+            return BadRequest(ApiResponse<object>.Fail("Chọn khoảng thời gian 1, 7, 30 hoặc 90 ngày.", ErrorCodes.ValidationError));
+        return Ok(ApiResponse<object>.Ok(await AdminFinanceReport.GetAsync(db, clock.GetUtcNow().UtcDateTime, days, userId, ct)));
+    }
+
     [HttpGet("remote-fixed/game-defaults")]
     public async Task<IActionResult> UnityBalanceDefaults(
         [FromServices] Microsoft.Extensions.Options.IOptions<Configurations.MatchAuthoritySettings> settings,
@@ -66,6 +125,11 @@ public sealed class AdminController(
     [HttpGet("economy")]
     public Task<IActionResult> Economy([FromServices] EconomyAdminService economy, CancellationToken ct) =>
         WithAdmin(id => economy.GetAsync(id, ct), ct);
+
+    [HttpGet("economy/history")]
+    public Task<IActionResult> EconomyHistory([FromQuery] EconomyHistoryQuery query,
+        [FromServices] EconomyAdminService economy, CancellationToken ct) =>
+        WithAdmin(_ => economy.GetHistoryAsync(query, ct), ct);
 
     [HttpGet("users/{userId:guid}/inventory")]
     public Task<IActionResult> UserInventory(Guid userId, [FromServices] EconomyAdminService economy, CancellationToken ct) =>
@@ -288,9 +352,13 @@ public sealed class AdminController(
             (long)(query.Page - 1) * query.PageSize > int.MaxValue)
             return BadRequest(ApiResponse<object>.Fail("Invalid pagination", ErrorCodes.ValidationError));
 
-        var matches = db.MatchAuthorityBindings.AsNoTracking();
+        var now = DateTime.UtcNow;
+        var liveMatches = AdminDashboardService.LiveMatches(db, now);
+        var matches = query.LiveOnly ? liveMatches : db.MatchAuthorityBindings.AsNoTracking();
         if (query.MatchId is { } matchId)
             matches = matches.Where(item => item.MatchId == matchId);
+        if (query.RoomInstanceId is { } roomInstanceId)
+            matches = matches.Where(item => item.RoomSessionId == roomInstanceId);
         if (query.RoomCode is { } roomCode && !string.IsNullOrWhiteSpace(roomCode))
         {
             var search = roomCode.Trim().ToLowerInvariant();
@@ -299,7 +367,6 @@ public sealed class AdminController(
         }
         if (query.ActiveRoomOnly)
         {
-            var now = DateTime.UtcNow;
             matches = matches.Where(item => db.RoomSessions.Any(room => room.Id == item.RoomSessionId
                 && room.CurrentMatchId == item.MatchId && room.MatchPublished
                 && room.ClosedAtUtc == null && room.ActivatedAtUtc != null && room.LeaseExpiresAtUtc > now));
@@ -307,7 +374,8 @@ public sealed class AdminController(
         if (query.UserId is { } userId)
             matches = matches.Where(item => item.Players.Any(player => player.UserId == userId));
         if (query.Status is { } status)
-            matches = matches.Where(item => item.Status == status);
+            matches = matches.Where(item => item.Status == status &&
+                (status == MatchAuthorityStatus.Ended || liveMatches.Any(live => live.MatchId == item.MatchId)));
         if (query.FlaggedOnly)
             matches = matches.Where(item => db.AdminModerationActions
                 .Where(entry => entry.TargetId == item.MatchId && (entry.Action == "FLAG_MATCH" || entry.Action == "CLEAR_MATCH"))
@@ -323,7 +391,8 @@ public sealed class AdminController(
         if (maps.Length > 0) matches = matches.Where(item => item.MapId != null && maps.Contains(item.MapId));
         if (difficulties.Length > 0) matches = matches.Where(item => item.Difficulty != null && difficulties.Contains(item.Difficulty));
         if (playerCounts.Length > 0) matches = matches.Where(item => playerCounts.Contains(item.Result == null ? item.Players.Count() : item.Result.PlayerCount));
-        if (statuses.Length > 0) matches = matches.Where(item => statuses.Contains(item.Status));
+        if (statuses.Length > 0) matches = matches.Where(item => statuses.Contains(item.Status) &&
+            (item.Status == MatchAuthorityStatus.Ended || liveMatches.Any(live => live.MatchId == item.MatchId)));
         if (outcomes.Length > 0) matches = matches.Where(item => item.Result != null && outcomes.Contains(item.Result.Outcome));
         if (query.StartedFrom is { } startedFrom) { var boundary = DateTime.SpecifyKind(startedFrom.Date.AddHours(-7), DateTimeKind.Utc); matches = matches.Where(item => item.StartedAtUtc >= boundary); }
         if (query.StartedTo is { } startedTo) { var boundary = DateTime.SpecifyKind(startedTo.Date.AddDays(1).AddHours(-7), DateTimeKind.Utc); matches = matches.Where(item => item.StartedAtUtc < boundary); }
@@ -344,7 +413,12 @@ public sealed class AdminController(
                 MapId = item.MapId,
                 Difficulty = item.Difficulty,
                 Status = item.Status,
+                IsLive = liveMatches.Any(live => live.MatchId == item.MatchId),
+                WasStopped = item.Status == MatchAuthorityStatus.Ended && db.AdminModerationActions
+                    .Any(entry => entry.TargetId == item.MatchId && entry.Action == "STOP_MATCH"),
                 Outcome = item.Result == null ? null : item.Result.Outcome,
+                DurationSeconds = item.Result == null ? null : item.Result.DurationSeconds,
+                RewardStatus = item.Result == null ? null : item.Result.RewardStatus,
                 PlayerCount = item.Result == null ? item.Players.Count() : item.Result.PlayerCount,
                 ConnectedCount = item.Players.Count(player => player.DisconnectedAtUtc == null),
                 IsFlagged = db.AdminModerationActions
@@ -365,6 +439,7 @@ public sealed class AdminController(
     [HttpGet("matches/{matchId:guid}")]
     public async Task<IActionResult> MatchDetail(Guid matchId, [FromServices] AppDbContext db, CancellationToken ct)
     {
+        var liveMatches = AdminDashboardService.LiveMatches(db, DateTime.UtcNow);
         var match = await db.MatchAuthorityBindings.AsNoTracking()
             .Where(item => item.MatchId == matchId)
             .Select(item => new AdminMatchResponse
@@ -380,7 +455,12 @@ public sealed class AdminController(
                 MapId = item.MapId,
                 Difficulty = item.Difficulty,
                 Status = item.Status,
+                IsLive = liveMatches.Any(live => live.MatchId == item.MatchId),
+                WasStopped = item.Status == MatchAuthorityStatus.Ended && db.AdminModerationActions
+                    .Any(entry => entry.TargetId == item.MatchId && entry.Action == "STOP_MATCH"),
                 Outcome = item.Result == null ? null : item.Result.Outcome,
+                DurationSeconds = item.Result == null ? null : item.Result.DurationSeconds,
+                RewardStatus = item.Result == null ? null : item.Result.RewardStatus,
                 PlayerCount = item.Result == null ? item.Players.Count() : item.Result.PlayerCount,
                 ConnectedCount = item.Players.Count(player => player.DisconnectedAtUtc == null),
                 IsFlagged = db.AdminModerationActions

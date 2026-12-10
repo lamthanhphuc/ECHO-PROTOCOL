@@ -6,9 +6,9 @@ using Microsoft.EntityFrameworkCore;
 namespace EchoProtocol.Api.Services;
 
 public sealed record CreateShopSaleBatch(Guid ItemId, [Range(1, 100000)] int Quantity,
-    DateTimeOffset StartsAtUtc, DateTimeOffset EndsAtUtc, bool ReturnToRegularSale = false);
+    DateTimeOffset StartsAtUtc, DateTimeOffset EndsAtUtc, bool ReturnToRegularSale = false, [StringLength(500)] string? AuditReason = null);
 
-public sealed record EndShopSaleBatch(bool ReturnToRegularSale);
+public sealed record EndShopSaleBatch(bool ReturnToRegularSale, [StringLength(500)] string? AuditReason = null);
 
 public sealed record UpdateToolRental(Guid ItemId, [Range(0, 1000000)] int Price,
     [Range(0, 100000)] int DailyLimit, DateTimeOffset ExpectedUpdatedAtUtc);
@@ -40,6 +40,8 @@ public sealed partial class EconomyAdminService
 
     public async Task<ServiceResult<object>> CreateSaleBatchAsync(Guid admin, CreateShopSaleBatch request, CancellationToken ct)
     {
+        if (request.AuditReason?.Length > 500)
+            return Fail("Lý do dài tối đa 500 ký tự.", ErrorCodes.ValidationError);
         var starts = request.StartsAtUtc.UtcDateTime;
         var ends = request.EndsAtUtc.UtcDateTime;
         var now = clock.GetUtcNow().UtcDateTime;
@@ -65,6 +67,7 @@ public sealed partial class EconomyAdminService
             ReturnToRegularSale = request.ReturnToRegularSale
         };
         db.ShopSaleBatches.Add(batch);
+        RecordEconomyChange(admin, batch.Id, "SHOP_SALE_BATCH_NEW", now, null, SaleHistorySnapshot(batch), request.AuditReason);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return ServiceResult<object>.Success(batch);
@@ -72,6 +75,8 @@ public sealed partial class EconomyAdminService
 
     public async Task<ServiceResult<object>> EndSaleBatchAsync(Guid admin, Guid id, EndShopSaleBatch request, CancellationToken ct)
     {
+        if (request.AuditReason?.Length > 500)
+            return Fail("Lý do dài tối đa 500 ký tự.", ErrorCodes.ValidationError);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var itemId = await db.ShopSaleBatches.Where(x => x.Id == id).Select(x => (Guid?)x.ShopItemId).SingleOrDefaultAsync(ct);
         if (itemId == null) return Fail("Không tìm thấy đợt bán.", ErrorCodes.NotFound);
@@ -80,16 +85,17 @@ public sealed partial class EconomyAdminService
                 .AsNoTracking().SingleAsync(ct);
 
         var now = clock.GetUtcNow().UtcDateTime;
+        var batch = await db.ShopSaleBatches.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
+        if (batch == null) return Fail("Không tìm thấy đợt bán.", ErrorCodes.NotFound);
+        var before = SaleHistorySnapshot(batch);
         var count = await db.ShopSaleBatches.Where(x => x.Id == id && x.EndedEarlyAtUtc == null && x.EndsAtUtc > now)
             .ExecuteUpdateAsync(update => update.SetProperty(x => x.EndedEarlyAtUtc, now)
                 .SetProperty(x => x.ReturnToRegularSale, request.ReturnToRegularSale), ct);
         if (count != 1) return Fail("Đợt bán đã kết thúc. Hãy tải lại.");
 
-        db.AdminModerationActions.Add(new AdminModerationAction
-        {
-            Id = Guid.NewGuid(), AdminUserId = admin, TargetId = id, Action = "SHOP_SALE_BATCH_END",
-            Reason = request.ReturnToRegularSale ? "Return to regular sale" : "Close sale", CreatedAtUtc = now
-        });
+        batch.EndedEarlyAtUtc = now;
+        batch.ReturnToRegularSale = request.ReturnToRegularSale;
+        RecordEconomyChange(admin, id, "SHOP_SALE_BATCH_END", now, before, SaleHistorySnapshot(batch), request.AuditReason);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return ServiceResult<object>.Success(new { Id = id, EndedEarlyAtUtc = now, request.ReturnToRegularSale });

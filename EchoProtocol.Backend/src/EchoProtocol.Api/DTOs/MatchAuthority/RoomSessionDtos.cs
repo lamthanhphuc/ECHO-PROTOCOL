@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 
 namespace EchoProtocol.Api.DTOs.MatchAuthority;
 
@@ -10,4 +11,9 @@ public sealed record CloseRoomRequest(Guid ActionId, [Required, StringLength(500
 public sealed record RoomCloseStatusResponse(bool Closed, string? Reason);
 public sealed record RoomSessionResponse(Guid RoomInstanceId, string FusionSessionName, string Region, string? ActualRegion,
     Guid HostUserId, DateTime CreatedAtUtc, DateTime LeaseExpiresAtUtc, DateTime? ActivatedAtUtc, Guid? CurrentMatchId,
-    bool MatchPublished, DateTime? ClosedAtUtc, string? CloseReason, DateTime? HostExecutedAtUtc = null);
+    bool MatchPublished, DateTime? ClosedAtUtc, string? CloseReason, DateTime? HostExecutedAtUtc = null,
+    bool? AdminCloseRequested = null, bool? MatchInProgress = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? HostUsername { get; init; }
+}

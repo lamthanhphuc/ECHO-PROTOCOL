@@ -386,7 +386,7 @@ public static class ShopCatalogSeeder
                         Category = definition.Category,
                         Price = definition.Price,
                         DailyRentalLimit = definition.Category == "TEAM_TOOL"
-                            ? (definition.ItemName == "Field Scanner" ? 50 : 30) : null,
+                            ? (definition.ItemName == "Field Scanner" ? 20 : 30) : null,
                         RequiredLevel = definition.ItemName switch
                         {
                             "Jammo" => 3, "Nightmare" => 4, "Usurper" => 5, "Cursed Priest" => 6,

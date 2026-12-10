@@ -1,4 +1,6 @@
 using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
+using System.Text.Json.Serialization;
 
 namespace EchoProtocol.Api.Entities;
 
@@ -8,6 +10,8 @@ public sealed class RewardConfiguration
     public Guid Id { get; set; }
     [ConcurrencyCheck] public DateTime EffectiveAtUtc { get; set; }
     public Guid UpdatedByUserId { get; set; }
+    [NotMapped, StringLength(500), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AuditReason { get; set; }
     [Range(0, 10000)] public int Participation { get; set; } = 0;
     [Range(0, 10000)] public int Objective { get; set; } = 70;
     [Range(0, 10000)] public int Win { get; set; } = 150;

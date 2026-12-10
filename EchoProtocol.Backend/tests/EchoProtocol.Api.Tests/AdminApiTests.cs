@@ -117,6 +117,31 @@ public sealed class AdminApiTests
     }
 
     [Fact, Trait("Category", "AdminApiUnit")]
+    public async Task UserRoleAndStatusFilterTheTotalBeforePaging()
+    {
+        await using var harness = await AdminHarness.CreateAsync();
+        var playerId = await harness.Db.Users.Where(user => user.Role == UserRole.PLAYER).Select(user => user.Id).SingleAsync();
+        await harness.Db.Users.Where(user => user.Id == playerId)
+            .ExecuteUpdateAsync(update => update.SetProperty(user => user.Status, UserStatus.LOCKED));
+
+        var result = await harness.Service.GetUsersAsync(new AdminUsersQuery
+        {
+            Role = UserRole.PLAYER, Status = UserStatus.LOCKED, Search = "Player Display", PageSize = 1
+        });
+        Assert.True(result.IsSuccess);
+        Assert.Equal(1, result.Data!.TotalItems);
+        Assert.Equal(playerId, Assert.Single(result.Data.Items).UserId);
+
+        var admins = await harness.Service.GetUsersAsync(new AdminUsersQuery
+        {
+            Role = UserRole.ADMIN, Status = UserStatus.LOCKED
+        });
+        Assert.Empty(admins.Data!.Items);
+        var invalid = await harness.Service.GetUsersAsync(new AdminUsersQuery { Role = (UserRole)99 });
+        Assert.Equal(ErrorCodes.ValidationError, invalid.ErrorCode);
+    }
+
+    [Fact, Trait("Category", "AdminApiUnit")]
     public async Task MatchLogsOnlyIncludeStartedMatchesAndFilterParticipant()
     {
         await using var harness = await AdminHarness.CreateAsync();
@@ -218,6 +243,66 @@ public sealed class AdminApiTests
             ToUtc = Now.AddMinutes(2).UtcDateTime
         });
         Assert.Equal(harness.PaymentOrderId, Assert.Single(result.Data!.Items).PaymentOrderId);
+    }
+
+    [Fact, Trait("Category", "AdminApiUnit")]
+    public async Task TransactionFiltersSearchAndApplyRangesBeforePagination()
+    {
+        await using var harness = await AdminHarness.CreateAsync();
+        var db = harness.Db;
+        var walletId = await db.Wallets.Where(wallet => wallet.UserId == harness.AdminUserId).Select(wallet => wallet.Id).SingleAsync();
+        db.WalletTransactions.Add(new WalletTransaction
+        {
+            Id = Guid.NewGuid(), WalletId = walletId, Type = WalletTransactionType.MATCH_REWARD,
+            Amount = 0, BalanceBefore = 550, BalanceAfter = 550, ReferenceId = Guid.NewGuid(),
+            Description = "Match reward (TEST_ONLY_ZERO_V1)", CreatedAtUtc = Now.AddSeconds(2).UtcDateTime
+        });
+        var item = await db.ShopItems.SingleAsync(item => item.ItemId == harness.ShopItemId);
+        item.Price = 800;
+        await db.SaveChangesAsync();
+
+        var orders = await harness.Service.GetPaymentsAsync(new AdminPaymentsQuery
+        {
+            Username = " ADMIN display ", MinAmount = 100, MaxAmount = 100, PageSize = 1,
+            FromUtc = Now.UtcDateTime, ToUtc = Now.UtcDateTime
+        });
+        Assert.Equal(harness.PaymentOrderId, Assert.Single(orders.Data!.Items).PaymentOrderId);
+        Assert.Equal(1, orders.Data.TotalItems);
+
+        var all = await harness.Service.GetWalletTransactionsAsync(new AdminWalletTransactionsQuery { Username = "admin", PageSize = 1 });
+        Assert.Equal(3, all.Data!.TotalItems);
+        Assert.Equal(0, Assert.Single(all.Data.Items).Amount);
+        foreach (var (direction, amount) in new[]
+        {
+            (AdminWalletAmountDirection.Credit, 100),
+            (AdminWalletAmountDirection.Debit, -50),
+            (AdminWalletAmountDirection.Unchanged, 0),
+        })
+        {
+            var wallet = await harness.Service.GetWalletTransactionsAsync(new AdminWalletTransactionsQuery
+            {
+                Direction = direction, Username = "Admin Display", MinAmount = -50, MaxAmount = 100,
+                MinBalance = 450, MaxBalance = 550, PageSize = 1
+            });
+            Assert.Equal(1, wallet.Data!.TotalItems);
+            Assert.Equal(amount, Assert.Single(wallet.Data.Items).Amount);
+        }
+        var nextPage = await harness.Service.GetWalletTransactionsAsync(new AdminWalletTransactionsQuery
+        {
+            Username = "admin", PageSize = 1, Page = 2, MinBalance = 550, MaxBalance = 550
+        });
+        Assert.Equal(2, nextPage.Data!.TotalItems);
+        Assert.Equal(100, Assert.Single(nextPage.Data.Items).Amount);
+
+        var purchases = await harness.Service.GetPurchasesAsync(new AdminPurchasesQuery
+        {
+            Username = "admin", ItemName = "CHARACTER", Category = "character", MinPrice = 50, MaxPrice = 50
+        });
+        Assert.Equal(50, Assert.Single(purchases.Data!.Items).PriceAtPurchase);
+
+        Assert.False((await harness.Service.GetPaymentsAsync(new AdminPaymentsQuery { MinAmount = 2, MaxAmount = 1 })).IsSuccess);
+        Assert.False((await harness.Service.GetWalletTransactionsAsync(new AdminWalletTransactionsQuery { MinBalance = -1 })).IsSuccess);
+        Assert.False((await harness.Service.GetPurchasesAsync(new AdminPurchasesQuery { MinPrice = -1 })).IsSuccess);
     }
 
     [Fact, Trait("Category", "AdminApiUnit")]
@@ -715,6 +800,34 @@ public sealed class AdminApiTests
         Assert.DoesNotContain("apikey", json);
     }
 
+    [Fact, Trait("Category", "AdminApiUnit")]
+    public async Task EconomyHistoryHttpRequiresAdminAndAuditsTheAuthenticatedActor()
+    {
+        await using var harness = await AdminHarness.CreateAsync();
+        var admin = await harness.Db.Users.SingleAsync(user => user.Id == harness.AdminUserId);
+        var player = await harness.Db.Users.FirstAsync(user => user.Role == UserRole.PLAYER);
+        using var server = CreateHttpServer(harness.Db);
+        using var client = server.CreateClient();
+        const string path = "/api/admin/economy/history";
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(path)).StatusCode);
+        client.DefaultRequestHeaders.Authorization = Bearer(CreateAccessToken(player));
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(path)).StatusCode);
+
+        client.DefaultRequestHeaders.Authorization = Bearer(CreateAccessToken(admin));
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync(path + "?action=KICK_PLAYER")).StatusCode);
+        var saved = await client.PostAsJsonAsync("/api/admin/economy/rewards", new
+        {
+            policyKey = "REWARD_V1", win = 12, updatedByUserId = player.Id, auditReason = "HTTP audit test"
+        });
+        saved.EnsureSuccessStatusCode();
+        var audit = await client.GetFromJsonAsync<ApiResponse<AdminPagedResponse<EconomyHistoryEntry>>>(path + "?action=REWARD_SAVE");
+        var entry = Assert.Single(audit!.Data!.Items);
+        Assert.Equal(admin.Id, entry.AdminUserId);
+        Assert.Equal("HTTP audit test", entry.Reason);
+        Assert.Equal(12, entry.After!.Value.GetProperty("win").GetInt32());
+        Assert.False(entry.After.Value.TryGetProperty("updatedByUserId", out _));
+    }
+
     private static void AssertAdminControllerRequiresAdminRole()
     {
         var attribute = Assert.Single(typeof(AdminController)
@@ -755,6 +868,7 @@ public sealed class AdminApiTests
                     new PaymentOrderService(db, Options.Create(new PaymentCatalogSettings()), TimeProvider.System));
                 services.AddScoped<IPaymentCheckoutService, UnusedPaymentCheckoutService>();
                 services.AddScoped(_ => new AdminBalanceAnalyticsService(db));
+                services.AddScoped(_ => new EconomyAdminService(db, TimeProvider.System));
                 services.AddScoped(_ => new RemoteFixedBalanceAdminService(
                     db, TimeProvider.System, Options.Create(new MatchAuthoritySettings())));
             })

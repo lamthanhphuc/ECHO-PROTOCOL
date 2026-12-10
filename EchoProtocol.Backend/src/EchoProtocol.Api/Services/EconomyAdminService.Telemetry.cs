@@ -1,5 +1,4 @@
 using System.Text.Json;
-using EchoProtocol.Api.DTOs.Player;
 using EchoProtocol.Api.Enums;
 using Microsoft.EntityFrameworkCore;
 
@@ -7,6 +6,8 @@ namespace EchoProtocol.Api.Services;
 
 public sealed partial class EconomyAdminService
 {
+    private sealed record UnlockPriceSnapshot(Guid ItemId, string ItemName, int RequiredLevel, int? Price);
+
     private static decimal? Percentile(IEnumerable<decimal> values, decimal percentile)
     {
         var sorted = values.Order().ToArray();
@@ -59,12 +60,12 @@ public sealed partial class EconomyAdminService
             bool adminExperience = adminHistory[grant.UserId].Any(g => g.CreatedAtUtc <= grant.ProcessedAtUtc);
             var firstLedger = ownLedger.OrderBy(t => t.CreatedAtUtc).FirstOrDefault();
             var historyComplete = wallet.CreatedAt >= cutoff && firstLedger?.BalanceBefore == 0 && !ledgerTruncated && !grantsTruncated;
-            foreach (var item in JsonSerializer.Deserialize<LevelUnlockResponse[]>(grant.UnlockedItemsJson) ?? [])
+            foreach (var item in JsonSerializer.Deserialize<UnlockPriceSnapshot[]>(grant.UnlockedItemsJson) ?? [])
             {
-                int price = item.Price > 0 ? item.Price : prices.GetValueOrDefault(item.ItemId);
+                int price = item.Price ?? prices.GetValueOrDefault(item.ItemId);
                 var affordAt = ownLedger.Where(t => t.BalanceAfter >= price).Select(t => (DateTime?)t.CreatedAtUtc).Min();
                 unlocks.Add(new { grant.UserId, item.ItemId, item.ItemName, item.RequiredLevel,
-                    UnlockedAtUtc = grant.ProcessedAtUtc, Price = price, PriceWasSnapshotted = item.Price > 0,
+                    UnlockedAtUtc = grant.ProcessedAtUtc, Price = price, PriceWasSnapshotted = item.Price.HasValue,
                     WalletAtUnlock = reward.BalanceAfter,
                     AffordabilityRatio = price > 0 ? (decimal?)reward.BalanceAfter / price : null,
                     ExternalFundsBeforeUnlock = ownLedger.Any(t => t.Type is WalletTransactionType.ADMIN_GRANT or WalletTransactionType.PAYMENT_FULFILLMENT or WalletTransactionType.EVENT_GIFT),

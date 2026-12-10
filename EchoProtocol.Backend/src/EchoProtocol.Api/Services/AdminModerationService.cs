@@ -84,9 +84,7 @@ public sealed class AdminModerationService(AppDbContext db)
             return existing.Id == actionId && existing.AdminUserId == adminId && existing.Reason == reason
                 ? ServiceResult<AdminModerationAction>.Success(existing)
                 : ServiceResult<AdminModerationAction>.Failure("Player already kicked", ErrorCodes.Conflict);
-        if (match.Status is not (MatchAuthorityStatus.Lobby or MatchAuthorityStatus.InMatch)
-            || match.LeaseExpiresAtUtc <= DateTime.UtcNow
-            || match.RoomSessionId is Guid roomId && await db.RoomSessions.AnyAsync(room => room.Id == roomId && room.ClosedAtUtc != null, ct))
+        if (!await AdminDashboardService.LiveMatches(db, DateTime.UtcNow).AnyAsync(item => item.MatchId == matchId, ct))
             return ServiceResult<AdminModerationAction>.Failure("Room is not active", ErrorCodes.Conflict);
 
         var player = await db.MatchPlayerBindings.SingleOrDefaultAsync(
@@ -159,8 +157,8 @@ public sealed class AdminModerationService(AppDbContext db)
             if (match is null) return ServiceResult<AdminModerationAction>.Failure("Match not found", ErrorCodes.NotFound);
             if (action == "STOP_MATCH")
             {
-                if (match.Status == MatchAuthorityStatus.Ended)
-                    return ServiceResult<AdminModerationAction>.Failure("Match already ended", ErrorCodes.Conflict);
+                if (!await AdminDashboardService.LiveMatches(db, now).AnyAsync(item => item.MatchId == targetId, ct))
+                    return ServiceResult<AdminModerationAction>.Failure("Match is not active", ErrorCodes.Conflict);
                 match.Status = MatchAuthorityStatus.Ended;
                 match.EndedAtUtc = now;
                 match.UpdatedAtUtc = now;

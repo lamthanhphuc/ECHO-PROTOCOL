@@ -20,8 +20,15 @@ public sealed partial class AdminQueryService(AppDbContext db) : IAdminQueryServ
         var paginationError = ValidatePagination(query);
         if (paginationError is not null)
             return Fail<AdminPagedResponse<AdminUserResponse>>(paginationError);
+        if ((query.Role is { } role && !Enum.IsDefined(role)) ||
+            (query.Status is { } status && !Enum.IsDefined(status)))
+            return Fail<AdminPagedResponse<AdminUserResponse>>("Vai trò hoặc trạng thái tài khoản không hợp lệ.");
 
         var users = db.Users.AsNoTracking();
+        if (query.Role is { } requestedRole)
+            users = users.Where(user => user.Role == requestedRole);
+        if (query.Status is { } requestedStatus)
+            users = users.Where(user => user.Status == requestedStatus);
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var search = query.Search.Trim();
@@ -114,11 +121,24 @@ public sealed partial class AdminQueryService(AppDbContext db) : IAdminQueryServ
         AdminPaymentsQuery query,
         CancellationToken cancellationToken = default)
     {
-        var error = ValidatePagination(query) ?? ValidateRange(query.FromUtc, query.ToUtc);
+        var error = ValidateTransactionQuery(query);
+        if (error is null && (query.MinAmount < 0 || query.MaxAmount < 0 || query.MinAmount > query.MaxAmount))
+            error = "Khoảng số tiền không hợp lệ.";
+        if (error is null && query.Status is { } status && !Enum.IsDefined(status))
+            error = "Trạng thái thanh toán không hợp lệ.";
         if (error is not null)
             return Fail<AdminPagedResponse<AdminPaymentSummary>>(error);
 
         var payments = db.PaymentOrders.AsNoTracking();
+        if (query.MinAmount is { } minAmount)
+            payments = payments.Where(item => item.Amount >= minAmount);
+        if (query.MaxAmount is { } maxAmount)
+            payments = payments.Where(item => item.Amount <= maxAmount);
+        if (!string.IsNullOrWhiteSpace(query.Username))
+        {
+            var users = TransactionUsers(query.Username);
+            payments = payments.Where(item => users.Contains(item.UserId));
+        }
         if (query.PaymentOrderId is { } orderId)
             payments = payments.Where(item => item.PaymentOrderId == orderId);
         if (!string.IsNullOrWhiteSpace(query.ProviderTransactionId))
@@ -149,13 +169,24 @@ public sealed partial class AdminQueryService(AppDbContext db) : IAdminQueryServ
                     "ProductReference must not exceed 128 characters");
             payments = payments.Where(item => item.ProductReference == product);
         }
+        var byPaidDate = string.Equals(query.DateBy, "paid", StringComparison.OrdinalIgnoreCase);
+        if (byPaidDate)
+            payments = payments.Where(item => item.PaidAtUtc != null &&
+                (item.Status == PaymentOrderStatus.PAID || item.Status == PaymentOrderStatus.FULFILLED) &&
+                (item.FulfillmentKind == PaymentFulfillmentKind.WALLET_CREDIT ||
+                 item.Purpose == nameof(PaymentFulfillmentKind.WALLET_CREDIT)));
         if (query.FromUtc is not null)
-            payments = payments.Where(item => item.CreatedAtUtc >= query.FromUtc.Value);
+            payments = payments.Where(item => (byPaidDate ? item.PaidAtUtc : item.CreatedAtUtc) >= query.FromUtc.Value);
         if (query.ToUtc is not null)
-            payments = payments.Where(item => item.CreatedAtUtc <= query.ToUtc.Value);
+            payments = payments.Where(item => (byPaidDate ? item.PaidAtUtc : item.CreatedAtUtc) <= query.ToUtc.Value);
 
         var projected = payments.Select(item => new AdminPaymentSummary
         {
+            IsWalletTopUp = item.FulfillmentKind == PaymentFulfillmentKind.WALLET_CREDIT ||
+                item.Purpose == nameof(PaymentFulfillmentKind.WALLET_CREDIT),
+            CreditsCredited = item.Fulfillment != null && item.Fulfillment.Kind == PaymentFulfillmentKind.WALLET_CREDIT &&
+                item.Fulfillment.WalletTransaction != null ? item.Fulfillment.WalletTransaction.Amount : null,
+            WalletCreditAmount = item.WalletCreditAmount,
             PaymentOrderId = item.PaymentOrderId,
             UserId = item.UserId,
             Username = item.User.Username,
@@ -170,7 +201,7 @@ public sealed partial class AdminQueryService(AppDbContext db) : IAdminQueryServ
             FulfilledAtUtc = item.FulfilledAtUtc
         });
         return await PageAsync(
-            projected.OrderByDescending(item => item.CreatedAtUtc)
+            projected.OrderByDescending(item => byPaidDate ? item.PaidAtUtc : item.CreatedAtUtc)
                 .ThenByDescending(item => item.PaymentOrderId),
             query, "Admin payments retrieved", cancellationToken);
     }
@@ -193,6 +224,7 @@ public sealed partial class AdminQueryService(AppDbContext db) : IAdminQueryServ
                 ProviderTransactionId = item.ProviderTransactionId,
                 ProductReference = item.ProductReference,
                 Purpose = item.Purpose,
+                WalletCreditAmount = item.WalletCreditAmount,
                 Amount = item.Amount,
                 Currency = item.Currency,
                 Status = item.Status,
@@ -274,11 +306,38 @@ public sealed partial class AdminQueryService(AppDbContext db) : IAdminQueryServ
             AdminWalletTransactionsQuery query,
             CancellationToken cancellationToken = default)
     {
-        var error = ValidatePagination(query) ?? ValidateRange(query.FromUtc, query.ToUtc);
+        var error = ValidateTransactionQuery(query);
+        if (error is null && query.MinAmount > query.MaxAmount)
+            error = "Khoảng thay đổi số dư không hợp lệ.";
+        if (error is null && (query.MinBalance < 0 || query.MaxBalance < 0 || query.MinBalance > query.MaxBalance))
+            error = "Khoảng số dư sau giao dịch không hợp lệ.";
+        if (error is null && (query.Direction is { } direction && !Enum.IsDefined(direction) ||
+            query.Type is { } type && !Enum.IsDefined(type)))
+            error = "Loại giao dịch hoặc chiều giao dịch không hợp lệ.";
         if (error is not null)
             return Fail<AdminPagedResponse<AdminWalletTransactionResponse>>(error);
 
         var transactions = WalletTransactions();
+        if (!string.IsNullOrWhiteSpace(query.Username))
+        {
+            var users = TransactionUsers(query.Username);
+            transactions = transactions.Where(item => users.Contains(item.UserId));
+        }
+        transactions = query.Direction switch
+        {
+            AdminWalletAmountDirection.Credit => transactions.Where(item => item.Amount > 0),
+            AdminWalletAmountDirection.Debit => transactions.Where(item => item.Amount < 0),
+            AdminWalletAmountDirection.Unchanged => transactions.Where(item => item.Amount == 0),
+            _ => transactions
+        };
+        if (query.MinAmount is { } minAmount)
+            transactions = transactions.Where(item => item.Amount >= minAmount);
+        if (query.MaxAmount is { } maxAmount)
+            transactions = transactions.Where(item => item.Amount <= maxAmount);
+        if (query.MinBalance is { } minBalance)
+            transactions = transactions.Where(item => item.BalanceAfter >= minBalance);
+        if (query.MaxBalance is { } maxBalance)
+            transactions = transactions.Where(item => item.BalanceAfter <= maxBalance);
         if (query.UserId is not null)
             transactions = transactions.Where(item => item.UserId == query.UserId.Value);
         if (query.Type is not null)
@@ -299,11 +358,34 @@ public sealed partial class AdminQueryService(AppDbContext db) : IAdminQueryServ
         AdminPurchasesQuery query,
         CancellationToken cancellationToken = default)
     {
-        var error = ValidatePagination(query) ?? ValidateRange(query.FromUtc, query.ToUtc);
+        var error = ValidateTransactionQuery(query);
+        if (error is null && (query.MinPrice < 0 || query.MaxPrice < 0 || query.MinPrice > query.MaxPrice))
+            error = "Khoảng giá mua không hợp lệ.";
+        if (error is null && (query.ItemName?.Trim().Length > 128 || query.Category?.Trim().Length > 50))
+            error = "Tên hoặc danh mục vật phẩm vượt quá độ dài cho phép.";
         if (error is not null)
             return Fail<AdminPagedResponse<AdminPurchaseResponse>>(error);
 
         var purchases = db.PurchaseTransactions.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(query.Username))
+        {
+            var users = TransactionUsers(query.Username);
+            purchases = purchases.Where(item => users.Contains(item.UserId));
+        }
+        if (!string.IsNullOrWhiteSpace(query.ItemName))
+        {
+            var itemName = query.ItemName.Trim().ToLowerInvariant();
+            purchases = purchases.Where(item => item.ShopItem.ItemName.ToLower().Contains(itemName));
+        }
+        if (!string.IsNullOrWhiteSpace(query.Category))
+        {
+            var category = query.Category.Trim().ToUpperInvariant();
+            purchases = purchases.Where(item => item.ShopItem.Category == category);
+        }
+        if (query.MinPrice is { } minPrice)
+            purchases = purchases.Where(item => item.PriceAtPurchase >= minPrice);
+        if (query.MaxPrice is { } maxPrice)
+            purchases = purchases.Where(item => item.PriceAtPurchase <= maxPrice);
         if (query.UserId is not null)
             purchases = purchases.Where(item => item.UserId == query.UserId.Value);
         if (query.ShopItemId is not null)
@@ -349,6 +431,9 @@ public sealed partial class AdminQueryService(AppDbContext db) : IAdminQueryServ
                 ErrorCodes.TokenInvalid);
         }
 
+        if (request.RequestId == Guid.Empty)
+            return Fail<AdminGrantCreditsResponse>("Mã yêu cầu không hợp lệ.");
+
         if (request.Amount is < 1 or > maximumGrant)
         {
             return ServiceResult<AdminGrantCreditsResponse>.Failure(
@@ -386,6 +471,18 @@ public sealed partial class AdminQueryService(AppDbContext db) : IAdminQueryServ
         // the current transaction instead of a stale first-level cache entry.
         await db.Entry(wallet).ReloadAsync(cancellationToken);
 
+        var description = $"Admin credit grant: {reason}";
+        if (request.RequestId is { } requestId)
+        {
+            var existing = await db.WalletTransactions.AsNoTracking().SingleOrDefaultAsync(item =>
+                item.WalletId == wallet.Id && item.Type == WalletTransactionType.ADMIN_GRANT && item.ReferenceId == requestId,
+                cancellationToken);
+            if (existing is not null)
+                return existing.ActorAdminUserId == adminId && existing.Amount == request.Amount && existing.Description == description
+                    ? Receipt(existing)
+                    : ServiceResult<AdminGrantCreditsResponse>.Failure("Yêu cầu cấp Credits đã được dùng.", ErrorCodes.Conflict);
+        }
+
         if (wallet.Balance > int.MaxValue - request.Amount)
         {
             return ServiceResult<AdminGrantCreditsResponse>.Failure(
@@ -399,12 +496,6 @@ public sealed partial class AdminQueryService(AppDbContext db) : IAdminQueryServ
         var balanceAfter =
             balanceBefore + request.Amount;
 
-        var transactionId =
-            Guid.NewGuid();
-
-        var reference =
-            Guid.NewGuid();
-
         var now =
             DateTime.UtcNow;
 
@@ -414,39 +505,38 @@ public sealed partial class AdminQueryService(AppDbContext db) : IAdminQueryServ
         wallet.UpdatedAt =
             now;
 
-        db.WalletTransactions.Add(
-            new WalletTransaction
-            {
-                Id = transactionId,
-                WalletId = wallet.Id,
-                Type = WalletTransactionType.ADMIN_GRANT,
-                ActorAdminUserId = adminId,
-                Amount = request.Amount,
-                BalanceBefore = balanceBefore,
-                BalanceAfter = balanceAfter,
-                ReferenceId = reference,
-                Description =
-                    string.IsNullOrWhiteSpace(reason)
-                        ? "Admin credit grant"
-                        : $"Admin credit grant: {reason}",
-                CreatedAtUtc = now
-            });
+        var grant = new WalletTransaction
+        {
+            Id = Guid.NewGuid(),
+            WalletId = wallet.Id,
+            Type = WalletTransactionType.ADMIN_GRANT,
+            ActorAdminUserId = adminId,
+            Amount = request.Amount,
+            BalanceBefore = balanceBefore,
+            BalanceAfter = balanceAfter,
+            ReferenceId = request.RequestId ?? Guid.NewGuid(),
+            Description = description,
+            CreatedAtUtc = now
+        };
+        db.WalletTransactions.Add(grant);
 
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        return ServiceResult<AdminGrantCreditsResponse>.Success(
+        return Receipt(grant);
+
+        ServiceResult<AdminGrantCreditsResponse> Receipt(WalletTransaction entry) => ServiceResult<AdminGrantCreditsResponse>.Success(
             new AdminGrantCreditsResponse
             {
                 ActorAdminUserId = adminId,
                 UserId = userId,
-                TransactionId = transactionId,
-                Reference = reference,
-                Amount = request.Amount,
-                BalanceBefore = balanceBefore,
-                BalanceAfter = balanceAfter,
+                TransactionId = entry.Id,
+                Reference = entry.ReferenceId,
+                Amount = entry.Amount,
+                BalanceBefore = entry.BalanceBefore,
+                BalanceAfter = entry.BalanceAfter,
                 Reason = reason,
-                CreatedAtUtc = now
+                CreatedAtUtc = entry.CreatedAtUtc
             },
             "Credits granted");
     }
@@ -514,6 +604,18 @@ public sealed partial class AdminQueryService(AppDbContext db) : IAdminQueryServ
             ? "Requested page is outside the supported pagination range"
             : null;
     }
+
+    private IQueryable<Guid> TransactionUsers(string search)
+    {
+        var name = search.Trim().ToLowerInvariant();
+        return db.Users.Where(user => user.Username.ToLower().Contains(name) ||
+            (user.PlayerProfile != null && user.PlayerProfile.DisplayName.ToLower().Contains(name)))
+            .Select(user => user.Id);
+    }
+
+    private static string? ValidateTransactionQuery(AdminTransactionQuery query) =>
+        ValidatePagination(query) ?? ValidateRange(query.FromUtc, query.ToUtc) ??
+        (query.Username?.Trim().Length > 64 ? "Tên người dùng chỉ được tối đa 64 ký tự." : null);
 
     private static string? ValidateRange(DateTime? fromUtc, DateTime? toUtc) =>
         fromUtc is not null && toUtc is not null && fromUtc > toUtc

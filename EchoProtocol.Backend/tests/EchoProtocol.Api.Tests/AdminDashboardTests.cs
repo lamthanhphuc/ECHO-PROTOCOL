@@ -66,6 +66,8 @@ public sealed class AdminDashboardTests
         Assert.Equal(4, result.RegisteredPlayers);
         Assert.Equal(2, result.RecentRooms.Count);
         Assert.Equal("live-room", result.RecentRooms[0].FusionSessionName);
+        Assert.True(result.RecentRooms[0].MatchInProgress);
+        Assert.False(result.RecentRooms[1].MatchInProgress);
 
         var users = new AdminQueryService(db);
         var online = await users.GetUsersAsync(new AdminUsersQuery { OnlineEstimateOnly = true });
@@ -81,5 +83,11 @@ public sealed class AdminDashboardTests
         var missed = Assert.IsType<OkObjectResult>(await controller.MatchLogs(
             new AdminMatchesQuery { ActiveRoomOnly = true, RoomCode = "stale" }, db, default));
         Assert.Empty(Assert.IsType<ApiResponse<AdminPagedResponse<AdminMatchResponse>>>(missed.Value).Data!.Items);
+
+        var live = Assert.IsType<OkObjectResult>(await controller.MatchLogs(
+            new AdminMatchesQuery { LiveOnly = true, Status = MatchAuthorityStatus.InMatch }, db, default));
+        var livePage = Assert.IsType<ApiResponse<AdminPagedResponse<AdminMatchResponse>>>(live.Value).Data!;
+        Assert.Equal(result.ActiveMatches, livePage.TotalItems);
+        Assert.Equal(matchId, Assert.Single(livePage.Items).MatchId);
     }
 }

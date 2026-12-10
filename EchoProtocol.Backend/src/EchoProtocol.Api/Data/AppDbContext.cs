@@ -384,6 +384,7 @@ public class AppDbContext : DbContext
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Action).IsRequired().HasMaxLength(20);
             entity.Property(e => e.Reason).IsRequired().HasMaxLength(500);
+            entity.HasIndex(e => new { e.Action, e.CreatedAtUtc, e.Id });
             entity.HasIndex(e => new { e.TargetId, e.CreatedAtUtc });
             entity.HasIndex(e => new { e.TargetId, e.TargetUserId, e.Action }).IsUnique()
                 .HasFilter("\"Action\" = 'KICK_PLAYER'");

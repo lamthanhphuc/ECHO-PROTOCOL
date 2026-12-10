@@ -101,6 +101,8 @@ public sealed partial class EconomyAdminService(AppDbContext db, TimeProvider cl
             return Fail("Invalid reward policy", ErrorCodes.ValidationError);
         if (rewards.PolicyKey == "REWARD_V2" && !rewards.HasValidV2Settings())
             return Fail("Invalid V2 reward settings", ErrorCodes.ValidationError);
+        if (rewards.AuditReason?.Length > 500)
+            return Fail("Lý do dài tối đa 500 ký tự.", ErrorCodes.ValidationError);
         var expectedEffectiveAtUtc = rewards.EffectiveAtUtc;
         if (rewards.PolicyKey == "REWARD_V3" && !rewards.HasValidV3Settings())
             return ServiceResult<object>.Failure("Invalid V3 reward configuration", ErrorCodes.ValidationError);
@@ -128,7 +130,20 @@ public sealed partial class EconomyAdminService(AppDbContext db, TimeProvider cl
                 match.RewardConfigurationJson = snapshot;
             }
         }
-        rewards.EffectiveAtUtc = clock.GetUtcNow().UtcDateTime;
+        var before = RewardHistorySnapshot(current ?? new RewardConfiguration { PolicyKey = RewardPolicyV3.PolicyVersion });
+        // PostgreSQL stores microseconds. Use the persisted precision in the response and concurrency check.
+        const long ticksPerMicrosecond = TimeSpan.TicksPerMicrosecond;
+        var nowTicks = clock.GetUtcNow().UtcDateTime.Ticks;
+        var storedTicks = nowTicks - nowTicks % ticksPerMicrosecond;
+        if (current != null)
+        {
+            var previousTicks = current.EffectiveAtUtc.Ticks;
+            storedTicks = Math.Max(storedTicks, previousTicks - previousTicks % ticksPerMicrosecond + ticksPerMicrosecond);
+        }
+        rewards.EffectiveAtUtc = new DateTime(storedTicks, DateTimeKind.Utc);
+        RecordEconomyChange(admin, rewards.Id, "REWARD_SAVE", rewards.EffectiveAtUtc,
+            before, RewardHistorySnapshot(rewards), rewards.AuditReason);
+        rewards.AuditReason = null;
         if (current == null) db.RewardConfigurations.Add(rewards);
         else db.Entry(current).CurrentValues.SetValues(rewards);
         try

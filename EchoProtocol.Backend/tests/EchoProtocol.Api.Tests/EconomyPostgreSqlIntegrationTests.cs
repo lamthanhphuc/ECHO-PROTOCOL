@@ -3,6 +3,7 @@ using System.Text.Json;
 using EchoProtocol.Api.Common;
 using EchoProtocol.Api.Controllers;
 using EchoProtocol.Api.DTOs.Shop;
+using EchoProtocol.Api.DTOs.MatchAuthority;
 using EchoProtocol.Api.DTOs.Inventory;
 using EchoProtocol.Api.Enums;
 using Microsoft.AspNetCore.Http;
@@ -10,17 +11,257 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using EchoProtocol.Api.Configurations;
 using EchoProtocol.Api.DTOs.Payments;
+using EchoProtocol.Api.DTOs.Admin;
 using EchoProtocol.Api.DTOs.Player;
 using EchoProtocol.Api.Entities;
 using EchoProtocol.Api.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using MongoDB.Driver;
 using Xunit;
 
 namespace EchoProtocol.Api.Tests;
 
 public sealed partial class MatchResultPostgreSqlIntegrationTests
 {
+    [Fact, Trait("Category", "M4PostgreSqlIntegration")]
+    public async Task AdminProfileJobsListsOnlyFailuresAndExpiredClaimsWithAccuratePagination()
+    {
+        await using var scope = await PostgresScope.CreateAsync();
+        var seed = await scope.SeedRewardMatchAsync();
+        await using var db = scope.CreateDbContext();
+        var otherId = Guid.NewGuid();
+        db.MatchProfileProcessingJobs.AddRange(
+            new MatchProfileProcessingJob { MatchId = otherId, Status = "FAILED", Attempts = 21,
+                LastError = "DbUpdateException", NextAttemptAtUtc = Now.UtcDateTime },
+            new MatchProfileProcessingJob { MatchId = seed.MatchId, Status = "FAILED", Attempts = 20,
+                LastError = "TERMINAL_TELEMETRY_MISSING", NextAttemptAtUtc = Now.UtcDateTime },
+            new MatchProfileProcessingJob { MatchId = Guid.NewGuid(), Status = "PROCESSING", Attempts = 3,
+                LeaseExpiresAtUtc = Now.AddMinutes(-1).UtcDateTime, NextAttemptAtUtc = Now.UtcDateTime },
+            new MatchProfileProcessingJob { MatchId = Guid.NewGuid(), Status = "PROCESSING", Attempts = 2,
+                LeaseExpiresAtUtc = Now.AddMinutes(1).UtcDateTime, NextAttemptAtUtc = Now.UtcDateTime },
+            new MatchProfileProcessingJob { MatchId = Guid.NewGuid(), Status = "PENDING", Attempts = 1, NextAttemptAtUtc = Now.UtcDateTime });
+        await db.SaveChangesAsync();
+        var controller = new AdminController(new AdminQueryService(db), NullLogger<AdminController>.Instance);
+        var clock = new FixedTimeProvider(Now);
+        var first = await controller.ProfileJobs(new AdminProfileJobsQuery { PageSize = 1 }, db, clock, default);
+        var page = Assert.IsType<ApiResponse<AdminProfileJobsResponse>>(Assert.IsType<OkObjectResult>(first).Value).Data!;
+        Assert.Equal(3, page.TotalItems);
+        Assert.Equal(3, page.TotalPages);
+        Assert.Contains("other", page.Reasons);
+        Assert.DoesNotContain("DbUpdateException", page.Reasons);
+        Assert.Equal(seed.MatchId, Assert.Single(page.Items).MatchId);
+
+        var expired = await controller.ProfileJobs(new AdminProfileJobsQuery { Status = "expired" }, db, clock, default);
+        var expiredJob = Assert.Single(Assert.IsType<ApiResponse<AdminProfileJobsResponse>>(
+            Assert.IsType<OkObjectResult>(expired).Value).Data!.Items);
+        Assert.Equal("EXPIRED", expiredJob.Status);
+        Assert.False(expiredJob.HasMatch);
+
+        var filtered = await controller.ProfileJobs(new AdminProfileJobsQuery
+            { Status = "failed", MinAttempts = 20, Reason = "TERMINAL_TELEMETRY_MISSING" }, db, clock, default);
+        Assert.Equal(seed.MatchId, Assert.Single(Assert.IsType<ApiResponse<AdminProfileJobsResponse>>(
+            Assert.IsType<OkObjectResult>(filtered).Value).Data!.Items).MatchId);
+        var other = await controller.ProfileJobs(new AdminProfileJobsQuery { Reason = "other", MinAttempts = 20 }, db, clock, default);
+        var otherJob = Assert.Single(Assert.IsType<ApiResponse<AdminProfileJobsResponse>>(
+            Assert.IsType<OkObjectResult>(other).Value).Data!.Items);
+        Assert.Equal(otherId, otherJob.MatchId);
+        Assert.Equal(5, await db.MatchProfileProcessingJobs.CountAsync());
+    }
+
+    [Fact, Trait("Category", "M4PostgreSqlIntegration")]
+    public async Task AdminRoomClosurePreservesHistoryAndRejectsInactiveMatchActions()
+    {
+        await using var scope = await PostgresScope.CreateAsync();
+        var seed = await scope.SeedMatchAsync();
+        await using var db = scope.CreateDbContext();
+        var now = DateTime.UtcNow;
+        var admin = new User
+        {
+            Id = Guid.NewGuid(), Username = "room-admin", Email = "room-admin@example.test", PasswordHash = "fixture",
+            Role = UserRole.ADMIN, Status = UserStatus.ACTIVE, CreatedAt = now, UpdatedAt = now
+        };
+        var match = await db.MatchAuthorityBindings.SingleAsync(item => item.MatchId == seed.MatchId);
+        var room = new RoomSession
+        {
+            Id = Guid.NewGuid(), CreateRequestId = Guid.NewGuid(), HostUserId = seed.HostId,
+            FusionSessionName = match.FusionSessionName!, Region = "auto", CreatedAtUtc = now,
+            ActivatedAtUtc = now, LeaseExpiresAtUtc = now.AddMinutes(10)
+        };
+        db.AddRange(admin, room);
+        await db.SaveChangesAsync();
+        match.RoomSessionId = room.Id;
+        room.CurrentMatchId = match.MatchId;
+        room.MatchPublished = true;
+        await db.SaveChangesAsync();
+
+        var rooms = new RoomSessionService(db);
+        var controller = new AdminController(new AdminQueryService(db), NullLogger<AdminController>.Instance);
+        Assert.True((await rooms.GetForAdminAsync(admin.Id, room.Id, default)).Data!.MatchInProgress);
+        Assert.True((await MatchDetail()).IsLive);
+        var moderation = new AdminModerationService(db);
+        const string reason = "Stop this inactive room from a stale screen";
+        match.LeaseExpiresAtUtc = now.AddMinutes(-1);
+        await db.SaveChangesAsync();
+
+        Assert.False((await MatchDetail()).IsLive);
+        var list = Assert.IsType<OkObjectResult>(await controller.MatchLogs(new AdminMatchesQuery { Statuses = "InMatch" }, db, default));
+        Assert.Empty(Assert.IsType<ApiResponse<AdminPagedResponse<AdminMatchResponse>>>(list.Value).Data!.Items);
+        Assert.Equal(ErrorCodes.Conflict, (await moderation.ApplyAsync(admin.Id, match.MatchId, "STOP_MATCH", reason, default)).ErrorCode);
+        Assert.Equal(ErrorCodes.Conflict, (await moderation.KickPlayerAsync(admin.Id, match.MatchId, seed.PlayerId,
+            Guid.NewGuid(), reason, default)).ErrorCode);
+
+        room.LeaseExpiresAtUtc = now.AddMinutes(-1);
+        await db.SaveChangesAsync();
+        var closeRequest = new CloseRoomRequest(Guid.NewGuid(), reason);
+        Assert.Equal(ErrorCodes.Conflict, (await rooms.CloseAsync(admin.Id, room.Id, closeRequest, default)).ErrorCode);
+        Assert.Null((await rooms.GetForAdminAsync(admin.Id, room.Id, default)).Data!.ClosedAtUtc);
+
+        var naturalClose = Now.UtcDateTime;
+        room.ClosedAtUtc = naturalClose;
+        room.CloseReason = "ROOM_LEASE_EXPIRED";
+        await db.SaveChangesAsync();
+        Assert.Equal(ErrorCodes.Conflict, (await rooms.CloseAsync(admin.Id, room.Id, closeRequest, default)).ErrorCode);
+        var closed = (await rooms.GetForAdminAsync(admin.Id, room.Id, default)).Data!;
+        Assert.Equal(naturalClose, closed.ClosedAtUtc);
+        Assert.Equal("ROOM_LEASE_EXPIRED", closed.CloseReason);
+        Assert.False(closed.AdminCloseRequested);
+        Assert.Empty(await db.AdminModerationActions.ToArrayAsync());
+
+        async Task<AdminMatchResponse> MatchDetail()
+        {
+            var response = Assert.IsType<OkObjectResult>(await controller.MatchDetail(match.MatchId, db, default));
+            return Assert.IsType<ApiResponse<AdminMatchDetailResponse>>(response.Value).Data!.Match;
+        }
+    }
+
+    [Fact, Trait("Category", "M4PostgreSqlIntegration")]
+    public async Task ConcurrentCreditGrantRetriesReturnTheSameReceipt()
+    {
+        await using var scope = await PostgresScope.CreateAsync();
+        var seed = await scope.SeedRewardMatchAsync();
+        await using var first = scope.CreateDbContext();
+        await using var second = scope.CreateDbContext();
+        var wallet = await first.Wallets.AsNoTracking().SingleAsync(item => item.UserId == seed.PlayerId);
+        var admin = new User
+        {
+            Id = Guid.NewGuid(), Username = "grant-admin", Email = "grant-admin@example.test", PasswordHash = "fixture",
+            Role = UserRole.ADMIN, Status = UserStatus.ACTIVE, CreatedAt = Now.UtcDateTime, UpdatedAt = Now.UtcDateTime
+        };
+        first.Users.Add(admin);
+        await first.SaveChangesAsync();
+
+        var requestId = Guid.NewGuid();
+        var request = new AdminGrantCreditsRequest { RequestId = requestId, Amount = 25, Reason = "Support adjustment" };
+        var grants = await Task.WhenAll(
+            new AdminQueryService(first).GrantCreditsAsync(admin.Id, seed.PlayerId, request),
+            new AdminQueryService(second).GrantCreditsAsync(admin.Id, seed.PlayerId, request));
+        Assert.All(grants, grant => Assert.True(grant.IsSuccess, grant.Message));
+        Assert.Equal(grants[0].Data!.TransactionId, grants[1].Data!.TransactionId);
+        Assert.Equal(wallet.Balance, grants[1].Data!.BalanceBefore);
+        Assert.Equal(wallet.Balance + 25, grants[1].Data!.BalanceAfter);
+
+        var conflict = await new AdminQueryService(first).GrantCreditsAsync(admin.Id, seed.PlayerId,
+            new AdminGrantCreditsRequest { RequestId = requestId, Amount = 26, Reason = request.Reason });
+        Assert.Equal(ErrorCodes.Conflict, conflict.ErrorCode);
+
+        await using var verify = scope.CreateDbContext();
+        var updated = await verify.Wallets.AsNoTracking().SingleAsync(item => item.Id == wallet.Id);
+        Assert.Equal(wallet.Balance + 25, updated.Balance);
+        var entry = await verify.WalletTransactions.AsNoTracking().SingleAsync(item => item.WalletId == wallet.Id &&
+            item.Type == WalletTransactionType.ADMIN_GRANT && item.ReferenceId == requestId);
+        Assert.Equal(grants[0].Data!.TransactionId, entry.Id);
+    }
+
+    [Fact, Trait("Category", "M4PostgreSqlIntegration")]
+    public async Task ShopImageCanBeReplacedAndRestoredForTheSameItem()
+    {
+        await using var scope = await PostgresScope.CreateAsync();
+        await using var db = scope.CreateDbContext();
+        var item = new ShopItem { ItemId = Guid.NewGuid(), ItemName = "Scanner test", Category = "TEAM_TOOL",
+            Price = 25, RequiredLevel = 1, CreatedAtUtc = Now.UtcDateTime, UpdatedAtUtc = Now.UtcDateTime };
+        db.ShopItems.Add(item);
+        await db.SaveChangesAsync();
+        const string webp = "UklGRmQAAABXRUJQVlA4WAoAAAAQAAAAPwAAPwAAQUxQSA8AAAABBxAREQASwv/3WkT/Uz8AVlA4IC4AAACQAwCdASpAAEAAPm02mEkkIyKhIggAgA2JaQAAEDdTUAV4hbkAAP77nMAAAAAA";
+        var client = new MongoClient(RequiredLocalMongoUri());
+        var database = "shop_image_" + Guid.NewGuid().ToString("N");
+        try
+        {
+            var controller = new ShopImageController(client.GetDatabase(database), db);
+            Assert.IsType<NotFoundResult>(await controller.Get(item.ItemId, default));
+            Assert.IsType<NotFoundObjectResult>(await controller.Save(Guid.NewGuid(), new(webp), default));
+            Assert.IsType<BadRequestObjectResult>(await controller.Save(item.ItemId, new("abc"), default));
+            Assert.IsType<OkObjectResult>(await controller.Save(item.ItemId, new(webp), default));
+            var saved = Assert.IsType<OkObjectResult>(await controller.Get(item.ItemId, default));
+            Assert.Equal(webp, JsonSerializer.SerializeToElement(saved.Value).GetProperty("Data").GetProperty("Image").GetString());
+            Assert.IsType<OkObjectResult>(await controller.Save(item.ItemId, new(null), default));
+            Assert.IsType<NotFoundResult>(await controller.Get(item.ItemId, default));
+        }
+        finally { await client.DropDatabaseAsync(database); }
+    }
+
+    [Fact, Trait("Category", "M4PostgreSqlIntegration")]
+    public async Task FinanceUsesConfirmedPaymentsAndActualWalletCreditsWithoutCountingGifts()
+    {
+        await using var scope = await PostgresScope.CreateAsync();
+        var seed = await scope.SeedRewardMatchAsync();
+        await using var db = scope.CreateDbContext();
+        var now = Now.UtcDateTime;
+        var paidAt = now.AddMinutes(-1);
+        PaymentOrder Order(Guid user, string key, int amount, int credits, PaymentOrderStatus status) => new()
+        {
+            PaymentOrderId = Guid.NewGuid(), UserId = user, Provider = "PAYOS", Purpose = "WALLET_CREDIT",
+            ProviderOrderId = key, ProviderTransactionId = status == PaymentOrderStatus.PAID ? key : null,
+            ProductReference = "FINANCE_CREDIT", Amount = amount, Currency = "VND", Status = status,
+            FulfillmentKind = PaymentFulfillmentKind.WALLET_CREDIT, WalletCreditAmount = credits,
+            IdempotencyKey = key, RequestFingerprint = new string('b', 64), CreatedAtUtc = now.AddDays(-10),
+            PaidAtUtc = status == PaymentOrderStatus.PAID ? paidAt : null, UpdatedAtUtc = paidAt
+        };
+        var credited = Order(seed.PlayerId, "finance-credited", 20000, 500, PaymentOrderStatus.PAID);
+        var pending = Order(seed.HostId, "finance-paid", 30000, 750, PaymentOrderStatus.PAID);
+        var unpaid = Order(seed.PlayerId, "finance-unpaid", 50000, 1000, PaymentOrderStatus.PENDING_PAYMENT);
+        var item = new ShopItem { ItemId = Guid.NewGuid(), ItemName = "Shop report item", Category = "CHARACTER",
+            Price = 25, RequiredLevel = 1, IsActive = true, CreatedAtUtc = paidAt, UpdatedAtUtc = paidAt };
+        db.PaymentOrders.AddRange(credited, pending, unpaid);
+        db.ShopItems.Add(item);
+        await db.SaveChangesAsync();
+        var clock = new FixedTimeProvider(Now);
+        var grant = await new PaymentFulfillmentService(db, Options.Create(new PaymentCatalogSettings()), clock)
+            .FulfillAsync(credited.PaymentOrderId);
+        Assert.True(grant.IsSuccess, grant.Message);
+        var purchase = await new PurchaseService(db, clock).PurchaseAsync(seed.HostId,
+            new PurchaseRequest { ItemId = item.ItemId, IdempotencyKey = "finance-purchase", ExpectedPrice = 25 });
+        Assert.True(purchase.IsSuccess, purchase.Message);
+        var playerWallet = await db.Wallets.SingleAsync(wallet => wallet.UserId == seed.PlayerId);
+        db.WalletTransactions.Add(new WalletTransaction {
+            Id = Guid.NewGuid(), WalletId = playerWallet.Id, Type = WalletTransactionType.EVENT_GIFT,
+            Amount = 40, BalanceBefore = playerWallet.Balance, BalanceAfter = playerWallet.Balance + 40,
+            ReferenceId = Guid.NewGuid(), Description = "Fixture event gift", CreatedAtUtc = now
+        });
+        playerWallet.Balance += 40;
+        await db.SaveChangesAsync();
+
+        var query = new AdminQueryService(db);
+        var paid = await query.GetPaymentsAsync(new AdminPaymentsQuery { DateBy = "paid", FromUtc = now.AddHours(-1) });
+        Assert.True(paid.IsSuccess, paid.Message);
+        Assert.Equal(2, paid.Data!.TotalItems);
+        Assert.Equal(500, paid.Data.Items.Single(row => row.PaymentOrderId == credited.PaymentOrderId).CreditsCredited);
+        var pendingRow = paid.Data.Items.Single(row => row.PaymentOrderId == pending.PaymentOrderId);
+        Assert.Null(pendingRow.CreditsCredited);
+        Assert.Equal(750, pendingRow.WalletCreditAmount);
+        var detail = await query.GetPaymentAsync(pending.PaymentOrderId);
+        Assert.Equal(750, detail.Data!.Order.WalletCreditAmount);
+
+        var report = JsonSerializer.SerializeToElement(await AdminFinanceReport.GetAsync(db, now, 7, null, default));
+        var total = Assert.Single(report.GetProperty("paidTotals").EnumerateArray());
+        Assert.Equal(50000m, total.GetProperty("Amount").GetDecimal());
+        Assert.Equal(500, report.GetProperty("creditsAdded").GetInt64());
+        Assert.Equal(25, report.GetProperty("creditsSpent").GetInt64());
+        Assert.Equal(1, report.GetProperty("awaitingCreditsCount").GetInt32());
+        Assert.Equal(seed.PlayerId, Assert.Single(report.GetProperty("withoutPurchase").EnumerateArray()).GetProperty("UserId").GetGuid());
+        Assert.Equal(item.ItemId, Assert.Single(report.GetProperty("topItems").EnumerateArray()).GetProperty("ItemId").GetGuid());
+    }
+
     [Fact, Trait("Category", "M4PostgreSqlIntegration")]
     public async Task ShopPromotionUsesOneWindowAndPreservesTheOriginalPriceInTheReceipt()
     {

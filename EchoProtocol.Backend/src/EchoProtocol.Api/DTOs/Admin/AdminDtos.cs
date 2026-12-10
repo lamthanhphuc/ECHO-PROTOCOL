@@ -12,42 +12,64 @@ public sealed class AdminUsersQuery : AdminPagedQuery
 {
     public bool OnlineEstimateOnly { get; set; }
     public string? Search { get; set; }
+    public UserRole? Role { get; set; }
+    public UserStatus? Status { get; set; }
 }
 
-public sealed class AdminPaymentsQuery : AdminPagedQuery
+public abstract class AdminTransactionQuery : AdminPagedQuery
+{
+    public Guid? UserId { get; set; }
+    public string? Username { get; set; }
+    public DateTime? FromUtc { get; set; }
+    public DateTime? ToUtc { get; set; }
+}
+
+public sealed class AdminPaymentsQuery : AdminTransactionQuery
 {
     public PaymentOrderStatus? Status { get; set; }
     public Guid? PaymentOrderId { get; set; }
     public string? ProviderTransactionId { get; set; }
+    public string? DateBy { get; set; }
     public string? Provider { get; set; }
-    public Guid? UserId { get; set; }
     public string? ProductReference { get; set; }
-    public DateTime? FromUtc { get; set; }
-    public DateTime? ToUtc { get; set; }
+    public decimal? MinAmount { get; set; }
+    public decimal? MaxAmount { get; set; }
 }
 
-public sealed class AdminWalletTransactionsQuery : AdminPagedQuery
+public enum AdminWalletAmountDirection
 {
-    public Guid? UserId { get; set; }
+    Credit,
+    Debit,
+    Unchanged
+}
+
+public sealed class AdminWalletTransactionsQuery : AdminTransactionQuery
+{
     public WalletTransactionType? Type { get; set; }
     public Guid? Reference { get; set; }
-    public DateTime? FromUtc { get; set; }
-    public DateTime? ToUtc { get; set; }
+    public AdminWalletAmountDirection? Direction { get; set; }
+    public int? MinAmount { get; set; }
+    public int? MaxAmount { get; set; }
+    public int? MinBalance { get; set; }
+    public int? MaxBalance { get; set; }
 }
 
-public sealed class AdminPurchasesQuery : AdminPagedQuery
+public sealed class AdminPurchasesQuery : AdminTransactionQuery
 {
-    public Guid? UserId { get; set; }
     public Guid? ShopItemId { get; set; }
-    public DateTime? FromUtc { get; set; }
-    public DateTime? ToUtc { get; set; }
+    public string? ItemName { get; set; }
+    public string? Category { get; set; }
+    public int? MinPrice { get; set; }
+    public int? MaxPrice { get; set; }
 }
 
 public sealed class AdminMatchesQuery : AdminPagedQuery
 {
     public string? RoomCode { get; set; }
     public bool ActiveRoomOnly { get; set; }
+    public bool LiveOnly { get; set; }
     public Guid? MatchId { get; set; }
+    public Guid? RoomInstanceId { get; set; }
     public Guid? UserId { get; set; }
     public MatchAuthorityStatus? Status { get; set; }
     public bool FlaggedOnly { get; set; }
@@ -64,13 +86,26 @@ public sealed class AdminMatchesQuery : AdminPagedQuery
 
 public sealed record AdminDashboardRoom(Guid RoomInstanceId, string FusionSessionName, string HostUsername,
     Guid? CurrentMatchId, DateTime CreatedAtUtc, DateTime LeaseExpiresAtUtc, DateTime? ActivatedAtUtc,
-    DateTime? ClosedAtUtc);
+    DateTime? ClosedAtUtc, bool MatchInProgress, bool AdminCloseRequested, DateTime? HostExecutedAtUtc);
 
 public sealed record AdminDashboardResponse(DateTime ObservedAtUtc, int OnlinePlayersEstimate,
     int ActiveRooms, int ActiveMatches, int RegisteredPlayers, IReadOnlyList<AdminDashboardRoom> RecentRooms,
     AdminProfileProcessingSummary ProfileProcessing);
 
 public sealed record AdminProfileProcessingSummary(int Pending, int Processing, int ExpiredLeases, int Failed);
+
+public sealed class AdminProfileJobsQuery : AdminPagedQuery
+{
+    public string? Status { get; set; }
+    public string? Reason { get; set; }
+    public int? MinAttempts { get; set; }
+}
+
+public sealed record AdminProfileJobResponse(Guid MatchId, string? RoomCode, string? MapId,
+    DateTime? EndedAtUtc, bool HasMatch, string Status, int Attempts, string LastError);
+
+public sealed record AdminProfileJobsResponse(IReadOnlyList<AdminProfileJobResponse> Items,
+    int Page, int TotalPages, int TotalItems, IReadOnlyList<string> Reasons);
 
 public sealed class AdminMatchResponse
 {
@@ -85,7 +120,11 @@ public sealed class AdminMatchResponse
     public string? MapId { get; init; }
     public string? Difficulty { get; init; }
     public MatchAuthorityStatus Status { get; init; }
+    public bool IsLive { get; init; }
+    public bool WasStopped { get; init; }
     public MatchOutcome? Outcome { get; init; }
+    public int? DurationSeconds { get; init; }
+    public MatchRewardStatus? RewardStatus { get; init; }
     public int PlayerCount { get; init; }
     public int ConnectedCount { get; init; }
     public bool IsFlagged { get; init; }
@@ -122,6 +161,7 @@ public sealed class AdminKickPlayerRequest
 
 public sealed class AdminGrantCreditsRequest
 {
+    public Guid? RequestId { get; init; }
     public int Amount { get; init; }
     public string? Reason { get; init; }
 }
@@ -175,6 +215,9 @@ public sealed class AdminUserResponse
 
 public sealed class AdminPaymentSummary
 {
+    public bool IsWalletTopUp { get; init; }
+    public int? CreditsCredited { get; init; }
+    public int? WalletCreditAmount { get; init; }
     public Guid PaymentOrderId { get; init; }
     public Guid UserId { get; init; }
     public string Username { get; init; } = string.Empty;
@@ -210,6 +253,7 @@ public sealed class AdminPaymentOrderDetail
     public string? ProviderTransactionId { get; init; }
     public string ProductReference { get; init; } = string.Empty;
     public string Purpose { get; init; } = string.Empty;
+    public int? WalletCreditAmount { get; init; }
     public decimal Amount { get; init; }
     public string Currency { get; init; } = string.Empty;
     public PaymentOrderStatus Status { get; init; }

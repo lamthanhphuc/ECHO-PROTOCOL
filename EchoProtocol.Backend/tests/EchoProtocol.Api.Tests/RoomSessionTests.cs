@@ -177,6 +177,10 @@ public sealed class RoomSessionTests
         Assert.False((await rooms.ConfirmPublicationAsync(host, roomId, matchA, default)).IsSuccess);
         var close = new CloseRoomRequest(Guid.NewGuid(), "Admin closed this room");
         Assert.True((await rooms.CloseAsync(admin, roomId, close, default)).IsSuccess);
+        var pendingAdminClose = (await rooms.GetForAdminAsync(admin, roomId, default)).Data!;
+        Assert.True(pendingAdminClose.AdminCloseRequested);
+        Assert.Null(pendingAdminClose.HostExecutedAtUtc);
+        Assert.True(Assert.Single((await rooms.ListForAdminAsync(admin, default)).Data!).AdminCloseRequested);
         Assert.True((await rooms.GetCloseStatusAsync(host, roomId, default)).Data!.Closed);
         Assert.False((await rooms.GetCloseStatusAsync(Guid.NewGuid(), roomId, default)).IsSuccess);
         Assert.False((await rooms.AckCloseAsync(Guid.NewGuid(), roomId, default)).IsSuccess);

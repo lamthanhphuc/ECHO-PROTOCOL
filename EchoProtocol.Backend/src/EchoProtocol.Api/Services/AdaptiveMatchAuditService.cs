@@ -34,7 +34,7 @@ public sealed class AdaptiveMatchAuditService(AppDbContext db, ITelemetryEventRe
     public async Task<ServiceResult<object>> GetAsync(Guid matchId, CancellationToken ct)
     {
         var match = await db.MatchAuthorityBindings.AsNoTracking().Where(x => x.MatchId == matchId)
-            .Select(x => new { x.Status, x.BalanceSource, x.BalanceVersion, x.BalanceHash, x.BalanceBuildVersion, x.MatchDataPolicy }).SingleOrDefaultAsync(ct);
+            .Select(x => new { x.Status, x.BalanceSource, x.BalanceVersion, x.BalanceHash, x.BalanceBuildVersion, x.MatchDataPolicy, x.MatchPurpose }).SingleOrDefaultAsync(ct);
         if (match is null)
             return ServiceResult<object>.Failure("Match was not found", ErrorCodes.NotFound);
         var preMatch = await db.ScenarioDecisions.AsNoTracking().Where(x => x.MatchId == matchId)
@@ -161,7 +161,7 @@ public sealed class AdaptiveMatchAuditService(AppDbContext db, ITelemetryEventRe
             Baseline = match.BalanceSource is null ? null : new
             {
                 Source = match.BalanceSource, Version = match.BalanceVersion,
-                Hash = match.BalanceHash, match.MatchDataPolicy, BuildVersion = match.BalanceBuildVersion
+                Hash = match.BalanceHash, match.MatchDataPolicy, match.MatchPurpose, BuildVersion = match.BalanceBuildVersion
             },
             preMatch, decisions, profile, teamProfile, mayReprocess, evidence, SourceStatus = sourceStatus, HostEvidenceUnavailable = pending && accepted is null
         });

@@ -2123,6 +2123,11 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         {
             Status = PaymentOrderStatus.FULFILLED,
             UserId = seed.UserId,
+            Username = "admin query user",
+            MinAmount = 100,
+            MaxAmount = 100,
+            FromUtc = Now.UtcDateTime,
+            ToUtc = Now.UtcDateTime.AddTicks(10),
             ProductReference = "ADMIN_TEST_PRODUCT",
             PaymentOrderId = seed.PaymentOrderId,
             ProviderTransactionId = $" txn-{seed.PaymentOrderId:N} "
@@ -2137,17 +2142,37 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
             new AdminWalletTransactionsQuery
             {
                 UserId = seed.UserId,
+                Username = "admin-query",
+                Direction = AdminWalletAmountDirection.Credit,
+                MinBalance = 150,
+                MaxBalance = 150,
                 Type = WalletTransactionType.PAYMENT_FULFILLMENT,
                 Reference = seed.PaymentOrderId
             });
         var purchases = await service.GetPurchasesAsync(new AdminPurchasesQuery
         {
             UserId = seed.UserId,
-            ShopItemId = seed.ShopItemId
+            ShopItemId = seed.ShopItemId,
+            Username = "admin-query",
+            MinPrice = 50,
+            MaxPrice = 50
         });
         Assert.Equal(seed.PaymentOrderId, Assert.Single(payments.Data!.Items).PaymentOrderId);
         Assert.Equal(seed.PaymentOrderId, Assert.Single(wallets.Data!.Items).Reference);
         Assert.Equal(seed.ShopItemId, Assert.Single(purchases.Data!.Items).ShopItemId);
+        var walletId = await db.Wallets.Where(wallet => wallet.UserId == seed.UserId).Select(wallet => wallet.Id).SingleAsync();
+        db.WalletTransactions.Add(new WalletTransaction
+        {
+            Id = Guid.NewGuid(), WalletId = walletId, Type = WalletTransactionType.MATCH_REWARD,
+            Amount = 0, BalanceBefore = 150, BalanceAfter = 150, ReferenceId = Guid.NewGuid(),
+            Description = "Match reward (TEST_ONLY_ZERO_V1)", CreatedAtUtc = Now.UtcDateTime.AddSeconds(1)
+        });
+        await db.SaveChangesAsync();
+        var unchanged = await service.GetWalletTransactionsAsync(new AdminWalletTransactionsQuery
+        {
+            Username = "admin query user", Direction = AdminWalletAmountDirection.Unchanged
+        });
+        Assert.Equal(0, Assert.Single(unchanged.Data!.Items).Amount);
     }
 
     [Fact, Trait("Category", "AdminApiPostgreSqlIntegration")]
