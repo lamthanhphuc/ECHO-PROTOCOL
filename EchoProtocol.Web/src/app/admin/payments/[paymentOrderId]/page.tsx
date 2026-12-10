@@ -1,54 +1,137 @@
 import Link from "next/link";
+import { TransactionTabs } from "@/components/admin/transaction-navigation";
+import { notFound } from "next/navigation";
 import { CopyReference } from "@/components/admin/copy-reference";
-import { PageHeader, Panel, StatCard } from "@/components/ui/panel";
+import { PaymentRecoveryButton } from "@/components/admin/payment-recovery-button";
+import { PageHeader, Panel } from "@/components/ui/panel";
 import { StatusBadge, statusLabel } from "@/components/ui/status-badge";
 import { adminApi } from "@/lib/api/server-api";
-import { formatAdminDate as formatDate, formatMoney, formatNumber, paymentProductLabel } from "@/lib/utils/format";
-import { PaymentRecoveryButton } from "@/components/admin/payment-recovery-button";
+import { BackendApiError } from "@/lib/errors";
+import type { SearchParams } from "@/lib/types/common";
+import { formatAdminDate as formatDate, formatMoney, formatNumber, listReturnHref, param, paymentProductLabel, queryString } from "@/lib/utils/format";
 
-export default async function PaymentDetailPage({ params, searchParams }: { params: Promise<{ paymentOrderId: string }>; searchParams: Promise<{ filters?: string }> }) {
-  const { paymentOrderId } = await params;
-  const filters = new URLSearchParams((await searchParams).filters).toString();
-  const detail = await adminApi.payment(paymentOrderId);
-  const order = detail.order;
+const path = "/admin/payments";
+
+export default async function PaymentDetailPage({ params, searchParams }: {
+  params: Promise<{ paymentOrderId: string }>;
+  searchParams: Promise<SearchParams>;
+}) {
+  const [{ paymentOrderId }, query] = await Promise.all([params, searchParams]);
+  const detail = await adminApi.payment(paymentOrderId).catch((error: unknown) => {
+    if (error instanceof BackendApiError && error.status === 404) notFound();
+    throw error;
+  });
+  const { order, fulfillment, walletTransaction, checkout, providerEvents } = detail;
+  const legacyFilters = new URLSearchParams(param(query.filters)).toString();
+  const backHref = listReturnHref(path, query.from || (legacyFilters ? path + "?" + legacyFilters : undefined));
+  const detailHref = path + "/" + order.paymentOrderId + queryString({ from: backHref !== path ? backHref : undefined });
+  const fulfilled = Boolean(fulfillment || order.fulfilledAtUtc || order.status === "FULFILLED");
+  const paid = Boolean(order.paidAtUtc || order.status === "PAID" || fulfilled);
+  const credits = fulfillment ? fulfillment.kind === "WALLET_CREDIT" : order.purpose === "WALLET_CREDIT";
+  const credited = credits ? walletTransaction?.amount ?? order.creditsCredited : null;
+  const fulfillmentStatus = fulfilled ? "Đã hoàn tất"
+    : paid ? (credits ? "Chờ cộng Credits" : "Chờ cấp vật phẩm") : statusLabel(order.status);
+  const walletId = walletTransaction?.transactionId ?? fulfillment?.walletTransactionId;
+  const matchedEvidence = providerEvents.some(event => event.normalizedStatus === "PAID" && event.verificationStatus === "VERIFIED"
+    && event.provider === order.provider && event.providerEventId === order.providerTransactionId
+    && event.amount === order.amount && event.currency === order.currency);
+
   return <>
-    <Link className="mb-4 inline-block admin-link" href={"/admin/payments" + (filters ? "?" + filters : "")}>← Danh sách thanh toán</Link>
-    <PageHeader title="Chi tiết đơn thanh toán" description={paymentProductLabel(order.productReference)} />
-    <div className="grid gap-4 sm:grid-cols-3">
-      <StatCard label="Số tiền" value={formatMoney(order.amount, order.currency)} />
-      <StatCard label="Trạng thái" value={<StatusBadge status={order.status} />} />
-      <StatCard label="Đơn vị thanh toán" value={order.provider} />
-    </div>
-    <div className="mt-5 grid gap-5 xl:grid-cols-2">
-      <Panel><h2 className="mb-4 text-lg text-white">Thông tin đơn hàng</h2><dl className="grid gap-3 text-sm sm:grid-cols-2">
-        <Field label="Người dùng" value={order.displayName ?? order.username} />
-        <Field label="Mã sản phẩm" value={order.productReference} code />
-        <Field label="Mục đích" value={statusLabel(order.purpose)} />
-        <Field label="Mã đơn tại cổng thanh toán" value={order.providerOrderId} code />
-        <Field label="Mã giao dịch tại cổng thanh toán" value={order.providerTransactionId} code />
-        <Field label="Ngày tạo" value={formatDate(order.createdAtUtc)} />
-        <Field label="Ngày cập nhật" value={formatDate(order.updatedAtUtc)} />
-        <Field label="Hết hạn" value={formatDate(order.expiresAtUtc)} />
-        <Field label="Đã thanh toán lúc" value={formatDate(order.paidAtUtc)} />
-        <Field label="Đã cấp xu lúc" value={formatDate(order.fulfilledAtUtc)} />
-      </dl><div className="mt-4"><CopyReference label="Mã đơn thanh toán" value={order.paymentOrderId} /></div></Panel>
-      <Panel><h2 className="mb-4 text-lg text-white">Thanh toán và cấp xu</h2>
-        {detail.checkout ? <dl className="grid gap-3 text-sm sm:grid-cols-2"><Field label="Trạng thái thanh toán" value={statusLabel(detail.checkout.status)} /><Field label="Lần tạo liên kết" value={String(detail.checkout.checkoutSequenceId)} /><Field label="Mã liên kết thanh toán" value={detail.checkout.providerPaymentLinkId} code /><Field label="Liên kết sẵn sàng lúc" value={formatDate(detail.checkout.readyAtUtc)} /></dl> : <p className="muted text-sm">Chưa tạo liên kết thanh toán.</p>}
-        <hr className="my-5 border-[#1d3942]" />
-        {detail.fulfillment ? <dl className="grid gap-3 text-sm sm:grid-cols-2"><Field label="Loại cấp phát" value={statusLabel(detail.fulfillment.kind)} /><Field label="Mã tham chiếu" value={detail.fulfillment.fulfillmentReference} code /><Field label="Mã giao dịch số dư" value={detail.fulfillment.walletTransactionId} code /><Field label="Hoàn tất lúc" value={formatDate(detail.fulfillment.completedAtUtc)} /></dl> : <p className="muted text-sm">Chưa cấp xu hoặc vật phẩm.</p>}
-        {detail.fulfillment?.walletTransactionId && <Link className="mt-3 inline-block admin-link" href={"/admin/wallet-transactions?reference=" + order.paymentOrderId}>Xem giao dịch cộng xu</Link>}
-        {order.status === "PAID" && !detail.fulfillment && <PaymentRecoveryButton orderId={order.paymentOrderId} />}
-      </Panel>
-    </div>
-    <Panel className="mt-5"><h2 className="mb-4 text-lg text-white">Lịch sử xác nhận</h2>
-      {detail.providerEvents.length === 0 ? <p className="muted text-sm">Chưa nhận sự kiện thanh toán.</p> : <ol className="space-y-4 pl-5">
-        {detail.providerEvents.map((event) => <li key={event.paymentProviderEventId} className="relative"><div className="flex flex-wrap items-center gap-3"><StatusBadge status={event.normalizedStatus} /><span className="text-sm">{statusLabel(event.processingOutcome)}</span><span className="muted text-xs">{statusLabel(event.verificationStatus)}</span></div><p className="muted mt-1 text-xs">{formatDate(event.receivedAtUtc)} · {formatMoney(event.amount, event.currency ?? order.currency)}</p></li>)}
-      </ol>}
-      {detail.walletTransaction && <div className="mt-6 rounded border border-emerald-900 bg-emerald-950/10 p-3 text-sm"><p className="text-sm font-semibold">Thay đổi số dư</p><p className="mt-2">{formatNumber(detail.walletTransaction.balanceBefore)} → {formatNumber(detail.walletTransaction.balanceAfter)} ({detail.walletTransaction.amount >= 0 ? "+" : ""}{formatNumber(detail.walletTransaction.amount)})</p></div>}
+    <Link className="mb-4 inline-block admin-link" href={backHref}>← Danh sách thanh toán</Link>
+    <PageHeader title="Chi tiết đơn thanh toán" description={paymentProductLabel(order.productReference,
+      order.walletCreditAmount ?? (credits ? walletTransaction?.amount : null))} />
+    <TransactionTabs active={path} />
+    <Panel className="mb-4">
+      <dl aria-label="Tóm tắt thanh toán" className="grid gap-4 text-sm sm:grid-cols-3">
+        <Field label={paid ? "Số tiền đã trả" : "Số tiền của đơn"}>
+          <span className="text-xl font-semibold">{formatMoney(order.amount, order.currency)}</span>
+        </Field>
+        {credits && <Field label="Credits thực cộng">
+          {credited != null ? <span className="text-xl font-semibold">{formatNumber(credited)} Credits</span>
+            : <span className="muted">{fulfilled ? "Chưa có số liệu" : "Chưa cộng"}</span>}
+        </Field>}
+        <Field label="Trạng thái">
+          <StatusBadge status={fulfilled ? "FULFILLED" : paid ? "FULFILLMENT_PENDING" : order.status} label={fulfillmentStatus} />
+        </Field>
+      </dl>
+      <dl className="mt-4 grid gap-4 border-t border-[var(--line)] pt-4 text-sm sm:grid-cols-3">
+        <Field label="Người dùng"><Link className="admin-link break-words" href={`/admin/users/${order.userId}`}>{order.displayName ?? order.username}</Link></Field>
+        <Field label="Cổng thanh toán">{order.provider}</Field>
+      </dl>
     </Panel>
+
+    <Panel className="mb-4">
+      <h2 className="admin-section-title">Tiến trình thanh toán</h2>
+      <ol className="mt-3 divide-y divide-[var(--line)]">
+        <li className="flex flex-wrap items-center justify-between gap-2 py-3">
+          <div><h3 className="font-semibold">Tạo đơn</h3><p className="muted text-sm">{formatDate(order.createdAtUtc)}</p></div>
+          {order.expiresAtUtc && !paid && <p className="muted text-sm">Hết hạn · {formatDate(order.expiresAtUtc)}</p>}
+        </li>
+        <li className="flex flex-wrap items-center justify-between gap-2 py-3">
+          <div><h3 className="font-semibold">Thanh toán</h3>
+            <p className="muted text-sm">{order.paidAtUtc ? formatDate(order.paidAtUtc) : "Chưa có mốc nhận tiền"}</p></div>
+          <StatusBadge status={paid ? "PAID" : order.status} />
+        </li>
+        <li className="py-3">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h3 className="font-semibold">{credits ? "Cộng Credits vào ví" : "Cấp vật phẩm"}</h3>
+              {(fulfillment?.completedAtUtc || order.fulfilledAtUtc) && <p className="muted text-sm">{formatDate(fulfillment?.completedAtUtc ?? order.fulfilledAtUtc)}</p>}
+            </div>
+            <p className={fulfilled ? "font-medium text-emerald-300" : paid ? "font-medium text-amber-200" : "muted"}>
+              {fulfilled ? (credits ? "Đã cộng Credits" : "Đã cấp vật phẩm") : paid ? (credits ? "Đang chờ cộng Credits" : "Đang chờ cấp vật phẩm") : (credits ? "Chưa cộng Credits" : "Chưa cấp vật phẩm")}
+            </p>
+          </div>
+          {walletTransaction && <p className="mt-2 text-sm">+{formatNumber(walletTransaction.amount)} Credits · Số dư {formatNumber(walletTransaction.balanceBefore)} → {formatNumber(walletTransaction.balanceAfter)} Credits</p>}
+          {walletId && <Link className="mt-2 inline-block admin-link" href={"/admin/wallet-transactions/" + walletId + queryString({ from: detailHref })}>Xem giao dịch cộng Credits</Link>}
+          {order.status === "PAID" && !fulfilled && (matchedEvidence
+            ? <PaymentRecoveryButton orderId={order.paymentOrderId} />
+            : <p className="muted mt-3 text-sm">Chưa có xác nhận khớp với đơn này. Kiểm tra lịch sử từ cổng thanh toán trước khi yêu cầu cấp lại.</p>)}
+        </li>
+      </ol>
+    </Panel>
+
+    <details className="panel mb-4 rounded-lg p-5">
+      <summary className="font-semibold">Lịch sử từ cổng thanh toán · {providerEvents.length}</summary>
+      {providerEvents.length === 0 ? <p className="muted mt-3 text-sm">Chưa nhận sự kiện thanh toán.</p> : <ol className="mt-3 space-y-4">
+        {providerEvents.map(event => <li key={event.paymentProviderEventId} className="border-t border-[var(--line)] pt-3">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <StatusBadge status={event.normalizedStatus} /><span>{statusLabel(event.processingOutcome)}</span>
+            <span className="muted">{statusLabel(event.verificationStatus)}</span>
+          </div>
+          <p className="muted mt-1 text-sm">{formatDate(event.receivedAtUtc)} · {formatMoney(event.amount, event.currency ?? order.currency)}</p>
+          <details className="muted mt-2 text-xs"><summary>Mã giao dịch và thời gian xử lý</summary>
+            <CopyReference label="Mã sự kiện tại cổng thanh toán" value={event.providerEventId} alwaysVisible />
+            {event.processedAtUtc && <p className="mt-2">Xử lý lúc · {formatDate(event.processedAtUtc)}</p>}
+          </details>
+        </li>)}
+      </ol>}
+    </details>
+
+    <details className="panel rounded-lg p-5">
+      <summary className="font-semibold">Thông tin kỹ thuật</summary>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <CopyReference label="Mã đơn thanh toán" value={order.paymentOrderId} alwaysVisible />
+        <CopyReference label="Mã sản phẩm" value={order.productReference} alwaysVisible />
+        {order.providerOrderId && <CopyReference label="Mã đơn tại cổng thanh toán" value={order.providerOrderId} alwaysVisible />}
+        {order.providerTransactionId && <CopyReference label="Mã giao dịch tại cổng thanh toán" value={order.providerTransactionId} alwaysVisible />}
+        {checkout?.providerPaymentLinkId && <CopyReference label="Mã liên kết thanh toán" value={checkout.providerPaymentLinkId} alwaysVisible />}
+        {fulfillment?.fulfillmentReference && <CopyReference label="Mã tham chiếu cấp phát" value={fulfillment.fulfillmentReference} alwaysVisible />}
+        {walletId && <CopyReference label="Mã giao dịch số dư" value={walletId} alwaysVisible />}
+        {fulfillment?.inventoryItemId && <CopyReference label="Mã vật phẩm đã cấp" value={fulfillment.inventoryItemId} alwaysVisible />}
+      </div>
+      <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+        <Field label="Mục đích">{statusLabel(order.purpose)}</Field>
+        <Field label="Ngày cập nhật">{formatDate(order.updatedAtUtc)}</Field>
+        {checkout && <Field label="Liên kết thanh toán">
+          {statusLabel(checkout.status)} · Lần tạo {checkout.checkoutSequenceId}
+          {checkout.readyAtUtc && " · Sẵn sàng lúc " + formatDate(checkout.readyAtUtc)}
+        </Field>}
+      </dl>
+    </details>
   </>;
 }
 
-function Field({ label, value, code = false }: { label: string; value: string | null | undefined; code?: boolean }) {
-  return <div><dt className="eyebrow">{label}</dt><dd className={`${code ? "code break-all" : ""} mt-1`}>{value || "—"}</dd></div>;
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return <div className="min-w-0"><dt className="muted text-sm">{label}</dt><dd className="mt-1">{children}</dd></div>;
 }

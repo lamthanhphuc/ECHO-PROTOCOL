@@ -1,122 +1,100 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
+import { salvageBuiltinVersion } from "@/lib/utils/match-configuration";
 import { CopyReference } from "@/components/admin/copy-reference";
-import { PageHeader, Panel, StatCard } from "@/components/ui/panel";
-import { StatusBadge } from "@/components/ui/status-badge";
-import { difficultyLabel, mapLabel } from "@/lib/utils/game-labels";
+import { PageHeader, Panel } from "@/components/ui/panel";
+import { MatchStatus } from "@/components/admin/connection-evidence";
+import { matchDifficultyLabel, matchMapLabel, matchModeLabel } from "@/lib/utils/game-labels";
 import { adminApi } from "@/lib/api/server-api";
+import { BackendApiError } from "@/lib/errors";
 import { ModerationPanel } from "@/components/admin/moderation-panel";
 import { KickPlayersPanel } from "@/components/admin/kick-players-panel";
 import { AdaptiveMatchPanel } from "@/components/admin/adaptive-match-panel";
-import { formatAdminDate as formatDate } from "@/lib/utils/format";
-import { notFound } from "next/navigation";
-import type { AdminRoomSession } from "@/lib/types/admin";
+import { formatAdminDate, formatNumber, queryString } from "@/lib/utils/format";
 
 const outcomes: Record<string, string> = { WIN: "Thắng", LOSE: "Thua" };
+const profileStates: Record<string, string> = {
+  PENDING: "Đang chờ", PROCESSING: "Đang xử lý", COMPLETED: "Đã xử lý", FAILED: "Cần kiểm tra",
+};
 
-export async function MatchDetailContent({
-  matchId,
-  roomId,
-  room,
-  hostUsername,
-  roomClosed = false,
-}: {
-  matchId: string;
-  roomId?: string;
-  room?: AdminRoomSession;
-  hostUsername?: string;
-  roomClosed?: boolean;
+function Field({ title, children }: { title: string; children: ReactNode }) {
+  return <div className="min-w-0"><dt className="muted text-sm">{title}</dt><dd className="mt-1 break-words">{children}</dd></div>;
+}
+
+export async function MatchDetailContent({ matchId, backHref, fromJobs = false }: {
+  matchId: string; backHref: string; fromJobs?: boolean;
 }) {
   const [{ match, players }, history, adaptive] = await Promise.all([
     adminApi.match(matchId), adminApi.moderationHistory(matchId), adminApi.matchAdaptive(matchId),
   ]);
-  if (roomId && match.roomSessionId !== roomId) notFound();
-  const adminNames = await adminApi.moderationAdminNames(history);
-
-  const stoppedByAdmin = history.some(
-    (item) => item.action === "STOP_MATCH",
-  );
-
-  const status = stoppedByAdmin ? "Stopped" : match.status;
-  const flagged = history.find((item) => item.action === "FLAG_MATCH" || item.action === "CLEAR_MATCH")?.action === "FLAG_MATCH";
+  const [room, adminNames] = await Promise.all([
+    match.roomSessionId ? adminApi.room(match.roomSessionId).catch(error => {
+      if (error instanceof BackendApiError && error.status === 404) return null;
+      throw error;
+    }) : null,
+    adminApi.moderationAdminNames(history),
+  ]);
+  const flagged = history.find(item => item.action === "FLAG_MATCH" || item.action === "CLEAR_MATCH")?.action === "FLAG_MATCH";
   const actions = [
     flagged ? "CLEAR_MATCH" : "FLAG_MATCH",
-    ...(match.status === "Ended" || roomClosed ? [] : ["STOP_MATCH"]),
+    ...(match.isLive ? ["STOP_MATCH"] : []),
   ] as Array<"FLAG_MATCH" | "CLEAR_MATCH" | "STOP_MATCH">;
+  const salvage = match.mapId === "Salvage_SciFi";
+  const source = adaptive.baseline?.source ?? match.balanceSource;
+  const version = adaptive.baseline?.version ?? match.balanceVersion;
+  const salvageRules = match.salvageRulesVersion;
+  const configuration = salvage
+    ? salvageRules && salvageRules !== salvageBuiltinVersion ? "Cấu hình từ Web" : "Mặc định trong game"
+    : source === "REMOTE_FIXED" ? "Cấu hình từ Web"
+      : source === "LOCAL" ? "Mặc định trong game" : null;
+  const resolvedConfig = match.startedAtUtc ? configuration ?? "Chưa ghi nhận" : "Chưa chốt cấu hình";
+  const reward = match.rewardStatus?.toLowerCase();
+  const duration = match.durationSeconds;
+  const durationText = duration == null ? "—" : duration < 60 ? `${duration} giây`
+    : `${Math.floor(duration / 60)} phút${duration % 60 ? ` ${duration % 60} giây` : ""}`;
+  const scope = match.mapId
+    ? [matchMapLabel(salvage ? "SciFi" : match.mapId), matchModeLabel(match.mapId), !salvage && match.difficulty && matchDifficultyLabel(match.difficulty)].filter(Boolean).join(" · ")
+    : undefined;
 
-  const locked = adaptive.baseline;
-  const activeDecision = adaptive.preMatch.find((item) => item.isCurrent);
-  const configuration = locked?.source === "LOCAL" ? "Mặc định trong game" :
-    locked?.source === "REMOTE_FIXED" ? "Cấu hình từ Web" : null;
-  const resolution = activeDecision?.usedFixedFallback ? "Cấu hình dự phòng" :
-    activeDecision?.resolutionMode === "ADAPTIVE" ? "Adaptive AI" :
-    activeDecision?.resolutionMode === "FIXED" ? "Cấu hình cố định" : null;
-  const overview = [mapLabel(match.mapId), difficultyLabel(match.difficulty),
-    locked?.buildVersion && "Bản game " + locked.buildVersion, configuration, resolution].filter(Boolean).join(" · ");
-  return (
-    <>
-      {roomId ? (
-        <h2 className="admin-section-title mb-3 mt-5">
-          Chi tiết trận đấu
-        </h2>
-      ) : (
-        <>
-          <Link className="mb-5 inline-block admin-link" href="/admin/matches">← Phòng và trận đấu</Link>
-          <PageHeader title="Chi tiết trận đấu" description={overview} />
-        </>
-      )}
-      <div className="grid gap-4 sm:grid-cols-3">
-        <StatCard label="Trạng thái trận" value={<StatusBadge status={status} />} />
-        <StatCard label="Người chơi" value={players.length} />
-        <StatCard label="Xác nhận kết quả" value={match.outcome ? `Đã lưu kết quả trận · ${outcomes[match.outcome] ?? match.outcome}` : "Chưa có kết quả từ máy chủ"} />
-      </div>
-      <AdaptiveMatchPanel audit={adaptive} matchId={matchId} />
-      <Panel className="mt-5">
-        {room && <>
-          <CopyReference label="Mã định danh phòng" value={room.roomInstanceId} alwaysVisible />
-          <dl className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            <div><dt className="eyebrow">Mã phòng</dt><dd>{room.fusionSessionName}</dd></div>
-            <div><dt className="eyebrow">Khu vực</dt><dd>{room.actualRegion?.toUpperCase() || (room.region === "auto" ? "Tự động, chưa xác nhận" : room.region.toUpperCase())}</dd></div>
-            <div><dt className="eyebrow">Chủ phòng</dt><dd><Link className="admin-link" href={`/admin/users/${room.hostUserId}`}>{hostUsername || room.hostUserId}</Link></dd></div>
-            <div><dt className="eyebrow">Tạo lúc</dt><dd>{formatDate(room.createdAtUtc)}</dd></div>
-            <div><dt className="eyebrow">Đóng lúc</dt><dd>{formatDate(room.closedAtUtc)}</dd></div>
-            <div><dt className="eyebrow">Lý do đóng</dt><dd>{room.closeReason || "—"}</dd></div>
-            {room.closedAtUtc && room.closeReason !== "HOST_LEFT" && room.closeReason !== "ROOM_LEASE_EXPIRED" &&
-              <div><dt className="eyebrow">Host thực thi</dt><dd>{room.hostExecutedAtUtc ? formatDate(room.hostExecutedAtUtc) : "Chưa có ACK từ Host"}</dd></div>}
-          </dl>
-          <hr className="my-5 border-[var(--line)]" />
-        </>}
-        <CopyReference label="Mã trận" value={match.matchId} alwaysVisible />
-        <dl className="mt-3 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {!roomId && <div>
-            <dt className="eyebrow">Chủ phòng</dt>
-            <dd className="mt-1"><Link className="admin-link" href={`/admin/users/${match.hostUserId}`}>{match.hostUsername || match.hostUserId}</Link></dd>
-          </div>}
-          <div>
-            <dt className="eyebrow">Bản đồ</dt>
-            <dd className="mt-1">{mapLabel(match.mapId)}</dd>
-          </div>
-          <div>
-            <dt className="eyebrow">Độ khó</dt>
-            <dd className="mt-1">{difficultyLabel(match.difficulty)}</dd>
-          </div>
-          <div>
-            <dt className="eyebrow">Bắt đầu</dt>
-            <dd className="mt-1">{formatDate(match.startedAtUtc)}</dd>
-          </div>
-          <div>
-            <dt className="eyebrow">Kết thúc</dt>
-            <dd className="mt-1">{formatDate(match.endedAtUtc)}</dd>
-          </div>
-          <div>
-            <dt className="eyebrow">Quyền điều phối của chủ phòng hết hạn</dt>
-            <dd className="mt-1">{formatDate(match.leaseExpiresAtUtc)}</dd>
-          </div>
+  return <>
+    <Link className="admin-link mb-4 inline-block" href={backHref}>← {fromJobs ? "Hồ sơ AI cần kiểm tra" : "Phòng và trận đấu"}</Link>
+    <PageHeader title="Chi tiết trận đấu" description={scope} />
+    <Panel>
+      <dl className="grid grid-cols-2 gap-4 xl:grid-cols-3">
+        <Field title="Trạng thái trận"><MatchStatus match={match} /></Field>
+        <Field title="Kết quả">{match.outcome ? outcomes[match.outcome] ?? "Chưa rõ" : match.status === "Ended" ? "Chưa có kết quả" : "Chưa kết thúc"}</Field>
+        <Field title="Phần thưởng">{reward === "completed" ? "Đã xử lý" : reward === "pending" ? "Chờ xử lý" : "—"}</Field>
+        <Field title="Thời lượng">{durationText}</Field>
+        <Field title="Người chơi">{formatNumber(match.playerCount)}</Field>
+        <Field title="Chủ phòng"><Link className="admin-link" href={`/admin/users/${match.hostUserId}`}>{match.hostUsername || "Xem chủ phòng"}</Link></Field>
+      </dl>
+      <details className="mt-4 border-t border-[var(--line)] pt-3">
+        <summary className="admin-link cursor-pointer text-sm">Thời gian và cấu hình trận</summary>
+        <dl className="mt-3 grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <Field title="Bắt đầu">{formatAdminDate(match.startedAtUtc)}</Field>
+          {match.endedAtUtc && <Field title="Kết thúc">{formatAdminDate(match.endedAtUtc)}</Field>}
+          <Field title="Cấu hình trận">{resolvedConfig}</Field>
+          {adaptive.profile && <Field title="Cập nhật hồ sơ AI">{profileStates[adaptive.profile.status] ?? "Chưa rõ"}</Field>}
         </dl>
-      </Panel>
-      <KickPlayersPanel matchId={matchId} status={match.status} hostUserId={match.hostUserId}
-        closed={roomClosed} players={players} history={history} />
-      <ModerationPanel key={actions.join()} targetId={matchId} actions={actions} history={history}
-        usernames={Object.fromEntries(players.map((player) => [player.userId, player.username]))} adminNames={adminNames} />
-    </>
-  );
+      </details>
+      {room && <Link className="admin-link mt-4 inline-block text-sm"
+        href={`/admin/rooms/${room.roomInstanceId}${queryString({ from: "/admin/matches?tab=rooms" })}`}>Xem phòng · {room.fusionSessionName}</Link>}
+    </Panel>
+    <KickPlayersPanel matchId={matchId} status={match.status} hostUserId={match.hostUserId}
+      closed={!match.isLive} players={players} history={history} title="Người chơi trong trận" />
+    <ModerationPanel key={matchId} targetId={matchId} targetLabel={match.fusionSessionName || "Trận đang xem"}
+      actions={actions} history={history} usernames={Object.fromEntries(players.map(player => [player.userId, player.username]))}
+      adminNames={adminNames} />
+    {(adaptive.profile || adaptive.baseline || adaptive.preMatch.length > 0 || adaptive.decisions.length > 0 ||
+      adaptive.teamProfile || adaptive.evidence || adaptive.sourceStatus) &&
+      <AdaptiveMatchPanel audit={adaptive} matchId={matchId} />}
+    <details className="panel mt-4 rounded-lg p-4">
+      <summary className="cursor-pointer font-semibold">Chi tiết kỹ thuật</summary>
+      <CopyReference label="Mã trận" value={match.matchId} alwaysVisible />
+      <p className="muted mt-2 text-sm">Thời hạn điều phối · {formatAdminDate(match.leaseExpiresAtUtc)}</p>
+      {match.mapId && <p className="muted break-words text-sm">Mã bản đồ · {match.mapId}</p>}
+      {match.difficulty && <p className="muted break-words text-sm">Mã độ khó · {match.difficulty}</p>}
+      {(salvage ? salvageRules : version) && <p className="muted break-words text-sm">Mã cấu hình · {salvage ? salvageRules : version}</p>}
+    </details>
+  </>;
 }

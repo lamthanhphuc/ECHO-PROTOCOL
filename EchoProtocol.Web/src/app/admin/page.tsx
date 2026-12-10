@@ -1,121 +1,128 @@
 import Link from "next/link";
+import { Suspense } from "react";
+import { RoomStatus } from "@/components/admin/connection-evidence";
 import { DashboardRefresh } from "@/components/admin/dashboard-refresh";
+import { FinanceSummaryCards } from "@/components/admin/finance-totals";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader, Panel } from "@/components/ui/panel";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { adminApi } from "@/lib/api/server-api";
-import { formatAdminDate as formatDate, formatMoney, paymentProductLabel } from "@/lib/utils/format";
+import { BackendApiError } from "@/lib/errors";
+import { formatAdminDate, formatMoney, formatNumber, paymentProductLabel } from "@/lib/utils/format";
 
-export default async function AdminDashboard() {
-  const [dashboard, payments, purchases] = await Promise.all([
-    adminApi.dashboard(),
-    adminApi.payments("?page=1&pageSize=5"),
-    adminApi.purchases("?page=1&pageSize=5"),
-  ]);
+const financeDays = 30;
+
+function localFailure(error: unknown) {
+  if (error instanceof BackendApiError && error.status !== 403) return null;
+  throw error;
+}
+
+async function DashboardFinance() {
+  const report = await adminApi.finance(`?days=${financeDays}`).catch(localFailure);
+  return report ? <FinanceSummaryCards report={report} dashboardDays={financeDays} />
+    : <Panel><p role="status">Chưa tải được số liệu nạp và chi tiêu.</p></Panel>;
+}
+
+async function DashboardActivity() {
+  const dashboard = await adminApi.dashboard().catch(localFailure);
+  if (!dashboard) return <Panel><p role="status">Chưa tải được số liệu phòng, trận và người chơi.</p></Panel>;
   const metrics = [
-    {
-      label: "Người chơi online",
-      value: dashboard.onlinePlayersEstimate,
-      href: "/admin/matches",
-    },
-    {
-      label: "Phòng hoạt động",
-      value: dashboard.activeRooms,
-      href: "/admin/matches",
-    },
-    {
-      label: "Trận đang diễn ra",
-      value: dashboard.activeMatches,
-      href: "/admin/matches?status=InMatch",
-    },
-    {
-      label: "Tài khoản người chơi",
-      value: dashboard.registeredPlayers,
-      href: "/admin/users",
-    },
+    { label: "Phòng đang mở", value: dashboard.activeRooms, href: "/admin/matches?tab=rooms&activeOnly=true" },
+    { label: "Trận đang diễn ra", value: dashboard.activeMatches, href: "/admin/matches?tab=matches&status=InMatch&liveOnly=true" },
+    { label: "Người chơi có hoạt động gần đây", value: dashboard.onlinePlayersEstimate, href: "/admin/users?onlineEstimateOnly=true" },
   ];
-
   return <>
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <PageHeader title="Tổng quan vận hành" />
-      <DashboardRefresh />
+    <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+      <h2 className="admin-section-title">Hoạt động game</h2>
+      <p className="muted text-sm">Cập nhật lúc {formatAdminDate(dashboard.observedAtUtc)}</p>
     </div>
-    <p className="muted -mt-3 mb-5 text-sm">
-      Dữ liệu lúc {formatDate(dashboard.observedAtUtc)}
-    </p>
-
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      {metrics.map((metric) => <Link key={metric.label} href={metric.href}
-        className="panel block rounded-lg p-5 transition-colors hover:border-[#cf7774] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffb5ab]">
-        <p className="eyebrow">{metric.label}</p>
-        <p className="mt-3 text-3xl font-semibold tabular-nums text-white">{metric.value.toLocaleString("vi-VN")}</p>
+    <div className="grid gap-3 sm:grid-cols-3">
+      {metrics.map(metric => <Link key={metric.href} href={metric.href} className="panel group block rounded-lg p-4 hover:border-[#cf7774] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffb5ab]">
+        <p className="text-sm font-semibold group-hover:underline">{metric.label}</p>
+        <p className="mt-2 text-2xl font-semibold tabular-nums text-white">{formatNumber(metric.value)}</p>
       </Link>)}
     </div>
 
-    {dashboard.profileProcessing && <Panel className="mt-5">
-      <h2 className="admin-section-title mb-3">Xử lý hồ sơ sau trận</h2>
-      <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        <div><dt className="muted text-sm">Đang chờ</dt><dd className="tabular-nums">{dashboard.profileProcessing.pending}</dd></div>
-        <div><dt className="muted text-sm">Đang xử lý</dt><dd className="tabular-nums">{dashboard.profileProcessing.processing}</dd></div>
-        <div><dt className="muted text-sm">Lease hết hạn</dt><dd className="tabular-nums">{dashboard.profileProcessing.expiredLeases}</dd></div>
-        <div><dt className="muted text-sm">Thất bại</dt><dd className="tabular-nums">{dashboard.profileProcessing.failed}</dd></div>
-      </dl>
-    </Panel>}
-
     <Panel className="mt-5">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div><h2 className="admin-section-title">Phòng gần đây</h2></div>
-        <Link className="admin-link text-sm" href="/admin/matches">Xem phòng và trận đấu →</Link>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="admin-section-title">Phòng gần đây</h2>
+        <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
+          <Link className="admin-link" href="/admin/matches?tab=matches&flaggedOnly=true">Trận cần kiểm tra</Link>
+          <Link className="admin-link" href="/admin/matches?tab=rooms">Xem danh sách</Link>
+        </div>
       </div>
       {dashboard.recentRooms.length === 0 ? <EmptyState title="Chưa có phòng được ghi nhận" /> :
-        <div className="table-wrap rounded-lg"><table><thead><tr><th>Phòng</th><th>Chủ phòng</th><th>Trạng thái</th><th>Tạo lúc</th></tr></thead><tbody>
-          {dashboard.recentRooms.map((room) => <tr key={room.roomInstanceId}>
-            <td><Link className="admin-link font-semibold" href={`/admin/rooms/${room.roomInstanceId}`}>{room.fusionSessionName}</Link></td>
-            <td>{room.hostUsername || "—"}</td>
-            <td>{room.closedAtUtc ? "Đã đóng" : !room.activatedAtUtc ? "Chờ kích hoạt" :
-              Date.parse(room.leaseExpiresAtUtc) > Date.parse(dashboard.observedAtUtc) ? "Lease còn hiệu lực" : "Lease đã hết"}</td>
-            <td>{formatDate(room.createdAtUtc)}</td>
-          </tr>)}
-        </tbody></table></div>}
+        <ul className="divide-y divide-[var(--line)]">
+          {dashboard.recentRooms.map(room => <li key={room.roomInstanceId} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3 py-3">
+            <div className="min-w-0">
+              <Link className="admin-link break-words font-semibold" href={"/admin/rooms/" + room.roomInstanceId}>{room.fusionSessionName}</Link>
+              <p className="muted mt-1 break-words text-xs">{room.hostUsername || "—"} · {formatAdminDate(room.createdAtUtc)}</p>
+            </div>
+            <div className="justify-self-end"><RoomStatus room={room} observedAtUtc={dashboard.observedAtUtc} /></div>
+          </li>)}
+        </ul>}
     </Panel>
 
+  </>;
+}
+
+async function RecentPayment() {
+  const result = await adminApi.payments("?page=1&pageSize=1").catch(localFailure);
+  const payment = result?.items[0];
+  if (!payment) return <p className="muted mt-1 text-sm">{result ? "Chưa có thanh toán" : "Chưa tải được thanh toán gần đây."}</p>;
+  return <div className="mt-2 space-y-1 text-sm">
+    <Link className="admin-link break-words" href={"/admin/payments/" + payment.paymentOrderId}>
+      {paymentProductLabel(payment.productReference, payment.walletCreditAmount ?? payment.creditsCredited)}
+    </Link>
+    <p className="muted">{formatMoney(payment.amount, payment.currency)} · {formatAdminDate(payment.createdAtUtc)}</p>
+    <StatusBadge status={payment.status} />
+  </div>;
+}
+
+async function RecentPurchase() {
+  const result = await adminApi.purchases("?page=1&pageSize=1").catch(localFailure);
+  const purchase = result?.items[0];
+  if (!purchase) return <p className="muted mt-1 text-sm">{result ? "Chưa có giao dịch mua" : "Chưa tải được giao dịch mua gần đây."}</p>;
+  return <div className="mt-2 space-y-1 text-sm">
+    <p className="break-words">{purchase.shopItemName}</p>
+    <p className="muted">{formatNumber(purchase.priceAtPurchase)} Credits · {formatAdminDate(purchase.createdAtUtc)}</p>
+    <StatusBadge status={purchase.status} />
+  </div>;
+}
+
+export default function AdminDashboard() {
+  return <>
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <PageHeader title="Tổng quan vận hành" />
+      <DashboardRefresh label="Làm mới" />
+    </div>
+    <section aria-labelledby="dashboard-finance-title" className="mb-5">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h2 id="dashboard-finance-title" className="admin-section-title">Nạp và chi tiêu</h2>
+          <span className="muted text-sm">{financeDays} ngày gần nhất</span>
+        </div>
+        <Link className="admin-link text-sm" href="/admin/finance" aria-label="Xem chi tiết nạp và chi tiêu">Xem chi tiết</Link>
+      </div>
+      <Suspense fallback={<Panel><p role="status">Đang tải số liệu nạp và chi tiêu…</p></Panel>}>
+        <DashboardFinance />
+      </Suspense>
+    </section>
+    <Suspense fallback={<Panel><p role="status">Đang tải số liệu phòng, trận và người chơi…</p></Panel>}>
+      <DashboardActivity />
+    </Suspense>
     <Panel className="mt-5">
-      <h2 className="admin-section-title mb-3">Đi đến công việc</h2>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Link className="admin-action-card" href="/admin/matches">
-          <strong>Phòng và trận đấu</strong>
-        </Link>
-        <Link className="admin-action-card" href="/admin/users">
-          <strong>Người dùng</strong>
-        </Link>
-        <Link className="admin-action-card" href="/admin/chat-words">
-          <strong>Từ cấm chat</strong>
-        </Link>
-        <Link className="admin-action-card" href="/admin/remote-fixed">
-          <strong>Cấu hình trận</strong>
-        </Link>
+      <h2 className="admin-section-title mb-3">Giao dịch gần đây</h2>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <section>
+          <Link className="admin-link font-semibold" href="/admin/payments">Thanh toán</Link>
+          <Suspense fallback={<p className="muted mt-1 text-sm">Đang tải thanh toán…</p>}><RecentPayment /></Suspense>
+        </section>
+        <section>
+          <Link className="admin-link font-semibold" href="/admin/purchases">Mua vật phẩm</Link>
+          <Suspense fallback={<p className="muted mt-1 text-sm">Đang tải giao dịch mua…</p>}><RecentPurchase /></Suspense>
+        </section>
       </div>
     </Panel>
-
-    <div className="mt-5 grid gap-5 xl:grid-cols-2">
-      <Panel>
-        <div className="mb-4 flex items-center justify-between"><h2 className="admin-section-title">Thanh toán gần đây</h2><Link className="admin-link text-sm" href="/admin/payments">Xem tất cả</Link></div>
-        {payments.items.length === 0 ? <EmptyState title="Chưa có thanh toán" /> : <div className="space-y-3">
-          {payments.items.map((item) => <Link key={item.paymentOrderId} href={`/admin/payments/${item.paymentOrderId}`} className="block rounded border border-[#4a2b2b] p-3 hover:border-red-700">
-            <div className="flex items-start justify-between gap-3"><div><p className="text-sm text-white">{item.username}</p><p className="muted mt-1 text-xs" title={item.productReference}>{paymentProductLabel(item.productReference)}</p></div><StatusBadge status={item.status} /></div>
-            <p className="muted mt-2 text-xs">{formatMoney(item.amount, item.currency)} · {formatDate(item.createdAtUtc)}</p>
-          </Link>)}
-        </div>}
-      </Panel>
-      <Panel>
-        <div className="mb-4 flex items-center justify-between"><h2 className="admin-section-title">Giao dịch mua gần đây</h2><Link className="admin-link text-sm" href="/admin/purchases">Xem tất cả</Link></div>
-        {purchases.items.length === 0 ? <EmptyState title="Chưa có giao dịch mua" /> : <div className="space-y-3">
-          {purchases.items.map((item) => <div key={item.purchaseId} className="rounded border border-[#4a2b2b] p-3">
-            <div className="flex justify-between gap-3"><p className="text-sm text-white">{item.shopItemName}</p><StatusBadge status={item.status} /></div>
-            <p className="muted mt-2 text-xs">{item.username} · {item.priceAtPurchase} xu · {formatDate(item.createdAtUtc)}</p>
-          </div>)}
-        </div>}
-      </Panel>
-    </div>
   </>;
 }

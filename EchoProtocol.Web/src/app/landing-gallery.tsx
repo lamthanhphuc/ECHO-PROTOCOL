@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import styles from "./landing.module.css";
 
 const photos = [
@@ -28,6 +28,14 @@ export function LandingGallery() {
   const dialog = useRef<HTMLDialogElement>(null);
   const [file, caption] = photos[index];
 
+  useEffect(() => {
+    function selectTrailer() {
+      if (window.location.hash === "#trailer") setView("Đoạn giới thiệu");
+    }
+    window.addEventListener("hashchange", selectTrailer);
+    return () => window.removeEventListener("hashchange", selectTrailer);
+  }, []);
+
   function step(direction: number) {
     setIndex((current) => (current + direction + photos.length) % photos.length);
   }
@@ -35,12 +43,15 @@ export function LandingGallery() {
   return (
     <section id="gallery" className={styles.gallery} aria-labelledby="gallery-title">
       <div className={styles.section}>
-        <h2 id="gallery-title">TRƯNG BÀY</h2>
+        <h2 id="gallery-title"><span id="trailer" className={styles.trailerHeading}>TRƯNG BÀY</span></h2>
         <div className={styles.galleryControls} role="group" aria-label="Nội dung trưng bày">
           {["Đoạn giới thiệu", "Hình ảnh"].map((option) => (
             <button key={option} type="button" aria-pressed={view === option} onClick={() => {
               setView(option);
-              if (option === "Hình ảnh") setPlaying(false);
+              if (option === "Hình ảnh") {
+                setPlaying(false);
+                if (window.location.hash === "#trailer") window.history.replaceState(window.history.state, "", "#gallery");
+              }
             }}>{option}</button>
           ))}
         </div>

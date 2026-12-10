@@ -1,20 +1,15 @@
-import { redirect } from "next/navigation";
-import { adminApi } from "@/lib/api/server-api";
+import { listReturnHref, param } from "@/lib/utils/format";
 import { MatchDetailContent } from "@/components/admin/match-detail";
 
-export default async function MatchDetailPage({
-  params,
-}: {
+export default async function MatchDetailPage({ params, searchParams }: {
   params: Promise<{ matchId: string }>;
+  searchParams: Promise<{ from?: string | string[] }>;
 }) {
   const { matchId } = await params;
-  const { match } = await adminApi.match(matchId);
-
-  if (match.roomSessionId) {
-    redirect(
-      `/admin/rooms/${encodeURIComponent(match.roomSessionId)}?matchId=${encodeURIComponent(matchId)}`
-    );
-  }
-
-  return <MatchDetailContent matchId={matchId} />;
+  const { from } = await searchParams;
+  const jobsPath = "/admin/matches/profile-jobs";
+  const fromJobs = param(from) === jobsPath || param(from).startsWith(jobsPath + "?");
+  const listHref = listReturnHref(fromJobs ? jobsPath : "/admin/matches", from);
+  return <MatchDetailContent matchId={matchId}
+    backHref={listHref === "/admin/matches" ? "/admin/matches?tab=matches" : listHref} fromJobs={fromJobs} />;
 }

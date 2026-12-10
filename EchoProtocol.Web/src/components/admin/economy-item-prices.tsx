@@ -1,0 +1,151 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { Panel } from "@/components/ui/panel";
+import { RecordCell, RecordTable } from "@/components/ui/record-table";
+import { AdminDialog } from "@/components/ui/admin-dialog";
+import { ShopItemImage } from "@/components/ui/shop-item-image";
+import { VietnamDateTimeFields } from "@/components/ui/vietnam-date-time-fields";
+import { scheduledVietnamUtc, vietnamDateTimeInput, vietnamDateTimeValue } from "@/lib/utils/vietnam-time";
+import { formatNumber } from "@/lib/utils/format";
+import type { EconomyData } from "@/lib/types/operations";
+import { ShopImageEditor } from "./shop-image-editor";
+import { useAdminConfirmation } from "./confirm-admin-action";
+import { economyCategories } from "./economy-labels";
+
+type Item = EconomyData["items"][number];
+
+export function EconomyItemPrices({ items }: { items: Item[] }) {
+  const [category, setCategory] = useState("");
+  const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState<string>();
+  const [message, setMessage] = useState("");
+  const selectedItem = items.find(item => item.itemId === selected);
+  const query = search.trim().toLocaleLowerCase("vi");
+  const visible = items.filter(item => (!category || item.category === category) && item.itemName.toLocaleLowerCase("vi").includes(query));
+
+  return <Panel>
+    <h2 className="admin-section-title mb-3">Giá vật phẩm</h2>
+    <div className="mb-4 grid max-w-xl gap-3 sm:grid-cols-2">
+      <label className="admin-field">Tìm vật phẩm<input type="search" className="input" value={search}
+        onChange={event => setSearch(event.target.value)} /></label>
+      <label className="admin-field">Danh mục<select className="input" value={category} onChange={event => setCategory(event.target.value)}>
+        <option value="">Tất cả</option>
+        {Object.entries(economyCategories).filter(([key]) => items.some(item => item.category === key))
+          .map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+      </select></label>
+    </div>
+    {message && <p role="status" className="mb-3 text-sm">{message}</p>}
+    {visible.length ? <RecordTable label="Giá vật phẩm" headings={["Vật phẩm", "Giá (Credits)", "Cấp mua", "Thao tác"]}>
+      {visible.map(item => <tr role="row" key={item.itemId}>
+        <RecordCell label="Vật phẩm"><div className="flex items-center gap-2">
+          <ShopItemImage itemId={item.itemId} name={item.itemName} />
+          <div className="min-w-0"><strong>{item.itemName}</strong>
+            <small className="muted block">{economyCategories[item.category] ?? "Danh mục khác"}{!item.isActive && " · Ngừng bán"}</small>
+          </div>
+        </div></RecordCell>
+        <RecordCell label="Giá (Credits)">{formatNumber(item.price)}</RecordCell>
+        <RecordCell label="Cấp mua">{item.requiredLevel}</RecordCell>
+        <RecordCell label="Thao tác"><button type="button" className="admin-link" onClick={() => { setSelected(item.itemId); setMessage(""); }}>Chỉnh sửa</button></RecordCell>
+      </tr>)}
+    </RecordTable> : <p className="muted">Không có vật phẩm phù hợp.</p>}
+    {selectedItem && <ItemEditor key={selectedItem.itemId} item={selectedItem} close={() => setSelected(undefined)} onSaved={setMessage} />}
+  </Panel>;
+}
+
+function ItemEditor({ item, close, onSaved }: { item: Item; close: () => void; onSaved: (message: string) => void }) {
+  const router = useRouter();
+  const { confirm, confirmation } = useAdminConfirmation();
+  const [price, setPrice] = useState("");
+  const [level, setLevel] = useState("");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [scheduleError, setScheduleError] = useState("");
+  const nextPrice = price === "" ? item.price : Number(price);
+  const nextLevel = level === "" ? item.requiredLevel : Number(level);
+  const maxLevel = item.category === "TEAM_TOOL" && !["Core Stabilizer", "Field Scanner"].includes(item.itemName) ? 1 : 12;
+  const changes = nextPrice !== item.price || nextLevel !== item.requiredLevel;
+  const validReason = reason.trim().length >= 10;
+
+  async function send(path: string, body: object, success: string, dismiss = false) {
+    setBusy(true);
+    setMessage("");
+    try {
+      const response = await fetch("/api/bff/admin/economy/" + path, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error("Không lưu được thay đổi. Tải lại nếu vật phẩm vừa được cập nhật.");
+      if (dismiss) { onSaved(success); close(); }
+      else { setMessage(success); setReason(""); }
+      router.refresh();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Không kết nối được máy chủ.");
+    } finally { setBusy(false); }
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!changes || !validReason || busy) return;
+    const impact = "Giá " + item.price + " → " + nextPrice + " Credits · Cấp " + item.requiredLevel + " → " + nextLevel;
+    if (!await confirm("Áp dụng giá và cấp mua", item.itemName, impact, reason.trim())) return;
+    await send("prices/apply", { itemId: item.itemId, price: nextPrice, requiredLevel: nextLevel,
+      expectedPrice: item.price, expectedRequiredLevel: item.requiredLevel, reason: reason.trim() }, "Đã lưu giá và cấp mua.", true);
+  }
+
+  async function availability(form?: HTMLFormElement) {
+    if (!validReason || busy) return;
+    const fields = form ? new FormData(form) : null;
+    const start = fields ? vietnamDateTimeValue(fields, "saleStart") : "";
+    const end = fields ? vietnamDateTimeValue(fields, "saleEnd") : "";
+    const saleStartsAtUtc = scheduledVietnamUtc(start, item.saleStartsAtUtc);
+    const saleEndsAtUtc = scheduledVietnamUtc(end, item.saleEndsAtUtc);
+    if ((start && !saleStartsAtUtc) || (end && !saleEndsAtUtc) ||
+        (saleStartsAtUtc && saleEndsAtUtc && Date.parse(saleStartsAtUtc) >= Date.parse(saleEndsAtUtc))) {
+      setScheduleError("Chọn ngày hợp lệ và giờ kết thúc sau giờ mở bán.");
+      return;
+    }
+    setScheduleError("");
+    const isActive = fields ? item.isActive : !item.isActive;
+    const action = fields ? "Lưu lịch bán" : isActive ? "Mở bán" : "Ngừng bán";
+    if (!await confirm(action, item.itemName, "Quyền sở hữu đã có vẫn được giữ.", reason.trim())) return;
+    await send("items/" + item.itemId + "/availability", { isActive, expectedUpdatedAtUtc: item.updatedAtUtc,
+      reason: reason.trim(), updateSchedule: Boolean(fields), saleStartsAtUtc, saleEndsAtUtc }, "Đã " + action.toLocaleLowerCase("vi") + ".");
+  }
+
+  return <AdminDialog title={"Chỉnh sửa · " + item.itemName} busy={busy} onDismiss={close}>
+    <p className="muted mb-3 text-sm">Hiện tại · {formatNumber(item.price)} Credits · Cấp {item.requiredLevel}</p>
+    <form className="grid gap-3 sm:grid-cols-2" onSubmit={save}>
+      <label className="admin-field">Giá mới (Credits)<input className="input" type="number" min={0} max={1000000}
+        value={price} placeholder={String(item.price)} onChange={event => setPrice(event.target.value)} /></label>
+      <label className="admin-field">Cấp mua mới<input className="input" type="number" min={1} max={maxLevel}
+        value={level} placeholder={String(item.requiredLevel)} onChange={event => setLevel(event.target.value)} /></label>
+      <p className="muted text-sm sm:col-span-2">{changes ? "Sau khi lưu · " + formatNumber(nextPrice) + " Credits · Cấp " + nextLevel
+        : "Để trống trường muốn giữ nguyên."}</p>
+      <label className="admin-field sm:col-span-2">Lý do thay đổi<textarea className="input" required minLength={10} maxLength={500}
+        value={reason} onChange={event => setReason(event.target.value)} /></label>
+      <div className="flex flex-wrap gap-2 sm:col-span-2">
+        <button className="button" disabled={!changes || !validReason || busy}>Lưu thay đổi</button>
+        <button type="button" className="button button-secondary" disabled={busy} onClick={close}>Hủy</button>
+      </div>
+      <details className="sm:col-span-2 border-t border-[var(--line)] pt-3">
+        <summary className="font-semibold">Trạng thái và lịch bán</summary>
+        <div key={item.updatedAtUtc} className="mt-3 grid gap-3 sm:grid-cols-2">
+          <VietnamDateTimeFields name="saleStart" label="Mở bán (giờ Việt Nam)" value={vietnamDateTimeInput(item.saleStartsAtUtc)} />
+          <VietnamDateTimeFields name="saleEnd" label="Kết thúc (giờ Việt Nam)" value={vietnamDateTimeInput(item.saleEndsAtUtc)} error={scheduleError} />
+          <div className="flex flex-wrap gap-2 sm:col-span-2">
+            <button type="button" className="button button-secondary" disabled={!validReason || busy}
+              onClick={event => { if (event.currentTarget.form) void availability(event.currentTarget.form); }}>Lưu lịch bán</button>
+            <button type="button" className="button button-secondary" disabled={!validReason || busy}
+              onClick={() => void availability()}>{item.isActive ? "Ngừng bán" : "Mở bán"}</button>
+          </div>
+        </div>
+      </details>
+      {message && <p role="status" className="text-sm sm:col-span-2">{message}</p>}
+    </form>
+    <ShopImageEditor itemId={item.itemId} name={item.itemName} />
+    {confirmation}
+  </AdminDialog>;
+}

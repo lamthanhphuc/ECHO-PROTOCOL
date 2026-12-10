@@ -1,0 +1,416 @@
+import { fillVietnamTime } from "./support/vietnam-time";
+import { expect, test } from "@playwright/test";
+
+test.beforeEach(async ({ context }) => {
+  const payload = Buffer.from(JSON.stringify({ sub: "commerce-admin-fixture", unique_name: "Admin",
+    role: "ADMIN", exp: Math.floor(Date.now() / 1000) + 3600 })).toString("base64url");
+  await context.addCookies([{ name: "echo_session", value: `fixture.${payload}.fixture`, url: "http://127.0.0.1:3421" }]);
+});
+
+test("configuration tabs preserve links and distinguish active Web versions from compatible sources", async ({ page, request }) => {
+  await request.post("http://127.0.0.1:3422/__configuration");
+  await page.goto("/admin/remote-fixed");
+  const tabs = page.getByRole("navigation", { name: "Mục cấu hình trận" });
+  const current = page.getByRole("table", { name: "Cấu hình hiện hành" });
+  await expect(tabs.getByRole("link", { name: "Cấu hình hiện hành" })).toHaveAttribute("aria-current", "page");
+  for (const version of ["fixture-expedition", "fixture-purge"]) {
+    await expect(current.getByRole("row").filter({ hasText: version })).toContainText("Cần đối chiếu phiên bản");
+  }
+  await expect(current.getByRole("row").filter({ hasText: "fixture-salvage" })).toContainText("Dùng cấu hình Web");
+  await expect(page.getByText("Giao thức cấu hình · RFB-1")).toBeHidden();
+  await expect(current.getByRole("link", { name: "Có thể điều chỉnh độ khó tự động" })).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  await page.getByLabel("Bản đồ và chế độ").selectOption("SciFi");
+  await page.getByRole("combobox", { name: "Phiên bản game", exact: true }).selectOption("0.1.2");
+  await page.getByRole("button", { name: "Lọc cấu hình" }).click();
+  const expedition = current.getByRole("row").filter({ hasText: "fixture-expedition" });
+  await expect(expedition).toContainText("Mặc định trong game");
+  await expect(expedition).toContainText("Bản Web dành cho phiên bản 0.1.1.");
+  await page.getByRole("combobox", { name: "Phiên bản game", exact: true }).selectOption("0.1.1");
+  await page.getByRole("button", { name: "Lọc cấu hình" }).click();
+  await expect(expedition).toContainText("Dùng cấu hình Web");
+  await expect(expedition).toContainText("Game chưa hỗ trợ tùy chỉnh từ Web sẽ dùng mặc định.");
+  await tabs.getByRole("link", { name: "Phiên bản cấu hình" }).click();
+  const versions = page.getByRole("table", { name: "Phiên bản cấu hình" });
+  await expect(page).toHaveURL(/tab=versions.*mapId=SciFi/);
+  await expect(current).toHaveCount(0);
+  await expect(versions.getByText("fixture-archived")).toHaveCount(0);
+  await page.getByRole("checkbox", { name: "Hiện bản đã ẩn" }).check();
+  await page.getByRole("button", { name: "Lọc cấu hình" }).click();
+  await expect(versions.getByRole("row").filter({ hasText: "fixture-archived" })).toContainText("Đã ẩn");
+  const generated = versions.getByRole("link", { name: "Bản cập nhật · 10/12/2026 10:30" });
+  await generated.click();
+  const generatedCode = page.getByText("Mã cấu hình · cfg-20261210033000-1234567890abcdef1234567890abcdef");
+  await expect(generatedCode).toBeHidden();
+  await page.getByText("Chi tiết kỹ thuật", { exact: true }).click();
+  await expect(generatedCode).toBeVisible();
+  await page.goBack();
+  await versions.getByRole("link", { name: "fixture-expedition" }).click();
+  await expect(page.getByRole("heading", { name: "fixture-expedition", exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(versions.getByText("fixture-archived")).toBeVisible();
+  await page.reload();
+  await expect(tabs.getByRole("link", { name: "Phiên bản cấu hình" })).toHaveAttribute("aria-current", "page");
+
+  await page.goto("/admin/remote-fixed/salvage?version=fixture-draft");
+  await expect(tabs.getByRole("link", { name: "Phiên bản cấu hình" })).toHaveAttribute("aria-current", "page");
+  await expect(versions.getByRole("row").filter({ hasText: "fixture-salvage" })).toContainText("Đang kích hoạt");
+  await expect(page.getByRole("heading", { name: "Thông số fixture-draft" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sửa bản nháp" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sao chép thành bản mới" })).toBeVisible();
+  await expect(page.getByRole("spinbutton")).toHaveCount(0);
+  await page.getByRole("link", { name: "Sửa bản nháp" }).click();
+  await expect(page.getByRole("heading", { name: "Sửa bản nháp" })).toBeVisible();
+  await expect(page.getByLabel("Mã cấu hình")).toHaveValue("fixture-draft");
+  await expect(page.getByRole("combobox", { name: "Độ khó" })).toHaveCount(0);
+  await page.goto("/admin/remote-fixed?create=1&mapId=Scene_B");
+  await expect(page.getByRole("heading", { name: "Tạo cấu hình trận" })).toBeVisible();
+  const createMap = page.getByRole("combobox", { name: "Bản đồ", exact: true });
+  await expect(createMap.locator("option:checked")).toHaveText(/Thanh trừng/);
+  await createMap.selectOption("Salvage_SciFi");
+  await expect(page).toHaveURL(/create=1&mapId=Scene_B/);
+  await expect(page.getByRole("button", { name: "Lưu bản nháp" })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Phiên bản game tương thích" })).toHaveCount(0);
+});
+
+test("default confirmation requires a reason and changes only the selected scope", async ({ page, request }) => {
+  const fixture = "http://127.0.0.1:3422/__configuration";
+  await request.post(fixture, { data: { webOff: true } });
+  await page.goto("/admin/remote-fixed");
+  const table = page.getByRole("table", { name: "Cấu hình hiện hành" });
+  const expedition = table.getByRole("row").filter({ hasText: "fixture-expedition" });
+  await expect(expedition).toContainText("Nguồn Web đang tắt.");
+  await expect(table.getByRole("row").filter({ hasText: "fixture-salvage" })).toContainText("Dùng cấu hình Web");
+  await request.post(fixture);
+  await page.reload();
+  await expedition.locator("summary").click();
+  const trigger = expedition.getByRole("button", { name: "Dùng mặc định" });
+  await trigger.click();
+  const dialog = page.getByRole("dialog", { name: "Dùng mặc định" });
+  await expect(dialog).toContainText("Cơ sở nghiên cứu · Khám phá · Thường · Phiên bản 0.1.1");
+  await expect(dialog).toContainText("fixture-expedition");
+  await expect(dialog).toContainText("Mặc định trong game");
+  const confirm = dialog.getByRole("button", { name: "Xác nhận" });
+  await expect(confirm).toBeDisabled();
+  await dialog.getByLabel("Lý do thay đổi").fill("   ");
+  await expect(confirm).toBeDisabled();
+  await dialog.getByLabel("Lý do thay đổi").fill("Hủy kiểm tra");
+  await dialog.getByRole("button", { name: "Hủy" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+  expect((await (await request.get(fixture)).json()).data).toEqual([]);
+
+  await trigger.click();
+  await expect(dialog.getByLabel("Lý do thay đổi")).toHaveValue("");
+  await dialog.getByLabel("Lý do thay đổi").fill("Dùng lại cân bằng trong game");
+  await confirm.click();
+  await expect(dialog).toBeHidden();
+  await expect(table.getByText("fixture-expedition")).toHaveCount(0);
+  await expect(table.getByText("fixture-purge")).toBeVisible();
+  await expect(table.getByText("fixture-salvage")).toBeVisible();
+  expect((await (await request.get(fixture)).json()).data).toEqual([
+    { version: "fixture-expedition", reason: "Dùng lại cân bằng trong game" },
+  ]);
+  await page.goto("/admin/remote-fixed?tab=versions&mapId=SciFi");
+  await expect(page.getByRole("row").filter({ hasText: "fixture-expedition" })).toContainText("Ngừng áp dụng");
+
+  await page.goto("/admin/remote-fixed?mapId=Scene_B");
+  await table.getByRole("row").filter({ hasText: "fixture-purge" }).locator("summary").click();
+  await page.getByRole("button", { name: "Dùng mặc định" }).click();
+  await expect(dialog).toContainText("Thanh trừng · Thường");
+  await dialog.getByLabel("Lý do thay đổi").fill("Dùng lại luật Thanh trừng");
+  await confirm.click();
+  await expect(table.getByText("fixture-purge")).toHaveCount(0);
+
+  await request.post(fixture);
+  await page.goto("/admin/remote-fixed?mapId=Salvage_SciFi");
+  await page.locator("tbody summary").click();
+  await page.getByRole("button", { name: "Dùng mặc định" }).click();
+  await expect(dialog).toContainText("Chuyến Thu hồi đã lưu giữ cấu hình cũ.");
+  await dialog.getByLabel("Lý do thay đổi").fill("Dùng lại luật Thu hồi");
+  await confirm.click();
+  await expect(table.getByText("fixture-salvage")).toHaveCount(0);
+  await expect(table).toContainText("Mặc định trong game");
+  await request.post(fixture);
+});
+
+test("economy tabs, price modal cancellation, and scoped analytics", async ({ page, request }) => {
+  await request.post("http://127.0.0.1:3422/__commerce");
+  await page.goto("/admin/economy?tab=items");
+  const tabs = page.getByRole("navigation", { name: "Mục kinh tế" });
+  await expect(tabs.getByRole("link", { name: "Giá và lịch bán" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByLabel("Giá mới (Credits)")).toHaveCount(0);
+  const edit = page.getByRole("table", { name: "Giá vật phẩm" }).getByRole("row", { name: /Field Scanner/ })
+    .getByRole("button", { name: "Chỉnh sửa" });
+  await page.getByRole("combobox", { name: "Danh mục", exact: true }).selectOption("TEAM_TOOL");
+  await expect(page.getByRole("table", { name: "Giá vật phẩm" }).getByText("Limited Coat")).toHaveCount(0);
+  await edit.click();
+  const dialog = page.getByRole("dialog", { name: /Chỉnh sửa · Field Scanner/ });
+  await dialog.getByLabel("Giá mới (Credits)").fill("37");
+  await expect(dialog.getByText(/Sau khi lưu · 37 Credits/)).toBeVisible();
+  const bounds = await dialog.boundingBox();
+  expect(bounds!.x).toBeGreaterThanOrEqual(0);
+  expect(bounds!.width + bounds!.x).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(edit).toBeFocused();
+  await edit.click();
+  await expect(dialog.getByLabel("Giá mới (Credits)")).toHaveValue("");
+  await dialog.getByRole("button", { name: "Hủy" }).click();
+  await tabs.getByRole("link", { name: "Lịch sử" }).click();
+  await expect(page).toHaveURL(/tab=history$/);
+  await expect(page.getByRole("heading", { name: "Lịch sử thay đổi" })).toBeVisible();
+
+  await tabs.getByRole("link", { name: "Phân tích" }).click();
+  await expect(tabs.getByRole("link", { name: "Phân tích" })).toHaveAttribute("aria-current", "page");
+  const finance = page.getByRole("region", { name: "Nạp và chi tiêu · 30 ngày" });
+  await expect(finance.getByText("Tiền nạp đã xác nhận").locator("..")).toContainText(/50[. ]000/);
+  await expect(finance.getByText("Credits đã cộng từ nạp").locator("..")).toContainText("500");
+  await expect(finance.getByText("Credits đã chi mua vật phẩm").locator("..")).toContainText("50");
+  const technical = page.getByText("Chi tiết kỹ thuật", { exact: true });
+  const distribution = page.getByText("Phân vị 90 của số dư mẫu", { exact: false });
+  await expect(distribution).toBeHidden();
+  await technical.focus();
+  await page.keyboard.press("Enter");
+  await expect(distribution).toBeVisible();
+  const cohorts = page.getByRole("table", { name: "Dữ liệu phần thưởng theo nhóm trận" });
+  await expect(cohorts).toBeHidden();
+  await page.getByText("Cân bằng phần thưởng", { exact: true }).click();
+  const v3 = cohorts.getByRole("row").filter({ hasText: "Thưởng theo đóng góp, bản đồ và độ khó" });
+  await expect(v3.getByRole("cell", { name: "—", exact: true })).toHaveCount(2);
+  await page.getByRole("combobox", { name: "Cách tính thưởng" }).selectOption("SALVAGE_DAILY_V2");
+  await expect(v3).toHaveCount(0);
+  await expect(cohorts.getByText("Thu hồi · Theo ngày")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await tabs.getByRole("link", { name: "Quy tắc thưởng" }).click();
+  await expect(tabs.getByRole("link", { name: "Quy tắc thưởng" })).toHaveAttribute("aria-current", "page");
+});
+
+test("economy deep links keep the admin authorization boundary", async ({ page, context }) => {
+  const url = "http://127.0.0.1:3421";
+  const claims = { sub: "portal-fixture", unique_name: "Player", role: "PLAYER", exp: Math.floor(Date.now() / 1000) + 3600 };
+  const value = "fixture." + Buffer.from(JSON.stringify(claims)).toString("base64url") + ".fixture";
+  await context.addCookies([{ name: "echo_session", value, url }]);
+  await page.goto("/admin/economy?tab=history");
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page.getByRole("heading", { name: "Lịch sử thay đổi" })).toHaveCount(0);
+});
+
+test("reward editor keeps fixed V3 fields and applies only confirmed valid changes", async ({ page, request }) => {
+  await request.post("http://127.0.0.1:3422/__commerce");
+  await page.goto("/admin/economy");
+  await expect(page.getByText("Cấu hình mặc định", { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  const save = page.getByRole("button", { name: "Lưu mức thưởng" });
+  await expect(save).toBeDisabled();
+  await expect(page.getByRole("table", { name: "Các khoản thưởng" }).getByRole("spinbutton")).toHaveCount(0);
+  await page.getByLabel("Cách tính thưởng").selectOption("REWARD_V2");
+  await page.getByText("Thông số nâng cao", { exact: true }).click();
+  await page.getByLabel("Đội có 1 hành động (%)", { exact: true }).fill("90");
+  await save.click();
+  await expect(page.getByRole("status")).toContainText("Hệ số đội phải tăng dần");
+  await page.getByRole("button", { name: "Hủy thay đổi" }).click();
+  await expect(save).toBeDisabled();
+  const loss = page.getByLabel("Credits tối đa/phút", { exact: true });
+  await loss.fill("5");
+  await expect(page.getByText("1 thay đổi chưa lưu")).toBeVisible();
+  await save.click();
+  await page.getByRole("dialog", { name: "Áp dụng mức thưởng", exact: true }).getByRole("button", { name: "Hủy", exact: true }).click();
+  await expect(page.getByText("Cấu hình mặc định", { exact: true })).toBeVisible();
+  await save.click();
+  await page.getByRole("dialog", { name: "Áp dụng mức thưởng", exact: true }).getByRole("button", { name: "Xác nhận", exact: true }).click();
+  await expect(page.getByText("Đã áp dụng cấu hình thưởng.")).toBeVisible();
+  await page.reload();
+  await expect(loss).toHaveValue("5");
+  await expect(page.getByText(/Hiệu lực từ 09\/12\/2026 13:30/)).toBeVisible();
+  await expect(save).toBeDisabled();
+});
+
+test("reward draft survives tab changes and saves twice without reloading", async ({ page, request }) => {
+  await request.post("http://127.0.0.1:3422/__commerce");
+  await page.goto("/admin/economy");
+  const loss = page.getByLabel("Credits tối đa/phút", { exact: true });
+  const reason = page.getByLabel("Lý do thay đổi (không bắt buộc)");
+  const policy = page.getByLabel("Cách tính thưởng");
+  const save = page.getByRole("button", { name: "Lưu mức thưởng" });
+  await loss.fill("5");
+  await reason.fill("Giữ bản nháp khi đổi tab");
+  await page.getByRole("link", { name: "Lịch sử", exact: true }).click();
+  await expect(page).toHaveURL(/tab=history$/);
+  await expect(loss).toBeHidden();
+  await page.getByRole("link", { name: "Quy tắc thưởng", exact: true }).click();
+  await expect(loss).toHaveValue("5");
+  await expect(reason).toHaveValue("Giữ bản nháp khi đổi tab");
+
+  await policy.selectOption("REWARD_V2");
+  await page.getByRole("dialog", { name: "Đổi quy tắc thưởng", exact: true }).getByRole("button", { name: "Hủy", exact: true }).click();
+  await expect(policy).toHaveValue("REWARD_V3");
+  await expect(loss).toHaveValue("5");
+
+  await save.click();
+  await page.getByRole("dialog", { name: "Áp dụng mức thưởng", exact: true }).getByRole("button", { name: "Xác nhận", exact: true }).click();
+  await expect(page.getByText("Đã áp dụng cấu hình thưởng.")).toBeVisible();
+  await loss.fill("6");
+  await save.click();
+  await page.getByRole("dialog", { name: "Áp dụng mức thưởng", exact: true }).getByRole("button", { name: "Xác nhận", exact: true }).click();
+  await expect(page.getByText("Đã áp dụng cấu hình thưởng.")).toBeVisible();
+  await page.getByRole("link", { name: "Lịch sử", exact: true }).click();
+  const history = page.getByRole("table", { name: "Lịch sử quy tắc thưởng và đợt bán" });
+  await expect(history).toContainText("4 → 5");
+  await expect(history).toContainText("5 → 6");
+});
+
+test("economy price keeps zero and blank explicit, and history keeps review and pagination", async ({ page, request }) => {
+  await request.post("http://127.0.0.1:3422/__commerce", { data: { history: true } });
+  await page.goto("/admin/economy?tab=history");
+  const history = page.getByRole("table", { name: "Lịch sử thay đổi" });
+  await expect(history.getByText("Quản trị QA").first()).toBeVisible();
+  await page.getByRole("button", { name: "Trang sau" }).click();
+  await expect(history.getByRole("row")).toHaveCount(2);
+  const filter = history.getByRole("button", { name: "Lọc Trạng thái" });
+  if (await filter.isVisible()) await filter.click();
+  await page.getByRole("combobox", { name: "Trạng thái", exact: true }).selectOption("PENDING");
+  if (await filter.isVisible()) await page.keyboard.press("Escape");
+  await expect(history.getByRole("row")).toHaveCount(2);
+  await history.getByRole("button", { name: "Xem chi tiết" }).click();
+  const review = page.getByRole("dialog", { name: /Field Scanner/ });
+  await expect(review.getByText("Kiểm tra lịch sử đề xuất cũ", { exact: false })).toBeVisible();
+  await review.getByLabel("Lý do xử lý").fill("Từ chối thử nghiệm đề xuất cũ");
+  await review.getByRole("button", { name: "Từ chối" }).click();
+  await page.getByRole("dialog", { name: "Từ chối đề xuất", exact: true }).getByRole("button", { name: "Xác nhận", exact: true }).click();
+  await expect(page.getByText("Đã ghi nhận quyết định.")).toBeVisible();
+
+  await page.getByRole("link", { name: "Giá và lịch bán" }).click();
+  const priceTable = page.getByRole("table", { name: "Giá vật phẩm" });
+  await priceTable.getByRole("row", { name: /Field Scanner/ }).getByRole("button", { name: "Chỉnh sửa" }).click();
+  const edit = page.getByRole("dialog", { name: /Field Scanner/ });
+  await edit.getByLabel("Giá mới (Credits)").fill("0");
+  await expect(edit.getByLabel("Cấp mua mới")).toHaveValue("");
+  await edit.getByLabel("Lý do thay đổi").fill("Điều chỉnh giá để kiểm thử");
+  await edit.getByRole("button", { name: "Lưu thay đổi" }).click();
+  await page.getByRole("dialog", { name: "Áp dụng giá và cấp mua", exact: true }).getByRole("button", { name: "Xác nhận", exact: true }).click();
+  await expect(priceTable.getByRole("row", { name: /Field Scanner/ }).getByRole("cell", { name: "0", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Lịch sử", exact: true }).click();
+  await expect(history.getByText("30 → 0 Credits")).toBeVisible();
+});
+
+test("economy history displays reward and sale snapshots, actors, Vietnam time and reasons", async ({ page, request }) => {
+  await request.post("http://127.0.0.1:3422/__commerce");
+  await page.goto("/admin/economy");
+  await page.getByLabel("Credits tối đa/phút", { exact: true }).fill("5");
+  await page.getByLabel("Lý do thay đổi (không bắt buộc)").fill("Sửa trần khi thua");
+  await page.getByRole("button", { name: "Lưu mức thưởng" }).click();
+  await page.getByRole("dialog", { name: "Áp dụng mức thưởng", exact: true }).getByRole("button", { name: "Xác nhận", exact: true }).click();
+  await expect(page.getByText("Đã áp dụng cấu hình thưởng.")).toBeVisible();
+
+  await page.getByRole("link", { name: "Giá và lịch bán" }).click();
+  await page.getByRole("button", { name: "Tạo đợt bán", exact: true }).click();
+  const create = page.getByRole("form", { name: "Tạo đợt bán giới hạn" });
+  await create.getByRole("combobox", { name: "Mặt hàng", exact: true }).selectOption({ label: "Limited Coat" });
+  await create.getByLabel("Tổng suất").fill("2");
+  await fillVietnamTime(create, "Bắt đầu (giờ Việt Nam)", "2026-12-20T18:00");
+  await fillVietnamTime(create, "Kết thúc (giờ Việt Nam)", "2026-12-20T21:00");
+  await create.getByLabel("Lý do (không bắt buộc)").fill("Mở bán cuối tuần");
+  await create.getByRole("button", { name: "Tạo đợt bán", exact: true }).click();
+  await expect(page.getByText(/Đã lưu đợt bán/)).toBeVisible();
+  await page.getByRole("table", { name: "Đợt bán giới hạn" }).getByRole("button", { name: "Kết thúc sớm" }).click();
+  const end = page.getByRole("dialog", { name: /Kết thúc sớm/ });
+  await end.getByLabel("Sau khi kết thúc").selectOption("regular");
+  await end.getByLabel("Lý do (không bắt buộc)").fill("Đổi lịch sự kiện");
+  await end.getByRole("button", { name: "Xác nhận kết thúc" }).click();
+  await expect(page.getByText("Đã kết thúc đợt bán.")).toBeVisible();
+
+  await page.getByRole("link", { name: "Lịch sử", exact: true }).click();
+  const history = page.getByRole("table", { name: "Lịch sử quy tắc thưởng và đợt bán" });
+  await expect(history.getByRole("row")).toHaveCount(4);
+  await expect(history.getByRole("row").filter({ hasText: "Cập nhật quy tắc thưởng" })).toContainText("4 → 5");
+  await expect(history.getByRole("row").filter({ hasText: "Tạo đợt bán" })).toContainText("Mở bán cuối tuần");
+  await expect(history.getByRole("row").filter({ hasText: "Kết thúc sớm" })).toContainText("Đóng bán → Trở lại bán thường");
+  await expect(history).toContainText("Quản trị QA");
+  await expect(history).toContainText("09/12/2026 13:30");
+  await expect(history).toContainText("Sửa trần khi thua");
+  await expect(history).toContainText("Đổi lịch sự kiện");
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  await page.getByRole("combobox", { name: "Thao tác", exact: true }).selectOption("REWARD_SAVE");
+  await page.getByRole("button", { name: "Lọc lịch sử" }).click();
+  await expect(page).toHaveURL(/historyAction=REWARD_SAVE/);
+  await expect(history.getByRole("row")).toHaveCount(2);
+});
+
+test("Adaptive opens the requested section and requires a fresh preview after edits", async ({ page }) => {
+  await page.route("**/api/bff/admin/adaptive/preview", route => route.fulfill({ json: { success: true, data: {
+    selected: { id: "fixed", version: "1" }, usedFixedFallback: true, previewFingerprint: "qa-preview",
+  } } }));
+  await page.goto("/admin/adaptive");
+  await expect(page.getByText("Cơ sở nghiên cứu · Khám phá · Thường · Bản game 0.1.1")).toBeVisible();
+  const before = page.getByRole("checkbox", { name: "Bật điều chỉnh trước trận" });
+  await expect(before).toBeHidden();
+  const nav = page.getByRole("navigation", { name: "Mục điều chỉnh độ khó" });
+  await nav.getByRole("link", { name: "Trước trận" }).click();
+  await expect(before).toBeVisible();
+  const fallback = page.getByRole("combobox", { name: "Cấu hình dự phòng", exact: true });
+  await expect(fallback).toHaveValue(JSON.stringify(["fixed", "1"]));
+  await expect(fallback.locator("option:checked")).toHaveText("Dự phòng mặc định · 7,5 m/s · 5 suất hỗ trợ");
+
+  await nav.getByRole("link", { name: "Giữa trận" }).click();
+  const godMode = page.getByRole("checkbox", { name: "Cho phép AI điều chỉnh khi bật God Mode" });
+  await expect(godMode).toHaveAccessibleDescription(/Khám phá ở Cơ sở nghiên cứu, độ khó Thường/);
+  await expect(page.getByText(/Adaptive Map 1|Mode 1/)).toHaveCount(0);
+  await godMode.check();
+  await nav.getByRole("link", { name: "Chạy thử" }).click();
+  const submission = page.waitForRequest(request => request.url().endsWith("/api/bff/admin/adaptive/preview"));
+  await page.getByRole("button", { name: "Chạy thử", exact: true }).click();
+  expect((await submission).postDataJSON().configuration).toMatchObject({
+    fixed: { id: "fixed", version: "1" }, pilot: { allowGodMode: true },
+  });
+  await expect(page.getByText("Dùng cấu hình dự phòng", { exact: true })).toBeVisible();
+  const preview = page.locator('[role="status"]').filter({ hasText: "Dùng cấu hình dự phòng" });
+  await expect(preview.getByText("Dự phòng mặc định", { exact: false })).toBeVisible();
+  await expect(preview.getByText("fixed · 1", { exact: false })).toBeHidden();
+  await preview.getByText("Chi tiết kỹ thuật", { exact: true }).click();
+  await expect(preview.getByText("fixed · 1", { exact: false }).last()).toBeVisible();
+  const publish = page.getByRole("button", { name: "Xuất bản cho trận mới" });
+  await expect(publish).toBeEnabled();
+  await before.uncheck();
+  await expect(publish).toBeDisabled();
+  await expect(page.getByText("Dùng cấu hình dự phòng", { exact: true })).toHaveCount(0);
+});
+
+test("chat word changes survive failed saves and reset on cancel or success", async ({ page }) => {
+  let shouldFail = true;
+  await page.route("**/api/bff/admin/chat-words", route => {
+    const words = route.request().postDataJSON().words;
+    return shouldFail
+      ? route.fulfill({ status: 503, json: { success: false, message: "Lỗi lưu fixture" } })
+      : route.fulfill({ json: { success: true, data: { words, updatedAtUtc: "2026-12-08T10:00:00Z" } } });
+  });
+  await page.goto("/admin/chat-words");
+  const add = async () => {
+    await page.getByLabel("Thêm từ hoặc cụm từ").fill("mục mới");
+    await page.getByRole("button", { name: "Thêm vào danh sách" }).click();
+  };
+  const save = page.getByRole("button", { name: "Lưu thay đổi" });
+  await expect(save).toBeDisabled();
+  await page.getByRole("button", { name: "Bỏ chặn mục cũ" }).click();
+  await page.getByLabel("Thêm từ hoặc cụm từ").fill("MỤC CŨ");
+  await page.getByRole("button", { name: "Thêm vào danh sách" }).click();
+  await expect(save).toBeDisabled();
+  await add();
+  await page.getByLabel("Tìm trong danh sách").clear();
+  await page.getByRole("button", { name: "Bỏ chặn MỤC CŨ", exact: true }).click();
+  const pending = page.getByText("2 thay đổi chưa lưu · Thêm 1 · Gỡ 1");
+  await expect(pending).toBeVisible();
+  await save.click();
+  await expect(page.getByText("Không thể lưu danh sách.", { exact: true })).toBeVisible();
+  await expect(pending).toBeVisible();
+  await page.getByRole("button", { name: "Hủy thay đổi" }).click();
+  await expect(page.getByRole("button", { name: "Bỏ chặn mục cũ" })).toBeVisible();
+  await expect(save).toBeDisabled();
+  shouldFail = false;
+  await add();
+  await save.click();
+  await expect(page.getByText("3/256 mục đang chặn")).toBeVisible();
+  await expect(save).toBeDisabled();
+});

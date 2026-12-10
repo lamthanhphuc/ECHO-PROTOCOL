@@ -3,6 +3,12 @@ import { expect, test } from "@playwright/test";
 test("landing navigation, maps and gallery work by keyboard and pointer", async ({ page }) => {
   await page.goto("/");
   const header = page.locator("header");
+  const mobileMenu = header.locator("summary").filter({ hasText: "Mục lục" });
+  const usesMobileMenu = page.viewportSize()!.width <= 880;
+  if (usesMobileMenu) {
+    await expect(mobileMenu).toBeVisible();
+    await mobileMenu.click();
+  }
   await header.getByRole("link", { name: "Môi trường" }).click();
   await expect(page).toHaveURL(/#maps$/);
   await expect.poll(async () => Math.round((await header.boundingBox())!.y)).toBe(0);
@@ -16,6 +22,7 @@ test("landing navigation, maps and gallery work by keyboard and pointer", async 
   await maps.getByRole("button", { name: "Môi trường tiếp theo" }).click();
   await expect(maps.getByRole("heading", { name: "Vùng ngập · Săn alien" })).toBeVisible();
 
+  if (usesMobileMenu) await mobileMenu.click();
   await header.getByRole("link", { name: "Trưng bày" }).click();
   const gallery = page.locator("#gallery");
   await page.route("https://www.youtube-nocookie.com/**", (route) => route.fulfill({ body: "Player stub" }));
@@ -40,14 +47,52 @@ test("landing navigation, maps and gallery work by keyboard and pointer", async 
   await expect(page).toHaveURL(/\/login\?next=%2Fadmin/);
 });
 
-test("landing fits a narrow phone viewport", async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 800 });
+test("mobile landing keeps the main action visible and closes the table of contents by keyboard", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 760 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
-  await page.locator("header").getByRole("link", { name: "Môi trường" }).click();
+  const header = page.locator("header");
+  const menu = header.locator("summary").filter({ hasText: "Mục lục" });
+  const navigation = header.getByRole("navigation", { name: "Mục lục trang chủ" });
+  await expect(header.getByRole("link", { name: "Đăng nhập" })).toBeVisible();
+  await expect(navigation).toBeHidden();
+  const primary = page.getByRole("link", { name: "Khám phá chế độ chơi" });
+  await expect(primary).toBeInViewport({ ratio: 1 });
+  expect((await header.boundingBox())!.height).toBeLessThan(72);
+
+  await menu.focus();
+  await page.keyboard.press("Enter");
+  await expect(navigation).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(navigation.getByRole("link", { name: "Giới thiệu" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(navigation).toBeHidden();
+  await expect(menu).toBeFocused();
+
+  await menu.press("Enter");
+  const mapsLink = navigation.getByRole("link", { name: "Môi trường" });
+  await mapsLink.press("Enter");
   await expect(page).toHaveURL(/#maps$/);
+  await expect(navigation).toBeHidden();
+  const maps = page.locator("#maps");
+  await expect(maps).toBeFocused();
+  expect((await maps.boundingBox())!.y).toBeGreaterThanOrEqual((await header.boundingBox())!.height);
   await page.getByRole("button", { name: "Môi trường tiếp theo" }).click();
   await expect(page.getByRole("heading", { name: "Vùng ngập" })).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+
+  await primary.click();
+  await expect(page).toHaveURL(/#game-modes$/);
+  await expect(page.getByRole("heading", { name: "Hướng dẫn chơi" })).toBeInViewport();
+  await page.getByRole("button", { name: "Hình ảnh", exact: true }).click();
+  await page.getByRole("link", { name: "Xem trailer", exact: true }).click();
+  await expect(page).toHaveURL(/#trailer$/);
+  const play = page.getByRole("button", { name: /Phát ECHO PROTOCOL/ });
+  await expect(play).toBeVisible();
+  await page.getByRole("button", { name: "Hình ảnh", exact: true }).click();
+  await expect(page).toHaveURL(/#gallery$/);
+  await page.getByRole("link", { name: "Xem trailer", exact: true }).click();
+  await expect(play).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
 test("browser Back from login after an admin redirect opens the landing page", async ({ page }) => {

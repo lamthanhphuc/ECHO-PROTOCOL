@@ -8,6 +8,6 @@ export default async function AdaptivePage() {
     <PageHeader title="Điều chỉnh độ khó" />
     {data.compatibility && data.compatibilities.includes(data.compatibility)
       ? <AdaptiveConfigurationForm key={`${data.compatibility}/${data.version}`} data={data} compatibility={data.compatibility} />
-      : <Panel><p className="muted">Chưa có cấu hình đã duyệt cho phiên bản Unity này.</p></Panel>}
+      : <Panel><p className="muted">Chưa có cấu hình đã duyệt cho bản game này.</p></Panel>}
   </>;
 }

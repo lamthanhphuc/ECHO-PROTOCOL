@@ -1,5 +1,7 @@
 "use client";
 
+import { useAdminConfirmation } from "./confirm-admin-action";
+
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Panel } from "@/components/ui/panel";
@@ -25,6 +27,7 @@ const dimensionLabels: Record<string, string> = { Survival: "Sinh tồn", Noise:
 
 export function ProfileTuningForm({ data }: { data: ProfileTuningData }) {
   const router = useRouter();
+  const { confirm, confirmation } = useAdminConfirmation();
   const [settings, setSettings] = useState(data.settings);
   const [sample, setSample] = useState({ survived: true, objectiveSeconds: 300, previousScore: 60 as number | null });
   const [noiseCounts, setNoiseCounts] = useState<Record<string, number>>({ SPRINT: 20 });
@@ -40,7 +43,7 @@ export function ProfileTuningForm({ data }: { data: ProfileTuningData }) {
     event.preventDefault();
     const publish = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "publish";
     if (publish && !preview) return;
-    if (publish && !window.confirm("Xuất bản công thức cho hồ sơ mới? Hồ sơ đã có tiếp tục dùng công thức đã gắn.")) return;
+    if (publish && !await confirm("Áp dụng cách tính hồ sơ", "Hồ sơ mới", "Hồ sơ đã có tiếp tục dùng cách tính trước đó.")) return;
     setBusy(true);
     setMessage("");
     try {
@@ -50,7 +53,7 @@ export function ProfileTuningForm({ data }: { data: ProfileTuningData }) {
           : { settings, ...sample, noiseCounts, completedObjective: false, toolsUsed: 0 }),
       });
       const payload = await response.json();
-      if (!response.ok || !payload.success) throw new Error(payload.message || "Không lưu được cấu hình.");
+      if (!response.ok || !payload.success) throw new Error("Không lưu được cấu hình.");
       if (publish) router.refresh();
       else setPreview(payload.data);
     } catch (error) {
@@ -68,8 +71,7 @@ export function ProfileTuningForm({ data }: { data: ProfileTuningData }) {
       <h2 className="text-lg font-semibold">Công thức đang dùng</h2>
       <p className="muted my-3 text-sm">{data.publishedAtUtc ? "Xuất bản lúc " + formatAdminDate(data.publishedAtUtc) : "Chưa có phiên bản được xuất bản. Các giá trị bên dưới dùng để xem trước."}</p>
       {data.version && <details className="muted mb-3 text-sm"><summary>Mã phiên bản</summary><code className="code">{data.version}</code></details>}
-      <p className="muted mb-3 text-sm">Công thức mới áp dụng khi tạo hồ sơ. Hồ sơ đã có tiếp tục dùng công thức của mình. Nếu cần xử lý lại một trận, mở chi tiết trận để xem thao tác và trạng thái xử lý.</p>
-      <p className="muted mb-3 text-sm">Trọng số càng lớn thì kết quả trận mới càng ảnh hưởng đến điểm hồ sơ.</p>
+      <p className="muted mb-3 text-sm">Cách tính mới áp dụng khi tạo hồ sơ mới.</p>
       <details><summary className="mb-3 cursor-pointer text-sm font-medium">Chỉnh cách tính điểm và thời gian lưu lịch sử</summary>
       <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {fields.map(([key, label, min, max, step]) => <label className="admin-field" key={key}>{label}
@@ -102,13 +104,13 @@ export function ProfileTuningForm({ data }: { data: ProfileTuningData }) {
         <label className="flex gap-2 text-sm"><input type="checkbox" checked={sample.survived}
           onChange={(e) => { setSample({ ...sample, survived: e.target.checked }); setPreview(null); }} />Sống sót</label>
       </fieldset>
-      <button className="button button-secondary mt-4" type="submit" value="preview" disabled={busy}>Xem trước ảnh hưởng</button>
+      <button className="button button-secondary mt-4" type="submit" value="preview" disabled={busy}>Xem điểm trước và sau</button>
       {preview && <div className="mt-4 grid gap-4 sm:grid-cols-2" role="status">
         {([["Trước thay đổi", preview.before], ["Sau thay đổi", preview.after]] as const).map(([label, result]) =>
           <div className="rounded border border-[var(--line)] p-3" key={label}>
             <h3 className="mb-2 font-medium">{label}</h3>
             <ul className="space-y-1 text-sm">
-              {result.scores.map((score) => <li key={score.dimension}>{dimensionLabels[score.dimension] ?? score.dimension} · Điểm trận {score.matchScore?.toFixed(2) ?? "—"} · Điểm hồ sơ {score.updatedScore?.toFixed(2) ?? "—"}</li>)}
+              {result.scores.map((score) => <li key={score.dimension}>{dimensionLabels[score.dimension] ?? "Chỉ số khác"} · Điểm trận {score.matchScore?.toFixed(2) ?? "—"} · Điểm hồ sơ {score.updatedScore?.toFixed(2) ?? "—"}</li>)}
               <li>Sự kiện tiếng ồn được tính · {result.countedNoise}</li>
               <li>Điểm tốc độ mục tiêu của đội · {result.objectiveSpeed?.toFixed(2) ?? "—"}</li>
               <li>Lịch sử · {result.historyMatches} trận, {result.historyOpportunities} tình huống, tối đa {result.historyMaxAgeDays} ngày</li>
@@ -118,8 +120,9 @@ export function ProfileTuningForm({ data }: { data: ProfileTuningData }) {
       </div>}
     </Panel>
     <div>
-      <button className="button" type="submit" value="publish" disabled={busy || !preview}>Xuất bản phiên bản mới</button>
+      <button className="button" type="submit" value="publish" disabled={busy || !preview}>Áp dụng cho hồ sơ mới</button>
       {message && <p role="alert" className="mt-3 text-sm text-red-300">{message}</p>}
     </div>
+    {confirmation}
   </form>;
 }

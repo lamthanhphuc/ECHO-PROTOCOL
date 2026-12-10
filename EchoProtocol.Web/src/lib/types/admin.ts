@@ -12,10 +12,27 @@ export interface AdminUser {
   email: string;
   role: UserRole;
   status: "ACTIVE" | "LOCKED";
+  level?: number | null;
   walletBalance: number | null;
   totalMatches: number | null;
   totalWins: number | null;
   createdAtUtc: string;
+}
+
+export interface AdminExperienceReceipt {
+  id: string;
+  amount: number;
+  levelBefore: number;
+  levelAfter: number;
+  experienceAfter: number;
+  adminUserId: string;
+  reason: string;
+  createdAtUtc: string;
+}
+
+export interface AdminUserProgression {
+  profile: { level: number; experiencePoints: number; lifetimeExperiencePoints: number };
+  grants: AdminExperienceReceipt[];
 }
 
 export interface AdminDashboard {
@@ -39,10 +56,30 @@ export interface AdminDashboard {
     leaseExpiresAtUtc: string;
     activatedAtUtc: string | null;
     closedAtUtc: string | null;
+    matchInProgress?: boolean;
+    adminCloseRequested?: boolean;
+    hostExecutedAtUtc?: string | null;
   }>;
 }
 
+export interface AdminFinanceReport {
+  fromUtc: string;
+  toUtc: string;
+  paidTotals: { currency: string; amount: number; orders: number }[];
+  creditsAdded: number;
+  creditsSpent: number;
+  purchaseCount: number;
+  topItems: { itemId: string; name: string; purchases: number; creditsSpent: number }[];
+  awaitingCredits: { paymentOrderId: string; userId: string; username: string; amount: number; currency: string; paidAtUtc: string }[];
+  awaitingCreditsCount: number;
+  withoutPurchase: { userId: string; username: string; balance: number; creditsAdded: number; lastTopUp: string }[];
+  withoutPurchaseCount: number;
+}
+
 export interface AdminPayment {
+  isWalletTopUp?: boolean;
+  creditsCredited?: number | null;
+  walletCreditAmount?: number | null;
   paymentOrderId: string;
   userId: string;
   username: string;
@@ -64,7 +101,7 @@ export interface AdminWalletTransaction {
   userId: string;
   username: string;
   displayName: string | null;
-  type: "MATCH_REWARD" | "PURCHASE" | "PAYMENT_FULFILLMENT" | "ADMIN_GRANT";
+  type: "MATCH_REWARD" | "PURCHASE" | "PAYMENT_FULFILLMENT" | "ADMIN_GRANT" | "EVENT_GIFT";
   amount: number;
   balanceBefore: number;
   balanceAfter: number;
@@ -141,10 +178,17 @@ export interface AdminMatch {
   fusionSessionName?: string | null;
   hostUserId: string;
   hostUsername: string;
+  balanceSource?: string | null;
+  balanceVersion?: string | null;
+  salvageRulesVersion?: string | null;
   mapId: string | null;
   difficulty: string | null;
   status: "Lobby" | "InMatch" | "Ended";
+  isLive: boolean;
+  wasStopped: boolean;
   outcome: "WIN" | "LOSE" | null;
+  durationSeconds?: number | null;
+  rewardStatus?: "Pending" | "Completed" | "PENDING" | "COMPLETED" | null;
   playerCount: number;
   connectedCount: number;
   isFlagged: boolean;
@@ -153,19 +197,34 @@ export interface AdminMatch {
   endedAtUtc: string | null;
 }
 export type AdminMatchesPage = PagedResponse<AdminMatch>;
+export interface AdminProfileJob {
+  matchId: string;
+  roomCode: string | null;
+  mapId: string | null;
+  endedAtUtc: string | null;
+  hasMatch: boolean;
+  status: "FAILED" | "EXPIRED";
+  attempts: number;
+  lastError: string;
+}
+export type AdminProfileJobsPage = PagedResponse<AdminProfileJob> & { reasons: string[] };
 export interface AdminRoomSession {
   roomInstanceId: string;
   fusionSessionName: string;
   region: string;
   actualRegion: string | null;
   hostUserId: string;
+  hostUsername?: string | null;
   createdAtUtc: string;
   activatedAtUtc: string | null;
+  leaseExpiresAtUtc?: string;
   currentMatchId: string | null;
   matchPublished: boolean;
   closedAtUtc: string | null;
   closeReason: string | null;
   hostExecutedAtUtc: string | null;
+  adminCloseRequested?: boolean | null;
+  matchInProgress?: boolean | null;
 }
 export interface AdminMatchDetail {
   match: AdminMatch;
@@ -199,20 +258,22 @@ export interface ChatWordsData {
 }
 
 export interface RemoteFixedVersion {
-  hasBeenActivated?: boolean;
-  isArchived?: boolean;
   version: string;
   mapId: "SciFi" | "Scene_A" | "Scene_B" | "Salvage_SciFi";
   difficulty: "EASY" | "NORMAL" | "HARD";
   protocolVersion: "RFB-1" | "SALVAGE-1";
   contentHash: string;
   isActive: boolean;
+  hasBeenActivated: boolean;
+  isArchived: boolean;
   createdAtUtc: string;
 }
 
 export interface RemoteFixedVersionDetail extends RemoteFixedVersion {
   snapshotJson: string;
   activeVersion: string | null;
+  canRollback: boolean;
+  previousActiveVersion: string | null;
 }
 export interface CreateRemoteFixedVersionRequest {
   version: string;
@@ -227,18 +288,27 @@ export interface RemoteFixedActivationResponse {
   changed: boolean;
 }
 export interface RemoteFixedAudit {
-  id: string; action: "CREATE" | "ACTIVATE" | "DEACTIVATE" | "EDIT" | "DELETE" | "ARCHIVE"; mapId: string; difficulty: string;
+  id: string; action: "CREATE" | "ACTIVATE" | "DEACTIVATE" | "EDIT" | "UPDATE" | "DELETE" | "ARCHIVE" | "ROLLBACK"; mapId: string; difficulty: string;
   previousVersion: string | null; targetVersion: string | null; adminUserId: string; reason: string; createdAtUtc: string;
 }
 export interface RemoteFixedStatus {
   remoteFixedEnabled: boolean;
-  gameplayTestEnabled: boolean;
   matchDataPolicy: "STANDARD" | "TEST_ONLY";
   protocolVersion: "RFB-1";
-  supportedMaps: Array<"SciFi" | "Scene_A">;
+  supportedMaps: string[];
 }
 export type RemoteFixedVersionsPage = PagedResponse<RemoteFixedVersion>;
 export type RemoteFixedHistoryPage = PagedResponse<RemoteFixedAudit>;
+export interface UnityBalanceDefaults {
+  available: boolean;
+  gameVersion?: string;
+  profiles?: Array<{
+    mapId: string; difficulty: string; patrolSpeed: number; chaseSpeed: number; detectionSeconds: number;
+    searchSeconds: number; hearingMultiplier: number; specialCooldownSeconds: number;
+    zone1Minions: number; zone2Minions: number; zone3Minions: number; toolsPerZone: number; revivesPerZone: number;
+    maxHealth?: number; walkSpeed?: number; sprintSpeed?: number; maxStamina?: number; roamSpeed?: number; trackSpeed?: number;
+  }>;
+}
 export type SalvageRules = {
   daySeconds: number;
   baseQuota: number;

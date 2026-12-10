@@ -1,7 +1,53 @@
+import type { SaleBatch } from "./commerce";
+
+export interface TimedConfig {
+  id: string;
+  startsAtUtc: string;
+  endsAtUtc: string;
+  state: "OPEN" | "UPCOMING" | "ENDED" | "UNAVAILABLE";
+  version: number;
+}
+
+export interface ShopPromotionConfig extends TimedConfig {
+  shopItemId: string;
+  itemName: string;
+  originalPrice: number;
+  price: number;
+}
+
+export interface ShopPromotionsData {
+  items: { itemId: string; itemName: string; price: number }[];
+  promotions: ShopPromotionConfig[];
+}
+
+export interface GameAnnouncement extends TimedConfig {
+  titleVi: string;
+  titleEn: string;
+  bodyVi: string;
+  bodyEn: string;
+  eventGiftId?: string | null;
+  blocksNewMatches?: boolean;
+  readCount: number;
+}
+
 export interface MatchContent {
   entries: { map: string; mode: string; monster: string; route: string }[];
   difficulties: string[];
   gameVersions: string[];
+}
+
+export type EconomyHistoryAction = "REWARD_SAVE" | "SHOP_SALE_BATCH_NEW" | "SHOP_SALE_BATCH_END";
+export type EconomySnapshot = Record<string, string | number | boolean | null>;
+
+export interface EconomyAuditPage {
+  items: {
+    id: string; action: EconomyHistoryAction; targetId: string; adminUserId: string; adminName: string | null;
+    createdAtUtc: string; itemName: string | null; reason: string | null;
+    before: EconomySnapshot | null; after: EconomySnapshot | null;
+  }[];
+  page: number;
+  totalPages: number;
+  totalItems: number;
 }
 
 export interface EconomyData {
@@ -17,7 +63,11 @@ export interface EconomyData {
       price: number; priceWasSnapshotted: boolean; walletAtUnlock: number; affordabilityRatio: number | null;
       externalFundsBeforeUnlock: boolean; adminExperienceBeforeUnlock: boolean; historyComplete: boolean; minutesToUnlock: number | null; unlockGapWallMinutes: number | null }[];
   };
-  items: { itemId: string; itemName: string; category: string; price: number; requiredLevel: number; isActive: boolean }[];
+  items: { itemId: string; itemName: string; category: string; price: number; requiredLevel: number; isActive: boolean; updatedAtUtc: string; saleStartsAtUtc: string | null; saleEndsAtUtc: string | null; dailyRentalLimit?: number | null }[];
+  toolRentalSoldToday?: Record<string, number>;
+  saleBatches?: { id: string; shopItemId: string; startsAtUtc: string; endsAtUtc: string; endedEarlyAtUtc?: string | null;
+    returnToRegularSale?: boolean; quantity: number; soldCount: number; state: SaleBatch["state"] }[];
+  availabilityHistory?: { id: string; targetId: string; action: string; reason: string; createdAtUtc: string; adminUserId?: string }[];
   proposals: {
     id: string; itemId: string; previousPrice: number; proposedPrice: number;
     previousRequiredLevel?: number | null; proposedRequiredLevel?: number | null;
@@ -50,7 +100,8 @@ export interface EconomyData {
   };
   rewardPolicy: string;
   maximumCurrencyPerMatch: number;
-  rewardTelemetry?: { days: number; limit: number; truncated: boolean; cohorts: {
+  rewardTelemetry?: { days: number; limit: number; truncated: boolean;
+    normalExpeditionWinCreditsMedian?: number | null; normalExpeditionWinGrants?: number; cohorts: {
     mapId: string | null; difficulty: string | null; playerCount: number; rewardPolicyVersion: string | null;
     matches: number; eligibleWins: number; medianWinMinutes: number | null; suggestedReferenceMinutes: number | null;
     creditsPerPlayerHour: number; xpPerPlayerHour: number;

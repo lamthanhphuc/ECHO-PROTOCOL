@@ -1,22 +1,43 @@
+import { RecordCell, RecordTable } from "@/components/ui/record-table";
 import Link from "next/link";
 import { difficultyLabel, mapLabel } from "@/lib/utils/game-labels";
 import { PageHeader, Panel, StatCard } from "@/components/ui/panel";
 import { adminApi } from "@/lib/api/server-api";
-import { adaptiveReasons } from "@/lib/types/adaptive";
+
 import type { SearchParams } from "@/lib/types/common";
-import { param, queryString } from "@/lib/utils/format";
+import { formatNumber, param, queryString } from "@/lib/utils/format";
 
 const labels: Record<string, string> = {
-  FIXED: "Cấu hình cố định", ADAPTIVE_APPLIED: "AI đã áp dụng điều chỉnh",
-  ADAPTIVE_CONFIG_CONFIRMED: "Cấu hình Adaptive có xác nhận",
+  FIXED: "Độ khó cố định", ADAPTIVE_APPLIED: "Đã đổi độ khó trong trận",
+  ADAPTIVE_CONFIG_CONFIRMED: "Đã đổi cấu hình trước trận",
   ADAPTIVE_FALLBACK: "Dùng cấu hình dự phòng",
-  ADAPTIVE_HOLD: "AI giữ nguyên (HOLD)",
-  ADAPTIVE_UNVERIFIED: "AI chưa có xác nhận áp dụng",
+  ADAPTIVE_HOLD: "Giữ nguyên độ khó",
+  ADAPTIVE_UNVERIFIED: "Chờ xác nhận điều chỉnh",
   UNKNOWN: "Chưa xác định",
 };
 
-function ratio(count: number, total: number) {
-  return total ? `${count}/${total} · ${(100 * count / total).toFixed(1)}%` : `Chưa có mẫu`;
+const reasonLabels: Record<string, string> = {
+  HOLD_SAFE_WINDOW_CLOSED: "Chờ thời điểm phù hợp để đổi độ khó",
+  HOLD_RULE: "Đội đang chơi ở độ khó phù hợp",
+  HOLD_PREMATCH_V02_UNAVAILABLE: "Chủ phòng chưa nhận được điều chỉnh trước khi trận bắt đầu",
+  INPUT_INVALID: "Chưa đủ dữ liệu về đội",
+  NO_APPROVED_NEXT_VALUE: "Chưa có mức điều chỉnh phù hợp",
+  POLICY_DISABLED: "Đã tắt điều chỉnh tự động",
+  HOLD_MINION_ZONE_INACTIVE: "Đội chưa đến khu vực cần điều chỉnh",
+  HOLD_PREVIOUS_RECEIPT_PENDING: "Chờ xác nhận lần điều chỉnh trước",
+  HOLD_TEAM_OVERLOADED: "Đội đang gặp khó khăn hoặc vừa có người gục",
+  HOLD_PACING_COOLDOWN: "Chưa đến lúc xét thay đổi tiếp theo",
+  HOLD_SUPPORT_QUOTA: "Đã hết lượt hỗ trợ",
+  HOLD_HOST_COMMIT_NOT_ACCEPTED: "Chủ phòng chưa xác nhận thay đổi",
+};
+
+function resultRate(count: number, total: number, countLabel: string, totalLabel: string) {
+  if (!total) return "—";
+  const percent = new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 1 }).format(count / total);
+  return <>
+    {formatNumber(count)} {countLabel} / {formatNumber(total)} {totalLabel}{" "}
+    <span className="muted text-xs">({percent})</span>
+  </>;
 }
 
 export default async function BalanceAnalyticsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
@@ -30,60 +51,87 @@ export default async function BalanceAnalyticsPage({ searchParams }: { searchPar
   ]);
 
   return <>
-    <PageHeader title="Báo cáo trận đấu" />
+    <PageHeader title="Báo cáo trận đấu" description="Kết quả các trận dùng độ khó cố định và các trận có AI đánh giá." />
+    <div className="mb-4 grid gap-3 sm:grid-cols-3">
+      <StatCard label="Trận trong báo cáo" value={formatNumber(data.total)} />
+      <StatCard label="Trận dùng độ khó cố định" value={formatNumber(data.fixedMatches)} />
+      <StatCard label="Trận có AI đánh giá" value={formatNumber(data.adaptiveMatches)} />
+    </div>
     <Panel>
-      <form className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" action="/admin/balance-analytics">
-        <label className="admin-field">Số ngày gần nhất<input className="input" type="number" name="days" min={1} max={90} required defaultValue={days} /></label>
-        <label className="admin-field">Bản đồ<select className="input" name="map" defaultValue={map}>
-          <option value="">Tất cả</option>{[...new Set(catalog.entries.map((entry) => entry.map))].map((value) => <option key={value} value={value}>{mapLabel(value)}</option>)}
-        </select></label>
-        <label className="admin-field">Độ khó<select className="input" name="difficulty" defaultValue={difficulty}>
-          <option value="">Tất cả</option>{catalog.difficulties.map((value) => <option key={value} value={value}>{difficultyLabel(value)}</option>)}
-        </select></label>
-        <label className="admin-field">Quy mô đội<select className="input" name="teamSize" defaultValue={teamSize}>
-          <option value="">Tất cả</option>{[1, 2, 3, 4].map((size) => <option key={size} value={size}>{size} người</option>)}
-        </select></label>
-        <label className="admin-field">Phiên bản cấu hình nền<input className="input" name="baseline" defaultValue={baseline} placeholder="Mã cấu hình Web hoặc LOCAL" /></label>
-        <label className="admin-field">Dữ liệu<select className="input" name="testOnly" defaultValue={String(testOnly)}>
-          <option value="false">Trận thường</option><option value="true">Trận thử nghiệm</option>
-        </select></label>
-        <div><button className="button">Áp dụng bộ lọc</button></div>
-      </form>
+      <details open={Boolean(days !== "30" || map || difficulty || teamSize || baseline || testOnly)}>
+        <summary className="admin-section-title cursor-pointer">Bộ lọc báo cáo</summary>
+        <form className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3" action="/admin/balance-analytics">
+          <label className="admin-field">Số ngày gần nhất<input className="input" type="number" name="days" min={1} max={90} required defaultValue={days} /></label>
+          <label className="admin-field">Bản đồ<select className="input" name="map" defaultValue={map}>
+            <option value="">Tất cả</option>{[...new Set(catalog.entries.map((entry) => entry.map))].map((value) => <option key={value} value={value}>{mapLabel(value)}</option>)}
+          </select></label>
+          <label className="admin-field">Độ khó<select className="input" name="difficulty" defaultValue={difficulty}>
+            <option value="">Tất cả</option>{catalog.difficulties.map((value) => <option key={value} value={value}>{difficultyLabel(value)}</option>)}
+          </select></label>
+          <label className="admin-field">Quy mô đội<select className="input" name="teamSize" defaultValue={teamSize}>
+            <option value="">Tất cả</option>{[1, 2, 3, 4].map((size) => <option key={size} value={size}>{size} người</option>)}
+          </select></label>
+          <details open={Boolean(baseline || testOnly)} className="sm:col-span-2 lg:col-span-3">
+            <summary className="admin-link cursor-pointer text-sm">Lọc thêm</summary>
+            <div className="mt-2 grid gap-3 sm:grid-cols-2">
+              <label className="admin-field">Mã cấu hình<input className="input" name="baseline" defaultValue={baseline} /></label>
+              <label className="admin-field">Loại trận<select className="input" name="testOnly" defaultValue={String(testOnly)}>
+                <option value="false">Trận thường</option><option value="true">Trận thử nghiệm</option>
+              </select></label>
+            </div>
+          </details>
+          <div><button className="button">Áp dụng bộ lọc</button></div>
+        </form>
+      </details>
     </Panel>
     <Panel className="mt-5">
-      <h2 className="admin-section-title">Kết quả theo cách điều chỉnh độ khó</h2>
-      <p className="muted my-2 text-sm">
-        {data.total} trận trong mẫu.
-      </p>
-      {data.truncated && <p className="my-2 text-sm">Chỉ tính {data.limit} trận mới nhất. Thu hẹp bộ lọc để xem toàn bộ một phạm vi nhỏ hơn.</p>}
-      <p className="muted my-2 text-sm">Thống kê mô tả theo policy: Fixed {data.fixedMatches ?? "—"} trận · Adaptive {data.adaptiveMatches ?? "—"} trận. HOLD, fallback và hiệu ứng thất bại vẫn thuộc nhóm Adaptive. Một trận có thể có nhiều trạng thái quyết định.</p>
-      <p className="my-2 text-sm">{data.qualification === "COMPARABLE_DESCRIPTIVE"
-        ? "Các trận có cùng điều kiện đã lưu; số mẫu này chưa chứng minh Adaptive tốt hơn Fixed hoặc có ý nghĩa thống kê."
-        : "Chưa đủ điều kiện so sánh Fixed và Adaptive: dữ liệu có thể thiếu, không tương thích, chưa đủ bằng chứng hoặc đã bị cắt. Thu hẹp bộ lọc và kiểm tra từng trận."}</p>
-      {data.cohorts.length === 0 ? <p className="muted">Chưa có kết quả trận phù hợp.</p> : <div className="table-wrap"><table>
-        <thead><tr><th>Nhóm</th><th>Số trận</th><th>Thắng</th><th>Thời lượng TB</th><th>Sống sót</th><th>Trận gần đây</th></tr></thead>
-        <tbody>{data.cohorts.map((row) => <tr key={row.group}>
-          <td>{labels[row.group] ?? row.group}</td><td>{row.matches}</td><td>{ratio(row.wins, row.matches)}</td>
-          <td>{(row.averageSeconds / 60).toFixed(1)} phút</td><td>{ratio(row.survivors, row.players)}</td>
-          <td>{row.recentMatchIds.map((id) => <Link key={id} className="mr-2 admin-link" href={`/admin/matches/${id}`}>{id.slice(0, 8)}</Link>)}</td>
-        </tr>)}</tbody>
-      </table></div>}
+      <h2 className="admin-section-title">Kết quả theo nhóm trận</h2>
+      {data.truncated && <p className="my-2 text-sm">Báo cáo chỉ tính {formatNumber(data.limit)} trận mới nhất. Thu hẹp bộ lọc để xem phạm vi cần kiểm tra.</p>}
+      <p className="muted my-2 text-sm">{data.qualification === "COMPARABLE_DESCRIPTIVE"
+        ? "Kết quả tham khảo của các trận cùng điều kiện."
+        : "Chưa đủ dữ liệu để so sánh hiệu quả giữa hai nhóm."}</p>
+      {data.cohorts.length === 0 ? <p className="muted">Chưa có kết quả trận phù hợp.</p> :
+        <RecordTable label="So sánh kết quả theo nhóm" headings={["Nhóm trận", "Số trận", "Tỷ lệ thắng", "Thời lượng trung bình", "Tỷ lệ sống sót", "Trận gần đây"]}>
+          {data.cohorts.map(row => <tr role="row" key={row.group}>
+            <RecordCell label="Nhóm trận">{labels[row.group] ?? "Chưa xác định"}</RecordCell>
+            <RecordCell label="Số trận">{formatNumber(row.matches)}</RecordCell>
+            <RecordCell label="Tỷ lệ thắng">{resultRate(row.wins, row.matches, "thắng", "trận")}</RecordCell>
+            <RecordCell label="Thời lượng trung bình">{new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 }).format(row.averageSeconds / 60)} phút</RecordCell>
+            <RecordCell label="Tỷ lệ sống sót">{resultRate(row.survivors, row.players, "sống sót", "người")}</RecordCell>
+            <RecordCell label="Trận gần đây">
+              <div className="flex flex-wrap gap-x-3 gap-y-1">
+                {row.recentMatchIds.map((id, index) => <Link key={id} className="admin-link" href={`/admin/matches/${id}`}>Trận {index + 1}</Link>)}
+              </div>
+            </RecordCell>
+          </tr>)}
+        </RecordTable>}
     </Panel>
     <Panel className="mt-5">
-      <h2 className="admin-section-title mb-3">Quyết định Adaptive trước và trong trận</h2>
-      <div className="grid gap-3 sm:grid-cols-3">
-        <StatCard label="Quyết định có biên nhận hiệu ứng / Đã duyệt" value={ratio(data.applied, data.approved)} />
-        <StatCard label="Máy người chơi ghi nhận / Đã áp dụng" value={ratio(data.clientObserved, data.applied)} />
-        <StatCard label="Áp dụng thất bại / Đã duyệt" value={ratio(data.failedEffect, data.approved)} />
-        <StatCard label="Hoàn tác có biên nhận" value={data.confirmedRollbacks ?? "Chưa đo"} />
-      </div>
-      <p className="muted mt-3 text-sm">Khối này đếm quyết định, bảng phía trên đếm trận. Số lần hoàn tác chỉ gồm các lần có xác nhận áp dụng.</p>
-      <h3 className="mt-4 font-semibold">Vì sao AI giữ nguyên hoặc dùng cấu hình dự phòng</h3>
-      <p className="muted text-sm">Một trận có thể xuất hiện ở nhiều lý do. Chỉ tính lý do đã được hệ thống lưu.</p>
-      {data.reasons.length === 0 ? <p className="muted mt-2">Chưa có lý do được lưu trong phạm vi này.</p> :
-        <ul className="mt-2 space-y-1 text-sm">{data.reasons.map((row) => <li key={row.reason}>
-          {adaptiveReasons[row.reason] ?? "Lý do khác"} · {ratio(row.matches, data.total)}
-        </li>)}</ul>}
+      <details>
+        <summary className="admin-section-title cursor-pointer">Chi tiết điều chỉnh</summary>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <StatCard label="Đã duyệt thay đổi" value={data.approved + " lần"} />
+          <StatCard label="Game đã áp dụng" value={data.applied + " lần"} />
+          <StatCard label="Máy người chơi ghi nhận" value={data.clientObserved + " lần"} />
+          <StatCard label="Áp dụng thất bại" value={data.failedEffect + " lần"} />
+        </div>
+        <p className="muted mt-3 text-sm">Hoàn tác đã xác nhận · {data.confirmedRollbacks == null ? "Chưa ghi nhận" : data.confirmedRollbacks + " lần"}</p>
+        <h3 className="mt-4 font-semibold">Lý do giữ nguyên hoặc dùng cấu hình dự phòng</h3>
+        {data.reasons.length === 0 ? <p className="muted mt-2">Chưa ghi nhận lý do.</p> :
+          <>
+            <ul className="mt-2 space-y-1 text-sm">
+              {data.reasons.filter(row => Object.hasOwn(reasonLabels, row.reason)).map(row => <li key={row.reason}>
+                {reasonLabels[row.reason]} · {formatNumber(row.matches)} trận
+              </li>)}
+            </ul>
+            <details className="muted mt-2 text-xs">
+              <summary className="cursor-pointer">Mã lý do và số trận</summary>
+              <ul className="mt-2 space-y-1 break-all">{data.reasons.map(row => <li key={row.reason}>
+                <code>{row.reason}</code> · {formatNumber(row.matches)} trận
+              </li>)}</ul>
+            </details>
+          </>}
+      </details>
     </Panel>
   </>;
 }

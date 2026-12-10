@@ -3,6 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { LandingGallery } from "./landing-gallery";
 import { MentorSurprise } from "./mentor-surprise";
+import { LandingNavigation } from "./landing-navigation";
 import { LandingMaps } from "./landing-maps";
 import { LandingOperators } from "./landing-operators";
 import styles from "./landing.module.css";
@@ -32,10 +33,6 @@ const aboutFeatures = [
     description: "Tiến vào vùng phong tỏa một mình hoặc lập đội tối đa 4 người. Khi có đồng đội, hãy chia nhau tìm vật phẩm, phối hợp hoàn thành nhiệm vụ và ứng cứu nhau khi nguy hiểm ập đến.",
   },
   {
-    title: "Ba chế độ chơi, hai môi trường",
-    description: "Khám phá: khôi phục hệ thống để sơ tán. Thanh trừng: săn và tiêu diệt sinh vật bất thường. Thu hồi: tìm, vận chuyển và đưa phế liệu về điểm tập kết.",
-  },
-  {
     title: "Luôn có thứ đang săn đuổi",
     description: "Quái vật có thể phát hiện, lần theo và tấn công khi bạn mất cảnh giác. Cắt đuôi được chúng chỉ cho bạn thêm thời gian để tìm chỗ ẩn hoặc đổi đường.",
   },
@@ -52,18 +49,12 @@ export default function Home() {
       <header className={styles.header}>
         <div className={styles.bar}>
           <Link className={styles.brand} href="/" aria-label="ECHO PROTOCOL, trang chủ"><Image src="/echo-login-logo.png?v=3" alt="" width={159} height={160} /></Link>
-          <nav className={styles.nav} aria-label="Trang chủ">
-            <a href="#about">Giới thiệu</a>
-            <a href="#story">Cốt truyện</a>
-            <a href="#maps">Môi trường</a>
-            <a href="#operators">Nhân vật</a>
-            <a href="#gallery">Trưng bày</a>
-          </nav>
+          <LandingNavigation />
           <Link className={styles.portal} href="/login">Đăng nhập</Link>
         </div>
       </header>
 
-      <section id="intro" className={styles.hero} aria-labelledby="game-title">
+      <section id="intro" tabIndex={-1} className={styles.hero} aria-labelledby="game-title">
         <Image className={styles.heroImage} src="/media/facility.webp" alt="" fill priority sizes="100vw" />
         <div className={styles.heroContent}>
           <h1 id="game-title" className={styles.heroLogo}>
@@ -76,11 +67,10 @@ export default function Home() {
               priority
             />
           </h1>
-          <p className={styles.tagline}>Tín hiệu vẫn đang hoạt động.</p>
-          <p className={styles.heroLead}>Echo Protocol là một trò chơi kinh dị sinh tồn hợp tác dành cho 1-4 người chơi. Cùng đồng đội khôi phục hệ thống, hoàn thành nhiệm vụ và tìm đường thoát khi có thứ đang săn đuổi.</p>
+          <p className={styles.heroLead}>Game kinh dị sinh tồn hợp tác dành cho 1–4 người chơi.</p>
           <div className={styles.heroActions}>
-            <a className={styles.cta} href="#maps">Xem bản đồ <span aria-hidden="true">↓</span></a>
-            <a className={styles.secondary} href="#operators">Xem nhân vật</a>
+            <a className={styles.cta} href="#game-modes">Khám phá chế độ chơi <span aria-hidden="true">↓</span></a>
+            <a className={styles.trailerLink} href="#trailer">Xem trailer</a>
           </div>
           <MentorSurprise />
         </div>
@@ -100,6 +90,15 @@ export default function Home() {
               </article>
             ))}
           </div>
+        </div>
+      </section>
+
+      <section id="game-modes" tabIndex={-1} className={styles.section} aria-labelledby="modes-title">
+        <div className={styles.sectionHead}><h2 id="modes-title">Hướng dẫn chơi</h2></div>
+        <div className={styles.modeGrid}>
+          <article><h3>Khám phá</h3><p>Khôi phục hệ thống, hoàn thành mục tiêu và mở đường sơ tán.</p></article>
+          <article><h3>Thanh trừng</h3><p>Phối hợp với đồng đội để săn và tiêu diệt các sinh vật bất thường.</p></article>
+          <article><h3>Thu hồi</h3><p>Tìm và đưa phế liệu về điểm tập kết để hoàn thành chỉ tiêu mỗi ngày.</p></article>
         </div>
       </section>
 

@@ -1,71 +1,97 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { AdminDialog } from "@/components/ui/admin-dialog";
+import type { AdminExperienceReceipt, AdminUserProgression } from "@/lib/types/admin";
+import { formatAdminDate, formatNumber } from "@/lib/utils/format";
 
-type Grant = { id: string; amount: number; levelBefore: number; levelAfter: number; experienceAfter: number;
-  adminUserId: string; reason: string; createdAtUtc: string };
-type Progression = { profile: { level: number; experiencePoints: number; lifetimeExperiencePoints: number }; grants: Grant[] };
-
-export function AdminExperienceGrant({ userId, recipient }: { userId: string; recipient: string }) {
+export function AdminExperienceGrant({ userId, recipient, data }: {
+  userId: string; recipient: string; data: AdminUserProgression;
+}) {
   const router = useRouter();
-  const [data, setData] = useState<Progression | null>(null);
-  const [amount, setAmount] = useState("250");
+  const [open, setOpen] = useState(false);
+  const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [receipt, setReceipt] = useState<AdminExperienceReceipt | null>(null);
+  const [pending, setPending] = useState(false);
   const requestId = useRef<string | null>(null);
-  const endpoint = `/api/bff/admin/users/${encodeURIComponent(userId)}/experience`;
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch(endpoint, { signal: controller.signal }).then(r => r.json()).then(body => {
-      if (body.success) setData(body.data); else setMessage(body.message || "Không tải được tiến độ XP.");
-    }).catch(error => { if (error.name !== "AbortError") setMessage("Không tải được tiến độ XP."); });
-    return () => controller.abort();
-  }, [endpoint]);
+  const sending = useRef(false);
+  const value = Number(amount);
+  const valid = Number.isInteger(value) && value > 0 && value <= 100000 && !!reason.trim();
 
-  async function submit(event: FormEvent) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!data || busy) return;
-    const value = Number(amount);
-    if (!Number.isInteger(value) || value < 1 || value > 100000 || !reason.trim()) return;
-    if (!window.confirm(`Cấp ${value.toLocaleString("vi-VN")} XP cho ${recipient}?\nLý do: ${reason.trim()}\nKhông thay đổi Credits, số trận hoặc số trận thắng.`)) return;
+    if (sending.current || !valid) return;
     requestId.current ??= crypto.randomUUID();
-    setBusy(true); setMessage("");
+    sending.current = true;
+    setBusy(true);
+    setPending(true);
+    setError("");
     try {
-      const response = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ requestId: requestId.current, amount: value, reason: reason.trim() }) });
+      const response = await fetch(`/api/bff/admin/users/${encodeURIComponent(userId)}/experience`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ requestId: requestId.current, amount: value, reason: reason.trim() }),
+      });
+      if ([400, 401, 403, 404, 409, 422].includes(response.status)) {
+        requestId.current = null;
+        setPending(false);
+        setError("Yêu cầu chưa được chấp nhận. Hãy kiểm tra hồ sơ và số XP.");
+        return;
+      }
       const body = await response.json();
-      if (!response.ok || !body.success) throw new Error(body.message || "Không cấp được XP.");
-      setMessage(`Đã cộng ${body.data.amount.toLocaleString("vi-VN")} XP · Cấp ${body.data.levelBefore} → ${body.data.levelAfter}.`);
+      if (!response.ok || !body.success || !body.data) throw new Error();
+      setReceipt(body.data);
       requestId.current = null;
-      setAmount(""); setReason("");
-      const refreshed = await fetch(endpoint).then(r => r.json()).catch(() => null);
-      if (refreshed?.success) setData(refreshed.data);
+      setPending(false);
+      setAmount("");
+      setReason("");
+      setOpen(false);
       router.refresh();
-    } catch (error) { setMessage(error instanceof Error ? error.message : "Không kết nối được máy chủ. Có thể thử lại an toàn."); }
-    finally { setBusy(false); }
+    } catch {
+      setError("Chưa xác nhận được kết quả. Thử lại sẽ gửi cùng yêu cầu.");
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
   }
 
-  return <section className="mt-5 rounded-lg border border-white/10 bg-black/20 p-5">
-    <h2 className="text-lg font-semibold">Cấp XP cho người dùng</h2>
-    <p className="muted mt-2 text-sm">{data ? `Cấp ${data.profile.level} · ${data.profile.experiencePoints.toLocaleString("vi-VN")} XP tiến trình · ${data.profile.lifetimeExperiencePoints.toLocaleString("vi-VN")} XP đã kiếm` : "Đang tải tiến độ…"}</p>
-    <form onSubmit={submit} className="mt-4 grid gap-4 sm:grid-cols-2">
-      <div className="flex flex-wrap gap-2 sm:col-span-2">{[250, 500, 1000, 5000].map(value =>
-        <button key={value} className="button button-secondary" type="button" disabled={busy}
-          onClick={() => { setAmount(String(value)); requestId.current = null; }}>+{value.toLocaleString("vi-VN")} XP</button>)}</div>
-      <label className="admin-field">Số XP<input className="input" type="number" min={1} max={100000} step={1} required value={amount} disabled={busy}
-        onChange={event => { setAmount(event.target.value); requestId.current = null; }} /></label>
-      <label className="admin-field">Lý do<input className="input" required maxLength={200} value={reason} disabled={busy}
-        onChange={event => { setReason(event.target.value); requestId.current = null; }} /></label>
-      <button className="button justify-self-start" disabled={busy || !data}>{busy ? "Đang cấp…" : "Cấp XP"}</button>
-      {message && <p role="status" className="text-sm sm:col-span-2">{message}</p>}
-    </form>
-    {!!data?.grants.length && <details className="mt-4 text-sm"><summary className="cursor-pointer">20 lần cấp XP gần nhất</summary>
-      {data.grants.map(grant => <div key={grant.id} className="mt-2 border-t border-white/10 py-2">
-        <p>+{grant.amount.toLocaleString("vi-VN")} XP · Cấp {grant.levelBefore} → {grant.levelAfter} · {new Date(grant.createdAtUtc).toLocaleString("vi-VN")}</p>
-        <p className="muted">{grant.reason} · Người cấp: {grant.adminUserId}</p>
+  const grants = receipt && !data.grants.some(grant => grant.id === receipt.id)
+    ? [receipt, ...data.grants].slice(0, 20) : data.grants;
+  return <div>
+    <button type="button" className="button button-secondary" onClick={() => setOpen(true)}>Cấp XP</button>
+    {receipt && <div role="status" className="mt-2 text-sm">
+      <p>Đã cộng {formatNumber(receipt.amount)} XP · Cấp {receipt.levelBefore} → {receipt.levelAfter}</p>
+      <a className="admin-link" href={"#xp-grant-" + receipt.id}
+        onClick={() => { const details = document.getElementById("xp-grant-history"); if (details instanceof HTMLDetailsElement) details.open = true; }}>Xem lần cấp XP</a>
+    </div>}
+    {grants.length > 0 && <details id="xp-grant-history" className="mt-3 text-sm">
+      <summary className="cursor-pointer">Lịch sử cấp XP</summary>
+      {grants.map(grant => <div key={grant.id} id={"xp-grant-" + grant.id} className="mt-2 border-t border-[var(--line)] py-2">
+        <p>+{formatNumber(grant.amount)} XP · Cấp {grant.levelBefore} → {grant.levelAfter} · {formatAdminDate(grant.createdAtUtc)}</p>
+        <p className="muted break-words">{grant.reason}</p>
+        <details className="muted text-xs"><summary>Chi tiết kỹ thuật</summary><p className="break-all">Mã quản trị viên · {grant.adminUserId}</p></details>
       </div>)}
     </details>}
-  </section>;
+    {open && <AdminDialog title="Cấp XP" busy={busy} onDismiss={() => setOpen(false)}>
+      <form onSubmit={submit} className="grid gap-4">
+        <p className="break-words text-sm">{recipient} · Cấp {data.profile.level} · {formatNumber(data.profile.experiencePoints)} XP</p>
+        <label className="admin-field">Số XP cần cộng
+          <input className="input" type="number" min={1} max={100000} step={1} required readOnly={pending}
+            value={amount} onChange={event => setAmount(event.target.value)} />
+        </label>
+        {!pending && value > 0 && <p className="muted text-sm">XP dự kiến · {formatNumber(data.profile.experiencePoints + value)} XP</p>}
+        <label className="admin-field">Lý do
+          <input className="input" required maxLength={200} readOnly={pending} value={reason} onChange={event => setReason(event.target.value)} />
+        </label>
+        {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className="button button-secondary" disabled={busy} onClick={() => setOpen(false)}>Hủy</button>
+          <button className="button" disabled={busy || !valid}>{busy ? "Đang xác nhận…" : pending ? "Thử lại" : "Xác nhận cấp XP"}</button>
+        </div>
+      </form>
+    </AdminDialog>}
+  </div>;
 }

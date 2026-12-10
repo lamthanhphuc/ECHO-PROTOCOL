@@ -1,34 +1,84 @@
+import { RecordCell, RecordTable } from "@/components/ui/record-table";
 import { Panel } from "@/components/ui/panel";
 import type { EconomyData } from "@/lib/types/operations";
+import { economyCategories } from "./economy-labels";
 
-const flowNames: Record<string, string> = { MATCH_REWARD: "Thưởng trận", PAYMENT_FULFILLMENT: "Nạp tiền", ADMIN_GRANT: "Admin cấp", PURCHASE: "Mua Shop" };
-const amount = (value: number | null) => value == null ? "Chưa có mẫu" : value.toLocaleString("vi-VN", { maximumFractionDigits: 2 });
+const flowNames: Record<string, string> = {
+  MATCH_REWARD: "Thưởng trận", PAYMENT_FULFILLMENT: "Nạp tiền", ADMIN_GRANT: "Quản trị cấp",
+  PURCHASE: "Mua vật phẩm", EVENT_GIFT: "Quà sự kiện",
+};
+const numeric = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 });
+const amount = (value: number | null) => value == null ? "—" : numeric.format(value);
 
 export function EconomyWalletTelemetry({ data }: { data: EconomyData["walletTelemetry"] }) {
   if (!data) return null;
   const truncated = data.playersTruncated || data.ledgerTruncated || data.grantsTruncated || data.unlockEventsTruncated || data.experienceSources.adminTruncated;
   return <Panel>
-    <h2 className="font-semibold">Ví, chi tiêu và mốc mở khóa</h2>
-    <p className="muted mt-2 text-sm">{data.players} ví được lấy mẫu · Giao dịch trong {data.days} ngày · Ví là số dư hiện tại, không phải tổng tiền đã kiếm.</p>
-    <p className="mt-3">Ví P50: {amount(data.walletP50)} Credits · P90: {amount(data.walletP90)} Credits</p>
-    <p className="muted mt-2 text-sm">XP từ trận: {amount(data.experienceSources.gameplay)} · XP admin cấp: {amount(data.experienceSources.admin)} ({data.experienceSources.adminGrants} lượt). Mốc có admin cấp XP không dùng để ước tính thời gian cày tự nhiên.</p>
-    {truncated && <p role="status" className="mt-2 text-sm text-amber-200">Mẫu đã chạm giới hạn. Không dùng số liệu này như tổng toàn hệ thống.</p>}
-    {data.flows.length > 0 && <div className="mt-4 overflow-x-auto"><table className="w-full text-left text-sm [&_td]:p-2 [&_th]:p-2 [&_tbody_tr]:border-t [&_tbody_tr]:border-[var(--line)]"><thead><tr><th>Nguồn</th><th>Credits ròng</th><th>Giao dịch</th></tr></thead><tbody>
-      {data.flows.map(row => <tr key={row.source}><td>{flowNames[row.source] ?? row.source}</td><td>{amount(row.credits)}</td><td>{row.transactions}</td></tr>)}
-    </tbody></table></div>}
-    {data.purchasesByCategory.length > 0 && <div className="mt-4 overflow-x-auto"><table className="w-full text-left text-sm [&_td]:p-2 [&_th]:p-2 [&_tbody_tr]:border-t [&_tbody_tr]:border-[var(--line)]"><thead><tr><th>Loại món đã mua</th><th>Credits đã tiêu</th><th>Lượt mua</th></tr></thead><tbody>
-      {data.purchasesByCategory.map(row => <tr key={row.category}><td>{row.category}</td><td>{amount(row.creditsSpent)}</td><td>{row.purchases}</td></tr>)}
-    </tbody></table></div>}
-    {data.cohorts.length > 0 && <div className="mt-4 overflow-x-auto"><table className="w-full text-left text-sm [&_td]:p-2 [&_th]:p-2 [&_tbody_tr]:border-t [&_tbody_tr]:border-[var(--line)]"><thead><tr><th>Số trận trong mẫu</th><th>Người chơi</th><th>Ví P50 / P90</th><th>Credits từ trận</th><th>Lượt mua</th></tr></thead><tbody>
-      {data.cohorts.map(row => <tr key={row.matchesInWindow}><td>{row.matchesInWindow}</td><td>{row.players}</td><td>{amount(row.walletP50)} / {amount(row.walletP90)}</td><td>{amount(row.gameplayCredits)}</td><td>{row.purchases}</td></tr>)}
-    </tbody></table></div>}
-    {data.unlocks.length > 0 && <>
-      <h3 className="mt-5 font-medium">Ví tại thời điểm mở quyền mua</h3>
-      <p className="muted mt-1 text-sm">Giá * là giá hiện tại dùng thay thế vì bản thưởng cũ chưa lưu giá. Mốc có nạp/admin cấp tiền được đánh dấu riêng.</p>
-      <div className="mt-3 overflow-x-auto"><table className="w-full text-left text-sm [&_td]:p-2 [&_th]:p-2 [&_tbody_tr]:border-t [&_tbody_tr]:border-[var(--line)]"><thead><tr><th>Món / cấp</th><th>Giá</th><th>Ví khi mở</th><th>Ví / giá</th><th>Phút trận đến mốc</th><th>Chờ mở (giờ thực)</th><th>Nguồn ngoài trận</th></tr></thead><tbody>
-        {data.unlocks.slice(0, 50).map(row => <tr key={`${row.userId}:${row.itemId}:${row.unlockedAtUtc}`}><td>{row.itemName} · {row.requiredLevel}</td><td>{amount(row.price)}{row.priceWasSnapshotted ? "" : "*"}</td><td>{amount(row.walletAtUnlock)}</td><td>{amount(row.affordabilityRatio)}×</td><td>{amount(row.minutesToUnlock)}</td><td>{amount(row.unlockGapWallMinutes == null ? null : row.unlockGapWallMinutes / 60)}</td><td>{row.adminExperienceBeforeUnlock ? "Admin XP" : row.externalFundsBeforeUnlock ? "Có nạp/admin" : "Không ghi nhận trong mẫu"}</td></tr>)}
-      </tbody></table></div>
+    <h2 className="admin-section-title">Hoạt động ví · {data.days} ngày</h2>
+    <p className="muted mb-3 mt-1 text-sm">{amount(data.players)} ví trong mẫu. Số dư là giá trị hiện tại.</p>
+    {truncated && <p role="status" className="mb-3 text-sm text-amber-200">Dữ liệu đã chạm giới hạn mẫu.</p>}
+    {data.players === 0 ? <p className="muted">Chưa có ví trong mẫu.</p> : <>
+    <dl className="mb-4 grid gap-3 sm:grid-cols-3">
+      <div><dt className="muted text-sm">Số dư trung vị</dt><dd className="font-semibold">{amount(data.walletP50)} Credits</dd></div>
+      <div><dt className="muted text-sm">XP từ trận</dt><dd className="font-semibold">{amount(data.experienceSources.gameplay)}</dd></div>
+      <div><dt className="muted text-sm">XP quản trị cấp</dt><dd className="font-semibold">{amount(data.experienceSources.admin)}</dd></div>
+    </dl>
+    <div className="grid min-w-0 gap-4 xl:grid-cols-2">
+      {data.flows.length > 0 && <div className="min-w-0">
+        <h3 className="mb-2 font-semibold">Nguồn biến động</h3>
+        <RecordTable label="Nguồn biến động số dư" headings={["Nguồn", "Credits ròng", "Lượt"]}>
+          {data.flows.map(row => <tr role="row" key={row.source}>
+            <RecordCell label="Nguồn">{flowNames[row.source] ?? "Nguồn khác"}</RecordCell>
+            <RecordCell label="Credits ròng"><span className={row.credits > 0 ? "text-emerald-300" : row.credits < 0 ? "text-rose-300" : "muted"}>
+              {row.credits > 0 ? "+" : ""}{amount(row.credits)}</span></RecordCell>
+            <RecordCell label="Lượt">{amount(row.transactions)}</RecordCell>
+          </tr>)}
+        </RecordTable>
+      </div>}
+      {data.purchasesByCategory.length > 0 && <div className="min-w-0">
+        <h3 className="mb-2 font-semibold">Chi tiêu theo danh mục</h3>
+        <RecordTable label="Chi tiêu theo danh mục" headings={["Danh mục", "Credits đã chi", "Lượt mua"]}>
+          {data.purchasesByCategory.map(row => <tr role="row" key={row.category}>
+            <RecordCell label="Danh mục">{economyCategories[row.category] ?? "Danh mục khác"}</RecordCell>
+            <RecordCell label="Credits đã chi">{amount(row.creditsSpent)}</RecordCell>
+            <RecordCell label="Lượt mua">{amount(row.purchases)}</RecordCell>
+          </tr>)}
+        </RecordTable>
+      </div>}
+    </div>
+    <details className="mt-4 border-t border-[var(--line)] pt-3">
+      <summary className="font-semibold">Chi tiết kỹ thuật</summary>
+      <p className="muted mt-3 text-sm">Phân vị 90 của số dư mẫu · {amount(data.walletP90)} Credits</p>
+      {data.cohorts.length > 0 && <div className="mt-4">
+        <h3 className="mb-2 font-semibold">Nhóm theo số trận có thưởng</h3>
+        <RecordTable label="Số dư theo số trận" headings={["Số trận", "Số ví", "Số dư trung vị", "Tổng Credits từ trận", "Tổng lượt mua", "Phân vị 90"]}>
+          {[...data.cohorts].sort((a, b) => parseInt(a.matchesInWindow, 10) - parseInt(b.matchesInWindow, 10)).map(row => <tr role="row" key={row.matchesInWindow}>
+            <RecordCell label="Số trận">{row.matchesInWindow}</RecordCell><RecordCell label="Số ví">{amount(row.players)}</RecordCell>
+            <RecordCell label="Số dư trung vị">{amount(row.walletP50)}</RecordCell><RecordCell label="Tổng Credits từ trận">{amount(row.gameplayCredits)}</RecordCell>
+            <RecordCell label="Tổng lượt mua">{amount(row.purchases)}</RecordCell><RecordCell label="Phân vị 90">{amount(row.walletP90)}</RecordCell>
+          </tr>)}
+        </RecordTable>
+      </div>}
+      {data.unlocks.length > 0 && <div className="mt-4">
+        <h3 className="mb-2 font-semibold">Khả năng mua khi mở khóa</h3>
+        <p className="muted mb-2 text-sm">Dấu * chỉ giá hiện tại được dùng khi thiếu giá tại lúc mở khóa. Hiện tối đa 50 bản ghi.</p>
+        <RecordTable label="Khả năng mua khi mở khóa" headings={["Vật phẩm", "Cấp mua", "Giá (Credits)", "Số dư (Credits)", "Số dư / giá", "Chi tiết"]}>
+          {data.unlocks.slice(0, 50).map((row, index) => <tr role="row" key={row.userId + row.itemId + row.unlockedAtUtc + index}>
+            <RecordCell label="Vật phẩm">{row.itemName}</RecordCell><RecordCell label="Cấp mua">{row.requiredLevel}</RecordCell>
+            <RecordCell label="Giá (Credits)">{amount(row.price)}{row.priceWasSnapshotted ? "" : "*"}</RecordCell>
+            <RecordCell label="Số dư (Credits)">{amount(row.walletAtUnlock)}</RecordCell>
+            <RecordCell label="Số dư / giá">{row.affordabilityRatio == null ? "—" : amount(row.affordabilityRatio) + "×"}</RecordCell>
+            <RecordCell label="Chi tiết"><details><summary>Thông tin mẫu</summary>
+              <p>Phút trong trận đến mốc · {amount(row.minutesToUnlock)}</p>
+              <p>Phút thực từ khi đủ tiền · {amount(row.unlockGapWallMinutes)}</p>
+              {row.adminExperienceBeforeUnlock && <p>Có XP do quản trị cấp.</p>}
+              {row.externalFundsBeforeUnlock && <p>Có nạp tiền, Credits được cấp hoặc quà sự kiện.</p>}
+              {!row.historyComplete && <p>Lịch sử chưa đầy đủ.</p>}
+            </details></RecordCell>
+          </tr>)}
+        </RecordTable>
+      </div>}
+    </details>
     </>}
-    <p className="muted mt-3 text-sm">Phút trận gồm thời gian gục, không gồm lobby. Thời gian chờ mở dùng giờ thực, gồm cả offline/lobby. Chỉ tính tiến trình đầy đủ cho tài khoản mới trong cửa sổ mẫu; thiếu lịch sử thì không suy đoán.</p>
   </Panel>;
 }

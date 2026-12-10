@@ -29,9 +29,9 @@ export function ProgressionCosmetics({ initial, level }: { initial: ProgressionC
     finally { setBusy(false); }
   }
   if (!rewards.length) return null;
-  return <section className="mt-5 border-t border-[var(--line)] pt-4">
+  return <section className="panel rounded-lg p-5">
     <h2 className="font-semibold">Ngoại hình miễn phí theo cấp</h2>
-    <p className="muted mt-2 text-sm">Nhận một lần, không tốn Credits. Các mốc đã đạt được tự nhận bù. Hình ảnh và model sẽ được bổ sung sau.</p>
+    <p className="muted mt-2 text-sm">Đạt cấp yêu cầu để nhận quà tự động, không tốn xu.</p>
     <ul className="mt-3 grid gap-3 sm:grid-cols-2">{rewards.map(item => {
       const asset = progressionCosmeticAssets[item.rewardKey];
       const state = !item.owned ? `Chưa đạt cấp ${item.requiredLevel}` : !asset ? "Đã nhận · Ngoại hình sẽ được bổ sung" : item.equipped ? "Đang dùng" : "Đã nhận";

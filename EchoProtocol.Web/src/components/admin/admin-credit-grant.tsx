@@ -1,256 +1,117 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useRef, useState, type FormEvent } from "react";
+import { AdminDialog } from "@/components/ui/admin-dialog";
+import { formatNumber } from "@/lib/utils/format";
 
-interface GrantCreditsData {
-  userId: string;
-  transactionId: string;
-  reference: string;
-  amount: number;
-  balanceBefore: number;
-  balanceAfter: number;
-  reason: string;
-  createdAtUtc: string;
-}
+type CreditRequest = { requestId: string; amount: number; reason: string };
+type CreditReceipt = { transactionId: string; amount: number; balanceAfter: number };
 
-interface GrantCreditsResponse {
-  success: boolean;
-  message: string;
-  data: GrantCreditsData | null;
-  errorCode: string | null;
-}
-
-export function AdminCreditGrant({
-  userId,
-  currentBalance,
-  recipient,
-}: {
-  userId: string;
-  currentBalance: number;
-  recipient: string;
+export function AdminCreditGrant({ userId, adminId, currentBalance, recipient }: {
+  userId: string; adminId: string; currentBalance: number; recipient: string;
 }) {
   const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [amount, setAmount] = useState("");
+  const [reason, setReason] = useState("");
+  const [pending, setPending] = useState<CreditRequest | null>(null);
+  const [receipt, setReceipt] = useState<CreditReceipt | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const sending = useRef(false);
+  const storageKey = `admin-credit:${adminId}:${userId}`;
+  const walletHistory = `/admin/wallet-transactions?userId=${encodeURIComponent(userId)}&type=ADMIN_GRANT`;
+  const value = Number(amount);
+  const validAmount = Number.isInteger(value) && value >= 1 && value <= 100000;
+  const valid = validAmount && reason.trim().length > 0;
 
-  const [amount, setAmount] =
-    useState("1000");
-
-  const [reason, setReason] =
-    useState("");
-
-  const [balance, setBalance] =
-    useState(currentBalance);
-
-  const [submitting, setSubmitting] =
-    useState(false);
-
-  const [message, setMessage] =
-    useState("");
-
-  const [success, setSuccess] =
-    useState(false);
-
-  const presets =
-    [100, 500, 1000, 5000];
-
-  async function handleSubmit(
-    event: FormEvent<HTMLFormElement>,
-  ) {
-    event.preventDefault();
-
-    const numericAmount =
-      Number(amount);
-
-    if (
-      !Number.isInteger(numericAmount) ||
-      numericAmount < 1 ||
-      numericAmount > 100000
-    ) {
-      setSuccess(false);
-      setMessage(
-        "Số xu phải từ 1 đến 100.000.",
-      );
-      return;
-    }
-
-    if (!reason.trim() || reason.length > 200) {
-      setSuccess(false);
-      setMessage(
-        "Nhập lý do từ 1 đến 200 ký tự.",
-      );
-      return;
-    }
-
-    const summary = [
-      "Cộng xu cho " + recipient,
-      "Số dư dự kiến: " + balance.toLocaleString("vi-VN") + " → " + (balance + numericAmount).toLocaleString("vi-VN") + " xu",
-      "Lý do: " + reason.trim(),
-    ];
-    if (!window.confirm(summary.join("\n"))) return;
-
-    setSubmitting(true);
-    setSuccess(false);
-    setMessage("");
-
+  function remember(request: CreditRequest | null) {
+    setPending(request);
     try {
-      const response =
-        await fetch(
-          `/api/bff/admin/users/${encodeURIComponent(userId)}/wallet/credit`,
-          {
-            method: "POST",
-            headers: {
-              "Content-Type":
-                "application/json",
-            },
-            body: JSON.stringify({
-              amount: numericAmount,
-              reason,
-            }),
-          },
-        );
+      if (request) sessionStorage.setItem(storageKey, JSON.stringify(request));
+      else sessionStorage.removeItem(storageKey);
+    } catch { /* The pending request remains available while this page is open. */ }
+  }
 
-      const payload =
-        (await response.json()) as GrantCreditsResponse;
+  function show() {
+    let request = pending;
+    try {
+      const saved = sessionStorage.getItem(storageKey);
+      if (saved) request = JSON.parse(saved) as CreditRequest;
+    } catch { /* Use the pending request in memory. */ }
+    setPending(request);
+    setAmount(request ? String(request.amount) : "");
+    setReason(request?.reason ?? "");
+    setError(request ? "Chưa xác nhận được lần cộng trước. Có thể kiểm tra lịch sử hoặc thử lại cùng yêu cầu." : "");
+    setOpen(true);
+  }
 
-      if (
-        !response.ok ||
-        !payload.success ||
-        !payload.data
-      ) {
-        setSuccess(false);
-        setMessage(
-          payload.message ||
-            "Không thể cộng xu.",
-        );
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (sending.current || (!pending && !valid)) return;
+    const request = pending ?? { requestId: crypto.randomUUID(), amount: value, reason: reason.trim() };
+    sending.current = true;
+    setBusy(true);
+    setError("");
+    remember(request);
+    try {
+      const response = await fetch(`/api/bff/admin/users/${encodeURIComponent(userId)}/wallet/credit`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(request),
+      });
+      if ([400, 401, 403, 404, 409, 422].includes(response.status)) {
+        if (!pending || response.status === 409) remember(null);
+        setError(response.status === 409 ? "Yêu cầu đã được dùng. Hãy kiểm tra lịch sử cấp Credits."
+          : pending ? "Chưa xác nhận được lần cộng trước. Hãy kiểm tra lịch sử hoặc đăng nhập lại rồi thử cùng yêu cầu."
+            : "Yêu cầu chưa được chấp nhận. Hãy kiểm tra tài khoản và số Credits.");
         return;
       }
-
-      setBalance(
-        payload.data.balanceAfter,
-      );
-
-      setSuccess(true);
-
-      setMessage(
-        `Đã cộng ${payload.data.amount.toLocaleString("vi-VN")} xu. Số dư mới: ${payload.data.balanceAfter.toLocaleString("vi-VN")} xu.`,
-      );
-
+      const payload = await response.json();
+      if (!response.ok || !payload.success || !payload.data) throw new Error();
+      remember(null);
+      setReceipt(payload.data);
+      setOpen(false);
       router.refresh();
     } catch {
-      setSuccess(false);
-      setMessage(
-        "Không thể kết nối máy chủ.",
-      );
+      setError("Chưa xác nhận được kết quả. Thử lại sẽ gửi cùng yêu cầu.");
     } finally {
-      setSubmitting(false);
+      sending.current = false;
+      setBusy(false);
     }
   }
 
-  return (
-    <div className="mt-5 rounded-lg border border-white/10 bg-black/20 p-5">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h2 className="mt-1 text-lg font-semibold">
-            Cộng xu cho người dùng
-          </h2>
-        </div>
-
-        <div className="text-right">
-          <p className="muted text-sm">Số dư hiện tại</p>
-
-          <p className="mt-1 text-xl font-semibold text-emerald-300">
-            {balance.toLocaleString("vi-VN")} xu
-          </p>
-        </div>
-      </div>
-
-      <form
-        className="mt-5 grid gap-4"
-        onSubmit={handleSubmit}
-      >
-        <div>
-          <p className="mb-2 text-sm">Chọn nhanh số xu</p>
-
-          <div className="flex flex-wrap gap-2">
-            {presets.map((preset) => (
-              <button
-                className="button button-secondary"
-                key={preset}
-                onClick={() =>
-                  setAmount(
-                    String(preset),
-                  )
-                }
-                type="button"
-              >
-                +{preset.toLocaleString("vi-VN")} xu
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="grid gap-4 md:grid-cols-2">
-          <label className="grid gap-2">
-            <span>Số xu</span>
-
-            <input
-              className="input"
-              max={100000}
-              min={1}
-              onChange={(event) =>
-                setAmount(
-                  event.target.value,
-                )
-              }
-              required
-              step={1}
-              type="number"
-              value={amount}
-            />
-          </label>
-
-          <label className="grid gap-2">
-            <span>Lý do</span>
-
-            <input
-              className="input"
-              maxLength={200}
-              onChange={(event) =>
-                setReason(
-                  event.target.value,
-                )
-              }
-              placeholder="Nhập lý do cộng xu"
-              required
-              value={reason}
-            />
-          </label>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            className="button"
-            disabled={submitting}
-            type="submit"
-          >
-            {submitting
-              ? "Đang cộng…"
-              : "Cộng xu"}
+  return <div>
+    <button type="button" className="button button-secondary" onClick={show}>Cộng Credits</button>
+    {receipt && <div role="status" className="mt-2 text-sm">
+      <p>Đã cộng {formatNumber(receipt.amount)} Credits · Số dư sau giao dịch {formatNumber(receipt.balanceAfter)} Credits</p>
+      <Link className="admin-link" href={"/admin/wallet-transactions/" + receipt.transactionId}>Xem giao dịch cấp Credits</Link>
+    </div>}
+    {open && <AdminDialog title="Cộng Credits" busy={busy} onDismiss={() => setOpen(false)}>
+      <form className="grid gap-4" onSubmit={submit}>
+        <p className="break-words text-sm">{recipient} · Ví Credits</p>
+        <dl className="grid gap-3 text-sm sm:grid-cols-2">
+          <div><dt className="muted">Số dư hiện tại</dt><dd>{formatNumber(currentBalance)} Credits</dd></div>
+          {!pending && validAmount && <div><dt className="muted">Số dư dự kiến</dt><dd>{formatNumber(currentBalance + value)} Credits</dd></div>}
+        </dl>
+        <label className="admin-field">Số Credits cần cộng
+          <input className="input" type="number" min={1} max={100000} step={1} required readOnly={!!pending} value={amount}
+            onChange={event => setAmount(event.target.value)} />
+        </label>
+        <label className="admin-field">Lý do
+          <input className="input" required maxLength={200} readOnly={!!pending} value={reason}
+            onChange={event => setReason(event.target.value)} />
+        </label>
+        {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
+        {pending && !busy && <Link className="admin-link text-sm" href={walletHistory}>Xem lịch sử cấp Credits</Link>}
+        <div className="flex flex-wrap justify-end gap-2">
+          <button className="button button-secondary" type="button" disabled={busy} onClick={() => setOpen(false)}>Hủy</button>
+          <button className="button" disabled={busy || (!pending && !valid)}>
+            {busy ? "Đang xác nhận…" : pending ? "Thử lại" : "Xác nhận cộng Credits"}
           </button>
         </div>
-
-        {message && (
-          <p
-            className={
-              success
-                ? "text-sm text-emerald-300"
-                : "text-sm text-rose-300"
-            }
-          >
-            {message}
-          </p>
-        )}
       </form>
-    </div>
-  );
+    </AdminDialog>}
+  </div>;
 }

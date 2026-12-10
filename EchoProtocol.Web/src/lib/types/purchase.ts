@@ -6,6 +6,7 @@ export interface PurchaseHistoryItem {
   pricePaid: number;
   status: string;
   purchasedAtUtc: string;
+  expiresAtUtc?: string | null;
 }
 
 export interface PurchaseHistoryPage {

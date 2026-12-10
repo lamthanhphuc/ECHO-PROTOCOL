@@ -1,11 +1,12 @@
 const mapNames: Record<string, string> = {
   SciFi: "Cơ sở nghiên cứu",
+  Salvage_SciFi: "Cơ sở nghiên cứu · Thu hồi",
   Scene_A: "Vùng ngập",
   Scene_B: "Vùng ngập · Săn alien",
 };
 
 const difficultyNames: Record<string, string> = { EASY: "Dễ", NORMAL: "Thường", HARD: "Khó" };
-const modeNames: Record<string, string> = { EXPEDITION: "Khám phá", PURGE: "Thanh trừng" };
+const modeNames: Record<string, string> = { EXPEDITION: "Khám phá", PURGE: "Thanh trừng", SALVAGE: "Thu hồi" };
 const monsterNames: Record<string, string> = { STALKER: "Stalker", LIZARD: "Lizard" };
 const routeNames: Record<string, string> = {
   DEFAULT_ROUTE: "Tuyến mặc định",
@@ -15,7 +16,16 @@ const routeNames: Record<string, string> = {
 
 export const mapLabel = (id?: string | null) => id ? mapNames[id] ?? id : "—";
 export const difficultyLabel = (id?: string | null) => id ? difficultyNames[id] ?? id : "—";
+export const matchMapLabel = (id: string) => Object.hasOwn(mapNames, id) ? mapNames[id] : "Bản đồ chưa xác định";
+export const matchDifficultyLabel = (id: string) =>
+  Object.hasOwn(difficultyNames, id) ? difficultyNames[id] : "Độ khó chưa xác định";
 export const modeLabel = (id: string) => modeNames[id] ?? id;
+export function matchModeLabel(map?: string | null) {
+  if (map === "Salvage_SciFi") return modeNames.SALVAGE;
+  if (map === "Scene_B") return modeNames.PURGE;
+  if (map === "SciFi" || map === "Scene_A") return modeNames.EXPEDITION;
+  return "—";
+}
 export const monsterLabel = (id: string) => monsterNames[id] ?? id;
 export const routeLabel = (id: string) => routeNames[id] ?? id;
 export const gameplayGroupLabel = (group: string) => group === "Purge"

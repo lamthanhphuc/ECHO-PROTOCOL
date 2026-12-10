@@ -58,15 +58,42 @@ test("adaptive match panel distinguishes unknown evidence and applied parameters
       applyReceipt: { receiptId: "receipt-1", effectEventId: "effect-1", appliedTick: 10, appliedAtUtc: "2026-11-29T00:00:00Z" } }],
     evidence: { sourceFingerprint: null, phaseOrdinal: 1, sourcePlanRevision: 1, sourcePlanFingerprint: null,
       pressureComplete: false, pressureStatus: "VERIFIED_PARTIAL", missingChannels: ["ResourceAccess"], completeTierStatus: "UNAVAILABLE",
-      players: [{ userId: "player-1", verifiedScore: null, conservativeLowerBound: null,
+      players: [{ userId: "player-1", verifiedScore: null, conservativeLowerBound: .24,
         components: [{ channel: "Stalker", value: null }, { channel: "Resource", value: null }], tier: null, tierStatus: "UNAVAILABLE" }],
-      runtimePlan: null, support: { ordinaryActions: 0, emergencyActions: 0 } },
+      runtimePlan: { revision: 2, fingerprint: "private-plan", hostApplied: true, behaviorallyVerified: false,
+        values: { ChaseSpeed: null, SearchSeconds: 0 } }, support: { ordinaryActions: 0, emergencyActions: 0 } },
     profile: null, teamProfile: null, mayReprocess: false, hostEvidenceUnavailable: false,
   } as AdaptiveMatchAudit;
+  await page.setContent(renderToStaticMarkup(React.createElement(AdaptiveMatchPanel, { audit, matchId: "match-1" })));
+  await page.getByText("Cấu hình và điều chỉnh độ khó").click();
+  await page.getByText("Dữ liệu áp lực và điều chỉnh trong trận").click();
+  await expect(page.getByText(/Mức áp lực tối thiểu theo dữ liệu hiện có 0,24/)).toBeVisible();
+  await expect(page.getByText("Tốc độ truy đuổi (m/s) · Chưa có dữ liệu")).toBeVisible();
+  await expect(page.getByText("Thời gian tìm kiếm (giây) · 0")).toBeVisible();
+  await expect(page.getByText("private-plan", { exact: false })).toBeHidden();
+  await expect(page.getByText("Stalker: UNKNOWN", { exact: false })).toBeHidden();
+  await page.getByText("Lần điều chỉnh 2", { exact: true }).click();
+  await expect(page.locator("summary").filter({ hasText: "Đã áp dụng · Chưa xác minh hiệu ứng" })).toBeVisible();
+  await expect(page.getByText(/APPLIED_UNVERIFIED/)).toBeHidden();
   await page.setContent(renderToStaticMarkup(React.createElement(AdaptiveMatchPanel, { audit, matchId: "match-1" })).replaceAll("<details", "<details open"));
   await expect(page.locator("body")).toContainText("UNKNOWN");
   await expect(page.locator("body")).toContainText("APPLIED_UNVERIFIED");
-  await expect(page.locator("body")).toContainText("Áp dụng đã xác nhận · Hiệu ứng gameplay chưa xác minh");
+  await expect(page.locator("body")).toContainText("Đã áp dụng · Chưa xác minh hiệu ứng");
   await expect(page.locator("body")).toContainText("Thay đổi có biên nhận áp dụng");
   await expect(page.locator("body")).not.toContainText("BEHAVIOR_VERIFIED");
+
+  const decision = audit.decisions[0];
+  decision.reasonCode = "APPROVED_RELATIVE_ROLLBACK";
+  decision.behaviorallyVerified = true;
+  const verifiedReceipt = decision.applyReceipt!;
+  decision.applyReceipt = null;
+  await page.setContent(renderToStaticMarkup(React.createElement(AdaptiveMatchPanel, { audit, matchId: "match-1" })).replaceAll("<details", "<details open"));
+  await expect(page.locator("body")).toContainText("Đề xuất hoàn tác");
+  await expect(page.locator("body")).toContainText("APPLIED_WITHOUT_RECEIPT");
+  await expect(page.locator("body")).not.toContainText("BEHAVIOR_VERIFIED");
+
+  decision.applyReceipt = verifiedReceipt;
+  await page.setContent(renderToStaticMarkup(React.createElement(AdaptiveMatchPanel, { audit, matchId: "match-1" })).replaceAll("<details", "<details open"));
+  await expect(page.locator("body")).toContainText("Đã hoàn tác có biên nhận");
+  await expect(page.locator("body")).toContainText("BEHAVIOR_VERIFIED");
 });

@@ -1,3 +1,5 @@
+export { formatVietnamDateTime as formatDate, formatVietnamDateTime as formatAdminDate } from "./vietnam-time";
+
 export function formatNumber(value: number | null | undefined): string {
   return value == null ? "—" : new Intl.NumberFormat("vi-VN").format(value);
 }
@@ -6,24 +8,10 @@ export function formatMoney(value: number, currency: string): string {
   return new Intl.NumberFormat("vi-VN", { style: "currency", currency }).format(value);
 }
 
-export function formatDate(value: string | null | undefined): string {
-  if (!value) return "—";
-  return new Intl.DateTimeFormat("vi-VN", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(value));
-}
-
-export function formatAdminDate(value: string | null | undefined): string {
-  if (!value) return "—";
-  return new Intl.DateTimeFormat("vi-VN", {
-    dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh",
-  }).format(new Date(value));
-}
-
-export function paymentProductLabel(reference: string): string {
+export function paymentProductLabel(reference: string, walletCreditAmount?: number | null): string {
+  if (walletCreditAmount != null) return "Gói " + formatNumber(walletCreditAmount) + " Credits";
   const credits = /^WALLET_COIN_(\d+)$/.exec(reference);
-  return credits ? "Gói " + formatNumber(Number(credits[1])) + " xu" : "Sản phẩm khác";
+  return credits ? "Gói " + formatNumber(Number(credits[1])) + " Credits" : "Sản phẩm khác";
 }
 
 export function queryString(params: Record<string, string | number | undefined>): string {
@@ -37,4 +25,9 @@ export function queryString(params: Record<string, string | number | undefined>)
 
 export function param(value: string | string[] | undefined): string {
   return Array.isArray(value) ? value[0] ?? "" : value ?? "";
+}
+
+export function listReturnHref(path: string, from: string | string[] | undefined): string {
+  const value = param(from);
+  return value.startsWith(path + "?") && !/[\r\n]/.test(value) ? value : path;
 }

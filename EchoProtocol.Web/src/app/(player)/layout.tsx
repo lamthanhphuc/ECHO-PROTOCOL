@@ -6,9 +6,9 @@ import { requireCurrentAgreement } from "@/lib/auth/agreements";
 const items = [
   { href: "/dashboard", label: "Tổng quan", group: "Tài khoản" },
   { href: "/profile", label: "Hồ sơ", group: "Tài khoản" },
+  { href: "/shop", label: "Cửa hàng", group: "Vật phẩm" },
+  { href: "/inventory", label: "Kho đồ", group: "Vật phẩm" },
   { href: "/wallet", label: "Ví", group: "Giao dịch" },
-  { href: "/wallet/history", label: "Lịch sử nạp xu", group: "Giao dịch" },
-  { href: "/wallet/history/purchases", label: "Vật phẩm đã mua", group: "Giao dịch" },
 ];
 
 export default async function PlayerLayout({ children }: { children: ReactNode }) {

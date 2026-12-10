@@ -1,39 +1,73 @@
 import Link from "next/link";
-import { EmptyState } from "@/components/ui/empty-state";
+import { TransactionTable } from "@/components/admin/transaction-filters";
+import { TransactionHeader } from "@/components/admin/transaction-navigation";
 import { Pagination } from "@/components/ui/pagination";
-import { PageHeader, Panel } from "@/components/ui/panel";
 import { StatusBadge, statusLabel } from "@/components/ui/status-badge";
+import { backendRequest } from "@/lib/api/backend-client";
 import { adminApi } from "@/lib/api/server-api";
 import type { SearchParams } from "@/lib/types/common";
-import { formatAdminDate as formatDate, formatMoney, paymentProductLabel, param, queryString } from "@/lib/utils/format";
+import type { PaymentCatalog } from "@/lib/types/payment";
+import { formatAdminDate as formatDate, formatMoney, formatNumber, paymentProductLabel, param, queryString } from "@/lib/utils/format";
+import { parseTransactions, paymentProductOptions, paymentStatuses, rangeFields, userFields } from "@/lib/utils/transaction-query";
+import type { TransactionField } from "@/lib/utils/transaction-query";
 
-const statuses = ["CREATED", "PENDING_PAYMENT", "PAID", "FULFILLED", "FAILED", "CANCELLED", "EXPIRED"];
+const path = "/admin/payments";
+const advanced: TransactionField[] = [
+  { name: "paymentOrderId", label: "Mã đơn thanh toán", type: "guid" },
+  { name: "providerTransactionId", label: "Mã giao dịch tại cổng thanh toán", maxLength: 200 },
+  { name: "provider", label: "Đơn vị thanh toán", maxLength: 50 },
+  { name: "userId", label: "Mã người dùng", type: "guid" },
+];
+const moneyFields = rangeFields("minAmount", "maxAmount", "decimal");
+const statusFields = [{ name: "status", label: "Trạng thái", options: paymentStatuses.map(value => ({ value, text: statusLabel(value) })) }];
 
 export default async function PaymentsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const raw = await searchParams;
-  const values = {
-    status: param(raw.status), provider: param(raw.provider), userId: param(raw.userId),
-    productReference: param(raw.productReference), fromUtc: param(raw.fromUtc), toUtc: param(raw.toUtc),
-  };
-  const page = Math.max(1, Number(param(raw.page)) || 1);
-  const result = await adminApi.payments(queryString({ page, pageSize: 20, ...values }));
-  const filterQuery = queryString({ ...values, page });
-  const pageParams = Object.fromEntries(Object.entries(values).filter(([, value]) => value));
+  const catalog = await backendRequest<PaymentCatalog>("/api/payments/catalog").catch(() => null);
+  const selected = param(raw.productReference).trim();
+  const productFields = [{ name: "productReference", label: "Gói nạp", maxLength: 128,
+    options: paymentProductOptions(catalog?.items ?? [], selected.length <= 128 ? selected : "") }];
+  const filters = parseTransactions(raw, [...advanced, ...productFields, ...userFields, ...moneyFields, ...statusFields], [["minAmount", "maxAmount"]], true);
+  const { values, page, errors } = filters;
+  const result = Object.keys(errors).length ? { items: [], page: 1, totalPages: 0 }
+    : await adminApi.payments(queryString({ page, pageSize: 20, ...values }));
+  const from = path + queryString({ ...values, page: page > 1 ? page : undefined });
+  const dateLabel = values.dateBy === "paid" ? "Ngày thanh toán" : "Ngày tạo";
 
   return <>
-    <PageHeader title="Thanh toán" />
-    <Panel className="mb-5"><h2 className="admin-section-title mb-3">Lọc đơn thanh toán</h2><form action="/admin/payments" className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
-      <label className="admin-field">Trạng thái<select className="input" name="status" defaultValue={values.status}><option value="">Tất cả</option>{statuses.map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}</select></label>
-      <label className="admin-field">Đơn vị thanh toán<input className="input" name="provider" defaultValue={values.provider} placeholder="Ví dụ: PAYOS" /></label>
-      <label className="admin-field">Mã người dùng<input className="input" name="userId" defaultValue={values.userId} /></label>
-      <label className="admin-field">Mã sản phẩm<input className="input" name="productReference" defaultValue={values.productReference} /></label>
-      <label className="admin-field">Từ ngày (UTC)<input className="input" type="datetime-local" name="fromUtc" defaultValue={values.fromUtc} /></label>
-      <label className="admin-field">Đến ngày (UTC)<input className="input" type="datetime-local" name="toUtc" defaultValue={values.toUtc} /></label>
-      <button className="button justify-self-start md:col-span-2 2xl:col-span-3" type="submit">Áp dụng bộ lọc</button>
-    </form></Panel>
-    {result.items.length === 0 ? <EmptyState title="Không có đơn thanh toán phù hợp" /> : <div className="table-wrap rounded-lg"><table><thead><tr><th>Đơn hàng</th><th>Người dùng</th><th>Sản phẩm</th><th>Số tiền</th><th>Trạng thái</th><th>Ngày tạo</th></tr></thead><tbody>
-      {result.items.map((item) => <tr key={item.paymentOrderId}><td><Link className="code admin-link" href={"/admin/payments/" + item.paymentOrderId + queryString({ filters: filterQuery.slice(1) })}>{item.paymentOrderId.slice(0, 8)}…</Link><p className="muted text-xs">{item.provider}</p></td><td><Link className="admin-link" href={`/admin/users/${item.userId}`}>{item.displayName ?? item.username}</Link></td><td title={item.productReference}>{paymentProductLabel(item.productReference)}</td><td>{formatMoney(item.amount, item.currency)}</td><td><StatusBadge status={item.status} /></td><td>{formatDate(item.createdAtUtc)}</td></tr>)}
-    </tbody></table></div>}
-    <Pagination page={result.page} totalPages={result.totalPages} pathname="/admin/payments" params={pageParams} />
+    <TransactionHeader active={path} />
+    <TransactionTable label="Thanh toán" filters={{ path, ...filters }} advanced={advanced}
+      info={<Link className="admin-link text-sm" href="/admin/finance">Tổng quan nạp và chi tiêu</Link>}
+      columns={[
+        { label: "Gói nạp hoặc vật phẩm", filter: { id: "payment-product", fields: productFields } },
+        { label: "Người dùng", mobileHidden: true, filter: { id: "payment-user", fields: userFields } },
+        { label: "Số tiền", filter: { id: "payment-money", fields: moneyFields } },
+        { label: "Trạng thái", filter: { id: "payment-status", fields: statusFields } },
+        { label: dateLabel, mobileHidden: true, filter: { id: "payment-date", dates: true, paidDate: true } },
+      ]}
+      empty={!result.items.length ? Object.keys(errors).length ? "Kiểm tra điều kiện lọc" : "Không có đơn thanh toán phù hợp" : undefined}>
+      {result.items.map(item => {
+        const product = paymentProductLabel(item.productReference, item.walletCreditAmount ?? item.creditsCredited);
+        const date = formatDate(values.dateBy === "paid" ? item.paidAtUtc : item.createdAtUtc);
+        const player = <Link className="admin-link break-words" href={`/admin/users/${item.userId}`}>{item.displayName ?? item.username}</Link>;
+        return <tr key={item.paymentOrderId}>
+          <td>
+            <Link className="admin-link font-medium" href={path + "/" + item.paymentOrderId + queryString({ from })}>{product}</Link>
+            <div className="muted mt-1 text-xs lg:hidden">{player} · {date}</div>
+          </td>
+          <td className="hidden lg:table-cell">{player}</td>
+          <td className="tabular-nums">{formatMoney(item.amount, item.currency)}
+          </td>
+          <td>
+            <StatusBadge status={item.status} />
+            {item.isWalletTopUp && (item.creditsCredited != null || item.status === "PAID") && <p className="muted mt-1 text-xs">
+              {item.creditsCredited != null ? "Đã cộng " + formatNumber(item.creditsCredited) + " Credits" : "Chờ cộng Credits"}
+            </p>}
+          </td>
+          <td className="hidden lg:table-cell">{date}</td>
+        </tr>;
+      })}
+    </TransactionTable>
+    <Pagination page={result.page} totalPages={result.totalPages} pathname={path} params={values} />
   </>;
 }

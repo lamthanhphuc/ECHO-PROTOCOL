@@ -56,3 +56,40 @@ test("anonymous and expired sessions cannot enter consent or protected portal", 
   await page.goto("/dashboard"); await expect(page).toHaveURL(/\/login\?expired=1/);
   expect((await context.request.get("/api/bff/agreements")).status()).toBe(401);
 });
+
+
+test("mobile consent links unchecked items to their errors and keeps selections after a save failure", async ({ page, context, request }) => {
+  await request.post(fixture, { data: {} });
+  await context.addCookies([{ name: "echo_session", value: token(), url: "http://127.0.0.1:3421" }]);
+  await page.goto("/agreements");
+  const submit = page.getByRole("button", { name: "Xác nhận và tiếp tục" });
+  await expect(submit).toBeEnabled();
+  const document = page.locator("details").first();
+  await document.locator("summary").press("Enter");
+  await expect(document.locator("p")).toBeVisible();
+  await expect(document.locator("p")).not.toBeEmpty();
+  const ageGroup = page.getByRole("group", { name: "Độ tuổi và cảnh báo" });
+  const legalGroup = page.getByRole("group", { name: "Điều khoản và chính sách" });
+  const age = ageGroup.getByRole("checkbox", { name: "Tôi đã đủ 18 tuổi." });
+  const terms = legalGroup.getByRole("checkbox", { name: "Tôi đồng ý Điều khoản sử dụng." });
+  await age.check();
+  await terms.check();
+  await submit.press("Enter");
+  await expect(age).toBeChecked();
+  await expect(terms).toBeChecked();
+  const warning = ageGroup.getByRole("checkbox", { name: /Tôi đã xem cảnh báo/ });
+  await expect(warning).toBeFocused();
+  await expect(warning).toHaveAccessibleDescription("Xác nhận bạn đã đọc cảnh báo nội dung.");
+  await expect(legalGroup.getByRole("checkbox", { name: "Tôi đồng ý Chính sách giao dịch." }))
+    .toHaveAccessibleDescription("Xác nhận đồng ý Chính sách giao dịch.");
+  expect((await (await request.get(fixture)).json()).data.submissions).toEqual([]);
+
+  for (const checkbox of await page.getByRole("checkbox").all()) await checkbox.check();
+  await page.route("**/api/bff/agreements", route => route.fulfill({ status: 503, json: { success: false } }));
+  await submit.press("Enter");
+  await expect(page.getByText("Chưa thể lưu xác nhận. Vui lòng thử lại.")).toBeVisible();
+  for (const checkbox of await page.getByRole("checkbox").all()) await expect(checkbox).toBeChecked();
+  await page.unroute("**/api/bff/agreements");
+  await submit.press("Enter");
+  await expect(page).toHaveURL(/\/dashboard$/);
+});

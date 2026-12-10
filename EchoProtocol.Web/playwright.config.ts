@@ -24,6 +24,14 @@ export const standaloneWeb = {
 
 export default defineConfig({
   testDir: "./tests/browser",
+  // The mock server shares mutable commerce and consent data across tests.
+  workers: 1,
   use: { baseURL },
   webServer: [agreementBackend, standaloneWeb],
+  projects: process.env.ECHO_WEB_VIEWPORT_MATRIX === "1" ? [
+    { name: "mobile", use: { viewport: { width: 390, height: 844 } } },
+    { name: "tablet", use: { viewport: { width: 768, height: 1024 } } },
+    { name: "desktop", use: { viewport: { width: 1366, height: 768 } } },
+    { name: "wide-desktop", use: { viewport: { width: 1920, height: 1080 } } },
+  ] : undefined,
 });

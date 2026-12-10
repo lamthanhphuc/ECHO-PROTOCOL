@@ -1,39 +1,41 @@
 import Link from "next/link";
 import { PaymentFlowButton } from "@/components/payments/payment-flow-button";
-import { playerApi } from "@/lib/api/server-api";
-import { formatMoney, formatNumber } from "@/lib/utils/format";
+import { WalletNavigation } from "@/components/player/wallet-navigation";
 import { PageHeader, Panel } from "@/components/ui/panel";
+import { playerApi } from "@/lib/api/server-api";
+import type { SearchParams } from "@/lib/types/common";
+import { formatMoney, formatNumber, param } from "@/lib/utils/format";
 
 export const metadata = { title: "Ví của tôi" };
 
-export default async function WalletPage({ searchParams }: { searchParams: Promise<{ product?: string }> }) {
-  const { product } = await searchParams;
-  const [profile, catalog] = await Promise.all([
-    playerApi.profile(),
-    playerApi.paymentCatalog(),
-  ]);
-  const selectedItem = catalog.items.find((item) => item.productReference === product);
-  const visibleItems = selectedItem ? [selectedItem] : catalog.items;
+export default async function WalletPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const [profile, catalog, query] = await Promise.all([playerApi.profile(), playerApi.paymentCatalog(), searchParams]);
+  const product = param(query.product);
+  const selectedItem = catalog.items.find(item => item.productReference === product);
+  const items = selectedItem ? [selectedItem] : catalog.items;
   return <>
-    <PageHeader title="Ví" description="Xu được cộng khi thanh toán được xác nhận." />
-    <Panel className="overflow-hidden">
-      <p className="muted text-sm">Số dư hiện tại</p>
-      <p className="page-title mt-3 text-4xl font-bold text-white">{formatNumber(profile.walletBalance)} <span className="text-lg text-amber-200">xu</span></p>
-    </Panel>
-    <Panel className="mt-5">
-      <h2 className="text-xl font-semibold text-white">Nạp xu</h2>
-      {product && !selectedItem && <p className="mt-4 text-sm text-amber-200" role="alert">Gói đã chọn không còn khả dụng. Vui lòng chọn gói khác.</p>}
-      <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {visibleItems.map((item) => <article key={item.productReference} className="rounded-sm border border-[#593432] bg-[#130e0f] p-5">
-          <p className="eyebrow">{item.provider}</p>
-          <h3 className="mt-3 text-xl font-semibold text-white">{item.displayName}</h3>
-          <p className="page-title mt-3 text-3xl font-bold text-amber-200">{formatNumber(item.walletCredit)} <span className="text-sm">xu</span></p>
-          <p className="muted mb-5 mt-2 text-sm">{formatMoney(item.amount, item.currency)}</p>
-          <PaymentFlowButton productReference={item.productReference} provider={item.provider} />
-        </article>)}
-      </div>
-      {selectedItem && <Link className="button button-secondary mt-4" href="/wallet">Xem các gói khác</Link>}
-      <Link className="button button-secondary mt-4" href="/wallet/history">Xem lịch sử giao dịch</Link>
-    </Panel>
+    <PageHeader title="Ví" />
+    <WalletNavigation path="/wallet" />
+    <div className="grid max-w-4xl gap-4">
+      <Panel>
+        <p className="muted text-sm">Số dư hiện tại</p>
+        <p className="mt-1 text-3xl font-semibold tabular-nums">{formatNumber(profile.walletBalance)} Credits</p>
+        <p className="muted mt-2 text-sm">Dùng chung với Credits trong game.</p>
+      </Panel>
+      <Panel>
+        <h2 className="text-lg font-semibold">{selectedItem ? "Gói đã chọn" : "Chọn gói nạp"}</h2>
+        {product && !selectedItem && <p className="mt-2 text-sm text-amber-200" role="alert">Gói đã chọn đã ngừng bán. Hãy chọn gói còn khả dụng.</p>}
+        {!items.length ? <p className="muted mt-3 text-sm">Hiện chưa có gói nạp khả dụng.</p> : <div className="mt-2 divide-y divide-[var(--line)]">
+          {items.map(item => <article key={item.productReference} className="flex flex-wrap items-start justify-between gap-3 py-3">
+            <div className="min-w-0">
+              <h3 className="font-semibold">{formatNumber(item.walletCredit)} Credits</h3>
+              <p className="muted mt-1 text-sm tabular-nums">{formatMoney(item.amount, item.currency)}</p>
+            </div>
+            <PaymentFlowButton productReference={item.productReference} provider={item.provider} />
+          </article>)}
+        </div>}
+        {selectedItem && <Link className="admin-link mt-2 inline-block text-sm" href="/wallet">Xem tất cả gói</Link>}
+      </Panel>
+    </div>
   </>;
 }

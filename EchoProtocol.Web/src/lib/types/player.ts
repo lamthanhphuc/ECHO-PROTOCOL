@@ -4,6 +4,7 @@ export interface PlayerProfile {
   displayName: string;
   totalMatches: number;
   totalWins: number;
+  recentMatch?: { mapId: string | null; outcome: string; endedAtUtc: string } | null;
   experiencePoints: number;
   lifetimeExperiencePoints: number;
   levelCurveVersion: string;

@@ -1,0 +1,48 @@
+import type { AdminMatch, AdminUser } from "@/lib/types/admin";
+import { formatAdminDate } from "@/lib/utils/format";
+import { StatusBadge } from "@/components/ui/status-badge";
+
+export const adminRoomClosePending = "Đã gửi yêu cầu đóng · Đang chờ game xác nhận";
+
+export function roomExpired(leaseExpiresAtUtc: string | undefined, observedAtUtc: string) {
+  return !!leaseExpiresAtUtc && Date.parse(leaseExpiresAtUtc) <= Date.parse(observedAtUtc);
+}
+
+export function RoomStatus({ room, observedAtUtc }: {
+  room: {
+    closedAtUtc: string | null; activatedAtUtc: string | null; leaseExpiresAtUtc?: string;
+    matchInProgress?: boolean | null; adminCloseRequested?: boolean | null; hostExecutedAtUtc?: string | null;
+  };
+  observedAtUtc: string;
+}) {
+  if (room.closedAtUtc && room.adminCloseRequested && !room.hostExecutedAtUtc) {
+    return <StatusBadge status="PENDING" label={adminRoomClosePending} />;
+  }
+  if (room.closedAtUtc) return <StatusBadge status="CLOSED" />;
+  if (roomExpired(room.leaseExpiresAtUtc, observedAtUtc)) {
+    return <StatusBadge status="EXPIRED" label="Phòng đã hết hạn" />;
+  }
+  if (!room.activatedAtUtc) return <StatusBadge status="PENDING" label="Đang mở phòng" />;
+  return room.matchInProgress ? <StatusBadge status="InMatch" /> : <StatusBadge status="OPEN" label="Đang mở" />;
+}
+
+export function MatchStatus({ match }: { match: AdminMatch }) {
+  if (match.wasStopped) return <StatusBadge status="Stopped" />;
+  if (match.status !== "Ended" && !match.isLive) return <StatusBadge status="EXPIRED" label="Không còn hoạt động" />;
+  return <StatusBadge status={match.status} />;
+}
+
+export function accountStatusLabel(status: string) {
+  return status === "ACTIVE" ? "Bình thường" : status === "LOCKED" ? "Đã khóa" : "Chưa rõ";
+}
+
+export function playerGameActivity(user: AdminUser) {
+  if (user.role !== "PLAYER") return { connection: "—", lastActivity: "—" };
+  const times = [user.lastGameHeartbeatAtUtc, user.lastSessionActivityAtUtc]
+    .filter((value): value is string => !!value && Number.isFinite(Date.parse(value)));
+  const last = times.sort((a, b) => Date.parse(b) - Date.parse(a))[0];
+  return {
+    connection: user.isConnectedToSession || user.hasRecentGameHeartbeat ? "Online" : "Offline",
+    lastActivity: formatAdminDate(last),
+  };
+}

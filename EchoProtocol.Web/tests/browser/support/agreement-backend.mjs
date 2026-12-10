@@ -8,14 +8,512 @@ const bundle = JSON.parse(source);
 let version = bundle.bundleVersion;
 let acceptedVersion = null;
 let submissions = [];
+const itemId = "12000000-0000-0000-0000-000000000001";
+const item = { itemId, name: "Field Scanner", category: "TEAM_TOOL", description: "Scanner fixture", price: 30, requiredLevel: 1 };
+const batchId = "13100000-0000-0000-0000-000000000099";
+const outfitId = "13100000-0000-0000-0000-000000000098";
+let imageOverride = null;
+let limitedSold = false;
+let adminSaleBatches = [];
+let storefrontSale = null;
+const eventGiftId = "76c18478-a496-4312-91de-112233445566";
+const eventReceiptId = "76c18478-a496-4312-91de-000000000001";
+let eventGift = null;
+let eventClaim = null;
+const promotionId = "d777b308-983d-43d4-b5cd-cdf7f380a905";
+const promoReceiptId = "d777b308-983d-43d4-b5cd-cdf7f380a906";
+const announcementId = "2d3d780a-b976-4a9c-a7b6-8ab5341d1055";
+let promotion = null;
+let promotedPurchase = false;
+let announcement = null;
+let requireCommerceConsent = false;
+let owned = false;
+let rentalLimit = null;
+let rentalSold = 0;
+let rentalExpiry = null;
+const economyAdminId = "14000000-0000-0000-0000-000000000199";
+const rewardDefaults = {
+  policyKey: "REWARD_V3", effectiveAtUtc: "0001-01-01T00:00:00",
+  participation: 0, disconnected: 0, maximum: 320, win: 150, objective: 70, contribution: 70, survival: 10,
+  rescueBonusCredits: 10, winExperience: 75, objectiveExperience: 50, contributionExperience: 25, survivalExperience: 25,
+  objectiveActionCap: 4, rescueActionCap: 2, oneActionTeamPercent: 50, twoActionTeamPercent: 75, fullTeamPercent: 100,
+  baseMinutes: 20, sciFiReferenceMinutes: 20, floodedReferenceMinutes: 20, purgeReferenceMinutes: 20,
+  easyMultiplier: 0.9, hardMultiplier: 1.15, lossCapCreditsPerMinute: 2, lossExperiencePerMinute: 1,
+  v3LossCreditsPerMinute: 4, v3LossExperiencePerMinute: 2,
+};
+let rewardSettings = { ...rewardDefaults };
+let economyProposals = [];
+let economyAudit = [];
+function auditEconomy(action, targetId, itemName, reason, before, after) {
+  economyAudit.unshift({ id: "audit-" + economyAudit.length, action, targetId, itemName,
+    adminUserId: economyAdminId, adminName: "Quản trị QA", createdAtUtc: "2026-12-09T06:30:00Z", reason, before, after });
+}
+let toolLevel = 1;
+let toolPrice = item.price;
+let toolUpdatedAt = "2026-12-01T00:00:00Z";
+let loadoutRevision = 0;
+let teamTools = [];
+const opsRoomId = "14000000-0000-0000-0000-000000000001";
+const opsMatchId = "14000000-0000-0000-0000-000000000002";
+const opsPlayerId = "14000000-0000-0000-0000-000000000003";
+const opsGuestId = "14000000-0000-0000-0000-000000000004";
+const opsTime = "2026-12-08T10:00:00Z";
+let ops = null;
+let includeUnityDefaults = false;
+let fixedWebEnabled = true;
+let fixedChanges = [];
+let auditRead = null;
+const paged = (items) => ({ items, page: 1, totalPages: 1 });
+const opsPlayer = () => ({ userId: opsPlayerId, username: "host-qa", displayName: "Host QA",
+  role: "PLAYER", status: ops.locked ? "LOCKED" : "ACTIVE", level: 3, walletBalance: ops.balance, totalMatches: 0, totalWins: 0,
+  createdAtUtc: opsTime, isConnectedToSession: false, hasRecentGameHeartbeat: true, lastGameHeartbeatAtUtc: opsTime,
+  lastSessionActivityAtUtc: "2026-12-08T06:50:00Z" });
+const opsAdmin = { userId: "14000000-0000-0000-0000-000000000099", username: "Admin QA", displayName: "Admin QA",
+  role: "ADMIN", status: "ACTIVE", level: null, walletBalance: null, totalMatches: null, totalWins: null, createdAtUtc: opsTime };
+const opsRoomActive = () => !ops.closed && !ops.expiredRoom;
+const opsMatchActive = () => opsRoomActive() && !ops.expiredMatch && !ops.salvage;
+const opsRoom = () => ({ roomInstanceId: opsRoomId, fusionSessionName: "room-qa",
+  hostUserId: opsPlayerId, hostUsername: "host-qa", region: "auto", matchPublished: true, currentMatchId: ops.closed ? null : opsMatchId,
+  createdAtUtc: opsTime, activatedAtUtc: opsTime, leaseExpiresAtUtc: ops.expiredRoom ? opsTime : new Date(Date.now() + 600_000).toISOString(),
+  matchInProgress: ops.inProgress && opsMatchActive(),
+  closedAtUtc: ops.closed ? opsTime : null, closeReason: ops.closed ? ops.closed : null, hostExecutedAtUtc: ops.acknowledged ? opsTime : null, adminCloseRequested: !!ops.closed && !ops.naturalClose });
+const opsOldRoomId = "14000000-0000-0000-0000-000000000091";
+const opsOldMatchId = "14000000-0000-0000-0000-000000000092";
+const opsOldRoom = () => ({ ...opsRoom(), roomInstanceId: opsOldRoomId, hostUsername: "old-host-qa",
+  closedAtUtc: opsTime, currentMatchId: null, matchInProgress: false, createdAtUtc: "2026-12-07T10:00:00Z" });
+const opsMatch = () => ({ matchId: opsMatchId, roomSessionId: opsRoomId, fusionSessionName: "room-qa", hostUsername: "host-qa",
+  hostUserId: opsPlayerId, mapId: ops.legacyMetadata ? "OLD_MAP_INTERNAL" : ops.salvage ? "Salvage_SciFi" : "SciFi",
+  difficulty: ops.legacyMetadata ? "OLD_DIFFICULTY_INTERNAL" : "NORMAL", playerCount: 2, connectedCount: 2,
+  isLive: opsMatchActive(), wasStopped: false,
+  status: ops.salvage ? "Ended" : ops.inProgress ? "InMatch" : "Lobby", startedAtUtc: opsTime,
+  ...(ops.legacyMetadata && { balanceSource: "REMOTE_FIXED", balanceVersion: "OLD_CONFIGURATION_INTERNAL" }),
+  ...(ops.salvage && { endedAtUtc: "2026-12-08T10:10:00Z", outcome: "WIN", durationSeconds: 600, rewardStatus: "Pending" }) });
+const opsProfileJobs = () => ops.profileIssues ? [
+  { matchId: opsMatchId, mapId: opsMatch().mapId, roomCode: "room-qa", status: "FAILED", attempts: 20,
+    hasMatch: true, lastError: "TERMINAL_TELEMETRY_MISSING", endedAtUtc: opsTime },
+  { matchId: opsOldMatchId, mapId: null, roomCode: null, status: "EXPIRED", attempts: 2,
+    hasMatch: false, lastError: "DbUpdateException", endedAtUtc: null },
+] : [];
+
+const fixedConfigs = [
+  { mapId: "SciFi", version: "fixture-expedition", isActive: true },
+  { mapId: "Scene_B", version: "fixture-purge", isActive: true },
+  { mapId: "Salvage_SciFi", version: "fixture-salvage", isActive: true },
+  { mapId: "Salvage_SciFi", version: "fixture-draft", isActive: false },
+].map(config => ({ ...config, difficulty: "NORMAL", hasBeenActivated: config.isActive, createdAtUtc: opsTime,
+  isArchived: false, contentHash: "fixture-config-hash", protocolVersion: config.mapId === "Salvage_SciFi" ? "SALVAGE-1" : "RFB-1" }));
+const archivedConfig = { ...fixedConfigs[0], version: "fixture-archived", isActive: false, isArchived: true };
+const generatedConfig = { ...archivedConfig, version: "cfg-20261210033000-1234567890abcdef1234567890abcdef" };
+const fixedVersions = () => [...fixedConfigs, archivedConfig, generatedConfig];
+const salvageRules = {
+  daySeconds: 600, baseQuota: 190, earlyQuotaStep: 40, lateQuotaStep: 25, lootBudgetPercent: 190,
+  prices: Array(5).fill(100), dailyStock: Array(5).fill(1), runLimits: Array(5).fill(2),
+  mainLimit: 3, minionLimit: 6, mainSecondDay: 5, mainThirdDay: 8, minionIncreaseDays: [3, 5, 8],
+  mainDamage: [25, 30, 35, 2], minionDamagePercent: 100, fixedProgression: true,
+};
+const adaptiveConfig = {
+  enabled: true, survivalLow: 30, survivalHigh: 70, noiseLow: 30, noiseHigh: 70,
+  minimumSurvivalSamples: 3, minimumNoiseSamples: 3, requireFullRoster: false,
+  fixed: { id: "fixed", version: "1" }, relief: null, increase: null, parameters: {},
+  pilot: {
+    observationSeconds: 60, windowSeconds: 90, evidenceMaxAgeSeconds: 8, pressureWeights: [.2, .2, .2, .2, .2],
+    reliefThreshold: .5, increasePressureCeiling: .2, downRecoverySeconds: 30,
+    ordinarySupportQuota: 1, emergencySupportQuota: 1, supportCooldownSeconds: 120,
+    reliefCooldownSeconds: 120, increaseCooldownSeconds: 180, tierDwellSeconds: 20,
+    protectionSeconds: 15, protectionCooldownSeconds: 120, protectionQuota: 1,
+  },
+};
+
+let reconciliation = null;
+const orderId = "16000000-0000-0000-0000-000000000001";
+const creditId = "16000000-0000-0000-0000-000000000002";
+const purchaseReceiptId = "16000000-0000-0000-0000-000000000003";
+const purchaseId = "16000000-0000-0000-0000-000000000004";
+const transactionAccount = { userId: opsPlayerId, username: "host-qa", displayName: "Host QA" };
+const purchaseRow = { ...transactionAccount, purchaseId, shopItemId: outfitId, shopItemName: "Limited Coat",
+  category: "CHARACTER_OUTFIT", status: "COMPLETED", walletTransactionId: purchaseReceiptId, priceAtPurchase: 50, createdAtUtc: opsTime };
+const creditRow = { ...transactionAccount, transactionId: creditId, type: "PAYMENT_FULFILLMENT",
+  amount: 100, balanceBefore: 10, balanceAfter: 110, reference: orderId, description: "WALLET_COIN_100", createdAtUtc: opsTime };
+const paymentOrder = () => ({ ...transactionAccount, paymentOrderId: orderId,
+  productReference: reconciliation.changedPack ? "RECONCILIATION_PACK" : "WALLET_COIN_100",
+  walletCreditAmount: reconciliation.changedPack ? 100 : undefined,
+  provider: "PAYOS", providerOrderId: "provider-order-fixture", providerTransactionId: "provider-event-fixture",
+  purpose: "WALLET_CREDIT", amount: 15000, currency: "VND", status: reconciliation.fulfilled ? "FULFILLED" : "PAID",
+  isWalletTopUp: true, creditsCredited: reconciliation.fulfilled ? 100 : null,
+  paidAtUtc: opsTime, fulfilledAtUtc: reconciliation.fulfilled ? opsTime : null, createdAtUtc: opsTime, updatedAtUtc: opsTime });
+const portalOrderId = "17000000-0000-0000-0000-000000000001";
+const portalLedgerId = "17000000-0000-0000-0000-000000000002";
+const portalProducts = [500, 750].map(walletCredit => ({ productReference: "WALLET_COIN_" + walletCredit,
+  walletCredit, displayName: "Credit pack " + walletCredit, amount: walletCredit * 40, currency: "VND", provider: "PAYOS" }));
+let portalProfileMode = "normal";
+let portalWalletFilter = {};
+const portalRewards = [{ rewardKey: "fixture-reward", category: "PROFILE_BADGE", displayName: "Dấu ấn người chơi",
+  requiredLevel: 2, owned: true, equipped: false, grantedAtUtc: opsTime }];
+const portalOrder = { paymentOrderId: portalOrderId, productReference: portalProducts[0].productReference,
+  purpose: "WALLET_CREDIT", status: "PAID", fulfillmentKind: "WALLET_CREDIT", walletCreditAmount: 500,
+  amount: portalProducts[0].amount, currency: "VND", provider: "PAYOS", createdAtUtc: opsTime, paidAtUtc: opsTime };
+const portalEntry = { id: portalLedgerId, type: "EVENT_GIFT", itemName: "Quà cuối tuần", amount: 75,
+  balanceBefore: 200, balanceAfter: 275, createdAtUtc: opsTime, eventGiftTitle: "Quà cuối tuần", referenceId: eventGiftId, purchase: null };
+
+const equipped = () => ({ revision: loadoutRevision, character: null, outfit: null, pet: null, petSkin: null, teamTools });
 const hash = () => createHash("sha256").update(version).digest("hex");
 createServer(async (request, response) => {
-  const path = new URL(request.url, "http://127.0.0.1").pathname;
+  response.setHeader("Connection", "close");
+  const url = new URL(request.url, "http://127.0.0.1");
+  const path = url.pathname;
+  const subject = request.headers.authorization?.split(".")[1];
+  const claims = subject ? JSON.parse(Buffer.from(subject, "base64url").toString()) : null;
+  const portalPlayer = claims?.sub === "portal-fixture" && claims.role === "PLAYER";
+  const commerce = claims?.sub === "commerce-fixture";
+  const admin = claims?.sub === "commerce-admin-fixture" && claims.role === "ADMIN";
+  const reconciliationAdmin = claims?.sub === "reconciliation-fixture" && claims.role === "ADMIN";
   let body = "";
   for await (const part of request) body += part;
   const input = body ? JSON.parse(body) : {};
-  let data = null, status = 200;
-  if (path === "/__fixture") {
+  let data = null, status = 200, errorCode = null;
+  if (admin && path === `/api/admin/shop/items/${itemId}/image` && request.method === "POST") {
+    imageOverride = input.image ?? null;
+    data = { saved: true };
+  } else if (path === `/api/shop/items/${itemId}/image` && imageOverride) {
+    data = { image: imageOverride };
+  } else if ((admin || reconciliationAdmin) && path === "/api/admin/finance" && auditRead?.path !== path) {
+    data = {
+      fromUtc: "2026-12-01T00:00:00Z", toUtc: "2026-12-09T00:00:00Z",
+      paidTotals: [{ currency: "VND", orders: 2, amount: 50000 }],
+      creditsAdded: 500, creditsSpent: 50, purchaseCount: 1,
+      topItems: [{ itemId, name: item.name, creditsSpent: 50, purchases: 1 }],
+      awaitingCreditsCount: 1, awaitingCredits: [{ paymentOrderId: orderId, username: "Player QA", userId: opsPlayerId,
+        currency: "VND", amount: 30000, paidAtUtc: opsTime }],
+      withoutPurchaseCount: 1, withoutPurchase: [{ userId: opsPlayerId, username: "Player QA",
+        creditsAdded: 500, balance: 575, lastTopUp: opsTime }],
+    };
+  } else if (path === "/__audit-read" && request.method === "POST") {
+    auditRead = input.path ? { path: input.path, status: input.status ?? 200, delay: input.delay ?? 0, empty: input.empty === true } : null;
+    data = {};
+  } else if (auditRead?.path === path && request.method === "GET") {
+    const read = auditRead;
+    if (read.delay) await new Promise(resolve => setTimeout(resolve, read.delay));
+    status = read.status;
+    if (status === 200) data = read.empty ? paged([]) : paged([opsPlayer()]);
+  } else if (path === "/__portal") {
+    if (request.method === "POST") { portalProfileMode = input.mode ?? "normal"; portalWalletFilter = {}; }
+    data = portalWalletFilter;
+  } else if (ops && path === "/__operations/ack" && request.method === "POST") {
+    ops.acknowledged = true;
+    data = opsRoom();
+  } else if (path === "/__operations") {
+    if (request.method === "POST") ops = { closed: input.naturalClose ? "ROOM_LEASE_EXPIRED" : null, naturalClose: !!input.naturalClose,
+      inProgress: !!input.inProgress, locked: !!input.locked, records: [], writes: [], grants: [],
+      userMatrix: !!input.userMatrix, balance: 100, creditReceipts: {}, loseCreditResponse: !!input.loseCreditResponse, ownsItem: false,
+      duplicateRooms: !!input.duplicateRooms, salvage: !!input.salvage, profileIssues: !!input.profileIssues,
+      expiredMatch: !!input.expiredMatch, expiredRoom: !!input.expiredRoom, legacyMetadata: !!input.legacyMetadata,
+      paymentsUnavailable: !!input.paymentsUnavailable, adaptiveEvidence: !!input.adaptiveEvidence };
+    data = ops;
+  } else if (path === "/__configuration") {
+    if (request.method === "POST") {
+      ops = null;
+      includeUnityDefaults = input.balanceDefaults === true;
+      fixedWebEnabled = !input.webOff;
+      fixedChanges = [];
+      for (const config of fixedConfigs) config.isActive = config.hasBeenActivated;
+    }
+    data = fixedChanges;
+  } else if (admin && !ops && path === "/api/admin/match-content") {
+    data = { entries: [{ map: "SciFi", mode: "EXPEDITION" }, { map: "Scene_A", mode: "EXPEDITION" },
+      { map: "Scene_B", mode: "PURGE" }], difficulties: ["EASY", "NORMAL", "HARD"], gameVersions: ["0.1.1", "0.1.2"] };
+  } else if (admin && path === "/api/admin/remote-fixed/status") {
+    data = { remoteFixedEnabled: fixedWebEnabled, protocolVersion: "RFB-1", supportedMaps: ["SciFi", "Scene_A", "Scene_B"] };
+  } else if (admin && path === "/api/admin/remote-fixed/versions") {
+    const map = url.searchParams.get("mapId");
+    const difficulty = url.searchParams.get("difficulty");
+    data = paged(fixedVersions().filter(config => (map ? config.mapId === map : config.mapId !== "Salvage_SciFi")
+      && (!difficulty || config.difficulty === difficulty)
+      && (!config.isArchived || url.searchParams.get("includeArchived") === "true")
+      && (url.searchParams.get("activeOnly") !== "true" || config.isActive)));
+  } else if (admin && path.startsWith("/api/admin/remote-fixed/versions/")) {
+    const [, , , , , version, action] = path.split("/");
+    const config = fixedVersions().find(entry => entry.version === version);
+    const activeVersion = fixedConfigs.find(entry => entry.mapId === config?.mapId && entry.isActive)?.version ?? null;
+    if (!config) status = 404;
+    else if (request.method === "POST" && action === "deactivate") {
+      if (!input.reason?.trim()) status = 400;
+      else if (!config.isActive || input.expectedActiveVersion !== activeVersion) status = 409;
+      else {
+        fixedChanges.push({ version, reason: input.reason });
+        config.isActive = false;
+        data = { previousActiveVersion: version, activeVersion: null, changed: true };
+      }
+    } else data = { ...config, activeVersion, snapshotJson: JSON.stringify(config.mapId === "Salvage_SciFi" ? salvageRules
+      : { schemaVersion: "RFB-2", content: { gameVersion: "0.1.1" } }) };
+  } else if (admin && path === "/api/admin/remote-fixed/game-defaults") {
+    data = includeUnityDefaults ? { available: true, gameVersion: "0.1.1", profiles: [
+      { mapId: "SciFi", difficulty: "NORMAL", patrolSpeed: 6.5, chaseSpeed: 9, detectionSeconds: 2, searchSeconds: 9,
+        hearingMultiplier: 1, specialCooldownSeconds: 12, zone1Minions: 1, zone2Minions: 2, zone3Minions: 3, toolsPerZone: 1, revivesPerZone: 1 },
+    ] } : { available: false };
+  } else if (admin && path === "/api/admin/salvage/default-rules") {
+    data = salvageRules;
+  } else if (admin && path === "/api/admin/remote-fixed/gameplay-fields") {
+    data = [];
+  } else if (admin && path === "/api/admin/remote-fixed/history") {
+    data = paged([]);
+  } else if (admin && path === "/api/admin/ai-profile" && request.method === "GET") {
+    data = { version: "fixture-ai-v1", publishedAtUtc: opsTime, allowedNoiseTypes: ["SPRINT"],
+      settings: { survivalAlpha: .2, noiseAlpha: .2, objectiveAlpha: .2, toolUsageAlpha: .2,
+        noiseMin: 0, noiseMax: 100, toolUsageMax: 15, noiseTypes: ["SPRINT"], objectiveTimeMin: 30,
+        objectiveTimeMax: 900, historyMatches: 5, historyOpportunities: 20, historyMaxAgeDays: 30, historyHalfLifeDays: 7 } };
+  } else if (admin && path === "/api/admin/balance-analytics") {
+    data = { total: 2, limit: 100, truncated: false, qualification: "INSUFFICIENT_SAMPLE", fixedMatches: 1, adaptiveMatches: 1,
+      cohorts: [{ group: "FIXED", matches: 1, wins: 1, averageSeconds: 600, players: 2, survivors: 2, recentMatchIds: [opsMatchId] },
+        { group: "ADAPTIVE_HOLD", matches: 1, wins: 0, averageSeconds: 800, players: 2, survivors: 0, recentMatchIds: [] }],
+      reasons: [{ reason: "HOLD_SAFE_WINDOW_CLOSED", matches: 1 }], approved: 0, applied: 0, clientObserved: 0, failedEffect: 0 };
+  } else if (admin && path === "/api/admin/chat-words" && request.method === "GET") {
+    data = { words: ["mục cũ", "giữ nguyên"], updatedAtUtc: null };
+  } else if (admin && path === "/api/admin/adaptive" && request.method === "GET") {
+    data = { compatibility: "0.1.1", compatibilities: ["0.1.1"], version: "qa-aed", publishedAtUtc: opsTime,
+      configuration: adaptiveConfig, catalog: {}, options: [
+        { id: "fixed", version: "1", source: "Fixed", isFixedFallback: true, chaseSpeed: 7.5, supportItemBudget: 5 },
+        { id: "relief", version: "1", source: "Adaptive", fallbackConfigId: "fixed", fallbackConfigVersion: "1", chaseSpeed: 7.5, supportItemBudget: 6 },
+        { id: "increase", version: "1", source: "Adaptive", fallbackConfigId: "fixed", fallbackConfigVersion: "1", chaseSpeed: 8, supportItemBudget: 5 },
+      ],
+      chaseSpeedAdminVerified: false, pilotEnabled: true, safety: {},
+      history: [{ version: "qa-aed", revision: 2, publishedAtUtc: opsTime }] };
+  } else if (path === "/__reconciliation") {
+    if (request.method === "POST") reconciliation = { fulfilled: input.fulfilled, verified: input.verified !== false, includeZero: input.includeZero === true, changedPack: input.changedPack === true, retries: 0, searches: {} };
+    data = reconciliation;
+  } else if (reconciliationAdmin && reconciliation && path === "/api/admin/payments/" + orderId + "/retry-fulfillment") {
+    reconciliation.retries++;
+    if (reconciliation.retries === 1) status = 503;
+    else { reconciliation.fulfilled = true; data = { paymentOrderId: orderId }; }
+  } else if (reconciliationAdmin && reconciliation && path === "/api/admin/payments/" + orderId) {
+    data = { order: paymentOrder(), checkout: null,
+      providerEvents: [{ paymentProviderEventId: "fixture-event", providerEventId: "provider-event-fixture", provider: "PAYOS",
+        normalizedStatus: "PAID", verificationStatus: reconciliation.verified ? "VERIFIED" : "UNVERIFIED", processingOutcome: "FULFILLMENT_PENDING",
+        amount: 15000, currency: "VND", receivedAtUtc: opsTime }],
+      fulfillment: reconciliation.fulfilled ? { kind: "WALLET_CREDIT", walletTransactionId: creditId, completedAtUtc: opsTime } : null,
+      walletTransaction: reconciliation.fulfilled ? creditRow : null };
+  } else if (reconciliationAdmin && reconciliation && path === "/api/admin/wallet-transactions/" + creditId) {
+    data = { entry: { ...creditRow, id: creditId, referenceId: orderId, purchase: null }, payment: paymentOrder() };
+  } else if (reconciliationAdmin && reconciliation && path === "/api/admin/wallet-transactions/" + purchaseReceiptId) {
+    data = { entry: { id: purchaseReceiptId, userId: opsPlayerId, type: "PURCHASE", amount: -50, balanceBefore: 110, balanceAfter: 60,
+      referenceId: purchaseId, createdAtUtc: opsTime, purchase: { ...purchaseRow, itemName: purchaseRow.shopItemName } } };
+  } else if (reconciliationAdmin && reconciliation && ["/api/admin/payments", "/api/admin/wallet-transactions", "/api/admin/purchases"].includes(path)) {
+    reconciliation.searches[path] = Object.fromEntries(url.searchParams);
+    const filters = url.searchParams;
+    const exact = (key, value) => !filters.has(key) || filters.get(key) === value;
+    const range = (min, max, value, convert = Number) =>
+      (!filters.has(min) || value >= convert(filters.get(min))) && (!filters.has(max) || value <= convert(filters.get(max)));
+    const includes = (key, value) => !filters.has(key) || value.toLowerCase().includes(filters.get(key).toLowerCase());
+    const payment = paymentOrder();
+    const rows = path.endsWith("/payments")
+      ? [payment].filter(row => exact("paymentOrderId", row.paymentOrderId) && exact("provider", row.provider)
+        && exact("providerTransactionId", row.providerTransactionId) && exact("productReference", row.productReference)
+        && exact("status", row.status) && range("minAmount", "maxAmount", row.amount))
+      : path.endsWith("/purchases")
+        ? [purchaseRow].filter(row => exact("shopItemId", row.shopItemId) && exact("category", row.category)
+          && includes("itemName", row.shopItemName) && range("minPrice", "maxPrice", row.priceAtPurchase))
+        : [creditRow, ...(reconciliation.includeZero ? [{ ...creditRow, transactionId: "zero-fixture", type: "MATCH_REWARD",
+          amount: 0, balanceBefore: 110, balanceAfter: 110, description: "" }] : [])].filter(row =>
+          exact("direction", row.amount > 0 ? "credit" : row.amount < 0 ? "debit" : "unchanged")
+          && exact("type", row.type) && exact("reference", row.reference)
+          && range("minAmount", "maxAmount", row.amount) && range("minBalance", "maxBalance", row.balanceAfter));
+    const items = rows.filter(row => exact("userId", row.userId) &&
+      (includes("username", row.username) || includes("username", row.displayName)) &&
+      range("fromUtc", "toUtc", Date.parse(filters.get("dateBy") === "paid" ? row.paidAtUtc : row.createdAtUtc), Date.parse));
+    data = { ...paged(items), page: Number(url.searchParams.get("page") || 1), totalPages: 2 };
+  } else if (admin && ops && path === "/api/admin/dashboard") {
+    data = { observedAtUtc: opsTime, onlinePlayersEstimate: 1, activeRooms: opsRoomActive() ? 1 : 0,
+      activeMatches: ops.inProgress && opsMatchActive() ? 1 : 0, registeredPlayers: 1, recentRooms: [opsRoom()],
+      profileProcessing: { pending: 0, processing: ops.profileIssues ? 1 : 0,
+        failed: ops.profileIssues ? 1 : 0, expiredLeases: ops.profileIssues ? 1 : 0 } };
+  } else if (admin && ops && path === "/api/admin/profile-jobs") {
+    const filters = url.searchParams;
+    const byStatus = opsProfileJobs().filter(job => !filters.has("status") || job.status.toLowerCase() === filters.get("status"));
+    const reasonKey = error => error === "DbUpdateException" ? "other" : error;
+    const items = byStatus.filter(job => (!filters.has("reason") || reasonKey(job.lastError) === filters.get("reason"))
+      && (!filters.has("minAttempts") || job.attempts >= Number(filters.get("minAttempts"))));
+    data = { ...paged(items), totalItems: items.length, reasons: [...new Set(byStatus.map(job => reasonKey(job.lastError)).filter(Boolean))] };
+  } else if (admin && ops && path === "/api/admin/rooms") {
+    const code = url.searchParams.get("roomCode")?.toLowerCase();
+    data = (ops.duplicateRooms ? [opsRoom(), opsOldRoom()] : [opsRoom()])
+      .filter(room => (!code || room.fusionSessionName.includes(code)) && (url.searchParams.get("activeOnly") !== "true" || !room.closedAtUtc && !ops.expiredRoom));
+  }
+  else if (admin && ops && path === "/api/admin/match-content") data = { entries: [{ map: "SciFi", mode: "EXPEDITION" }], difficulties: ["NORMAL"] };
+  else if (admin && ops && path === "/api/admin/matches/logs") {
+    const filters = url.searchParams;
+    const match = opsMatch();
+    const stale = { ...match, matchId: opsOldMatchId, roomSessionId: opsOldRoomId, status: "InMatch", isLive: false };
+    const items = (ops.duplicateRooms ? [match, stale] : [match]).filter(item =>
+      (!filters.has("roomCode") || item.fusionSessionName.includes(filters.get("roomCode").toLowerCase())) &&
+      (!filters.has("statuses") || filters.get("statuses").split(",").includes(item.status) && (item.status === "Ended" || item.isLive)) &&
+      (!filters.has("maps") || filters.get("maps").split(",").includes(item.mapId)) &&
+      (!filters.has("roomInstanceId") || filters.get("roomInstanceId") === item.roomSessionId) &&
+      (filters.get("liveOnly") !== "true" || item.isLive));
+    data = { ...paged(items), totalItems: items.length, page: Number(filters.get("page") ?? "1"),
+      totalPages: items.length && !ops.duplicateRooms && filters.get("liveOnly") !== "true" ? 2 : 1 };
+  }
+  else if (admin && ops && path === "/api/admin/rooms/" + opsRoomId) data = opsRoom();
+  else if (admin && ops && path === "/api/admin/rooms/" + opsOldRoomId) data = opsOldRoom();
+  else if (admin && ops && path === "/api/admin/matches/" + opsMatchId + "/adaptive")
+    data = { baseline: ops.salvage ? { source: "LOCAL", matchPurpose: "PRODUCTION", matchDataPolicy: "TEST_ONLY" } :
+      ops.legacyMetadata ? { source: "REMOTE_FIXED", version: "OLD_CONFIGURATION_INTERNAL", matchPurpose: "PRODUCTION", matchDataPolicy: "STANDARD" } : null,
+      preMatch: [], decisions: [], teamProfile: null,
+      evidence: ops.adaptiveEvidence ? {
+        sourceFingerprint: "mau-doi-soat-ai", phaseOrdinal: 1, sourcePlanRevision: 2, sourcePlanFingerprint: "mau-phien-ban-ai",
+        pressureComplete: false, pressureStatus: "VERIFIED_PARTIAL", missingChannels: ["ResourceAccess"],
+        completeTierStatus: "UNAVAILABLE", players: [{ userId: opsPlayerId, verifiedScore: null, conservativeLowerBound: .24,
+          components: [{ channel: "Stalker", value: .24 }], tier: null, tierStatus: "UNAVAILABLE" }],
+        runtimePlan: { revision: 2, fingerprint: "mau-ke-hoach-ai", hostApplied: true, behaviorallyVerified: false,
+          values: { ChaseSpeed: 7.5, HearingMultiplier: null, SearchSeconds: 0 } },
+        support: { ordinaryActions: 0, emergencyActions: 0 },
+      } : null,
+      profile: ops.profileIssues ? { status: "FAILED", attempts: 20, lastError: "TERMINAL_TELEMETRY_MISSING", nextAttemptAtUtc: opsTime } : null };
+  else if (admin && ops && path === "/api/admin/matches/" + opsMatchId) {
+    data = { match: opsMatch(), players: [
+      { userId: opsPlayerId, username: "host-qa", participated: true, boundAtUtc: opsTime },
+      { userId: opsGuestId, username: ops.legacyMetadata ? "" : "guest-qa", participated: true, boundAtUtc: opsTime,
+        kickedAtUtc: ops.records.some((entry) => entry.targetUserId === opsGuestId) ? opsTime : null },
+    ] };
+  } else if (admin && ops && path === "/api/admin/users") {
+    const filters = url.searchParams;
+    const query = (filters.get("search") ?? "").toLowerCase();
+    const candidates = ops.userMatrix ? [opsAdmin, opsPlayer(), { ...opsPlayer(), userId: opsGuestId,
+      username: "guest-qa", displayName: "Guest QA", status: "ACTIVE", walletBalance: 0,
+      hasRecentGameHeartbeat: false, lastGameHeartbeatAtUtc: null, lastSessionActivityAtUtc: null }] : [opsPlayer()];
+    const items = candidates.filter(user =>
+      (!filters.has("role") || user.role === filters.get("role")) &&
+      (!filters.has("status") || user.status === filters.get("status")) &&
+      (filters.get("onlineEstimateOnly") !== "true" || user.role === "PLAYER" && user.hasRecentGameHeartbeat) &&
+      (user.username.toLowerCase().includes(query) || user.displayName.toLowerCase().includes(query)));
+    data = { ...paged(items), totalItems: items.length };
+  }
+  else if (admin && ops && path === "/api/admin/users/" + opsAdmin.userId) data = opsAdmin;
+  else if (admin && ops && path === "/api/admin/users/" + opsPlayerId) data = opsPlayer();
+  else if (admin && ops && path === "/api/admin/users/" + opsPlayerId + "/ai-history") data = { rows: [], profile: null };
+  else if (admin && ops && path === "/api/admin/users/" + opsPlayerId + "/inventory") {
+    const fixtureItem = { itemId, itemName: "Field Scanner", category: "TEAM_TOOL" };
+    if (request.method === "POST") {
+      ops.ownsItem = input.grant;
+      ops.writes.push({ path, ...input });
+    }
+    data = { holdings: ops.ownsItem ? [{ ...fixtureItem, source: "ADMIN_GRANT", acquiredAtUtc: opsTime }] : [],
+      catalog: [fixtureItem], history: [] };
+  }
+  else if (admin && ops && (path === "/api/admin/payments" || path === "/api/admin/purchases")) {
+    if (path.endsWith("/payments") && ops.paymentsUnavailable) {
+      response.writeHead(503, { "Content-Type": "application/json" });
+      return response.end(JSON.stringify({ success: false, message: "Internal fixture diagnostic" }));
+    }
+    data = paged([]);
+  }
+  else if (admin && ops && path === "/api/admin/users/" + opsPlayerId + "/experience") {
+    if (request.method === "POST") {
+      data = { id: "xp-record", amount: input.amount, levelBefore: 1, levelAfter: 2, reason: input.reason,
+        createdAtUtc: opsTime, adminUserId: opsPlayerId };
+      ops.grants.unshift(data);
+      ops.writes.push({ path, ...input });
+    } else data = { profile: { level: 3, experiencePoints: 0, lifetimeExperiencePoints: 0 }, grants: ops.grants };
+  } else if (admin && ops && path === "/api/admin/users/" + opsPlayerId + "/wallet/credit" && request.method === "POST") {
+    if (!input.requestId) status = 400;
+    else if (ops.creditReceipts[input.requestId]) data = ops.creditReceipts[input.requestId];
+    else {
+      data = { amount: input.amount, balanceBefore: ops.balance, balanceAfter: ops.balance + input.amount, transactionId: "credit-record" };
+      ops.balance = data.balanceAfter;
+      ops.creditReceipts[input.requestId] = data;
+      if (ops.loseCreditResponse) { ops.loseCreditResponse = false; status = 503; }
+    }
+    ops.writes.push({ path, ...input });
+  } else if (admin && ops && path.startsWith("/api/admin/moderation/")) {
+    const targetId = path.split("/").at(-1);
+    if (request.method === "POST") {
+      data = { id: "moderation-record", targetId, action: input.action, adminUserId: opsPlayerId, reason: input.reason, createdAtUtc: opsTime };
+      if (input.action === "LOCK_USER") ops.locked = true;
+      if (input.action === "UNLOCK_USER") ops.locked = false;
+      ops.records.unshift(data);
+      ops.writes.push({ path, ...input });
+    } else data = ops.records.filter((record) => record.targetId === targetId);
+  } else if (admin && ops && path === "/api/admin/matches/" + opsMatchId + "/players/" + opsGuestId + "/kick" && request.method === "POST") {
+    data = { id: input.actionId, targetId: opsMatchId, targetUserId: opsGuestId, action: "KICK_PLAYER",
+      reason: input.reason, adminUserId: opsPlayerId, createdAtUtc: opsTime };
+    ops.records.unshift(data);
+    ops.writes.push({ path, ...input });
+  } else if (admin && ops && path === "/api/admin/rooms/" + opsRoomId + "/close" && request.method === "POST") {
+    ops.closed = input.reason;
+    ops.writes.push({ path, ...input });
+    data = opsRoom();
+  } else if (path === "/__commerce" && request.method === "POST") {
+    owned = false;
+    imageOverride = null;
+    requireCommerceConsent = input.requireConsent === true;
+    if (requireCommerceConsent) acceptedVersion = null;
+    rentalLimit = input.rental ? 2 : null;
+    rentalSold = 0;
+    rentalExpiry = null;
+    toolPrice = item.price;
+    toolLevel = 1;
+    rewardSettings = { ...rewardDefaults };
+    economyAudit = [];
+    economyProposals = input.history ? Array.from({ length: 13 }, (_, index) => ({
+      id: "proposal-" + index, itemId, previousPrice: 30, proposedPrice: 35,
+      previousRequiredLevel: index ? null : 1, proposedRequiredLevel: index ? null : 2,
+      reason: "Kiểm tra lịch sử đề xuất cũ", status: index ? "APPROVED" : "PENDING",
+      proposedByUserId: economyAdminId, proposedAtUtc: "2026-12-01T00:00:00Z",
+    })) : [];
+    toolUpdatedAt = "2026-12-01T00:00:00Z";
+    limitedSold = false;
+    storefrontSale = input.soldOutSale ? { id: batchId, shopItemId: outfitId, state: "SOLD_OUT", quantity: 1, remaining: 0,
+      soldCount: 1, startsAtUtc: "2026-12-01T00:00:00Z", endsAtUtc: "2026-12-31T00:00:00Z" } : null;
+    adminSaleBatches = storefrontSale ? [storefrontSale] : [];
+    eventGift = null;
+    eventClaim = null;
+    promotion = null;
+    promotedPurchase = false;
+    announcement = null;
+    loadoutRevision = 0;
+    teamTools = [];
+  } else if (path === "/api/payments/catalog") {
+    data = { items: reconciliation?.changedPack
+      ? [...portalProducts, { ...portalProducts[0], productReference: "RECONCILIATION_PACK", walletCredit: 400 }]
+      : portalProducts };
+  } else if (path === "/api/auth/login" && input.username === "portal-player") {
+    const claims = Buffer.from(JSON.stringify({ sub: "portal-fixture", unique_name: "Portal QA", role: "PLAYER",
+      exp: Math.floor(Date.now() / 1000) + 3600 })).toString("base64url");
+    data = { accessToken: ["fixture", claims, "fixture"].join("."), expiresAt: new Date(Date.now() + 3600000).toISOString(),
+      user: { role: "PLAYER" } };
+  } else if (portalPlayer && path === "/api/player/me") {
+    data = { userId: opsPlayerId, displayName: "Người chơi QA", walletBalance: 275, totalMatches: 9, totalWins: 4,
+      level: portalProfileMode === "cap" ? 12 : 3, experiencePoints: 420, lifetimeExperiencePoints: 670,
+      ...(portalProfileMode === "missing" ? {} : { levelCap: 12, experienceInLevel: 80, experienceRequiredForNextLevel: 200 }),
+      levelUnlocks: [
+        { itemId: "level-old", itemName: "Vật phẩm mốc cũ", requiredLevel: 2, owned: true, experienceRemaining: 0 },
+        { itemId: "level-next", itemName: "Vật phẩm mốc kế tiếp", requiredLevel: 4, owned: false, experienceRemaining: 120 },
+      ],
+      cosmeticRewards: portalRewards, recentMatch: { mapId: "SciFi", endedAtUtc: opsTime, outcome: "WIN" } };
+  } else if (portalPlayer && path === "/api/player/me/avatar") {
+    data = { pixels: "" };
+  } else if (portalPlayer && path === "/api/player/cosmetics/reconcile") {
+    data = portalRewards;
+  } else if (portalPlayer && path === "/api/payments/orders") {
+    const orders = portalProfileMode === "statuses" ? ["PAID", "PENDING_PAYMENT", "FULFILLED", "FAILED", "CREATED", "NEW_VALUE"]
+      .map((status, index) => ({ ...portalOrder, status, paymentOrderId: portalOrderId.slice(0, -2) + String(index).padStart(2, "0") }))
+      : [portalOrder];
+    data = { ...paged(orders), page: Number(url.searchParams.get("page") || 1), totalPages: 2 };
+  } else if (portalPlayer && path === "/api/payments/orders/" + portalOrderId) {
+    data = portalOrder;
+  } else if (portalPlayer && path === "/api/shop/purchases") {
+    data = { ...paged([{ purchaseId, itemName: "Field Scanner", category: "TEAM_TOOL", pricePaid: 50,
+      status: "COMPLETED", purchasedAtUtc: opsTime, expiresAtUtc: "2026-12-09T10:00:00Z" }]),
+      page: Number(url.searchParams.get("page") || 1), totalPages: 2 };
+  } else if (portalPlayer && path === "/api/player/me/wallet/transactions") {
+    portalWalletFilter = Object.fromEntries(url.searchParams);
+    data = { ...paged([portalEntry]), page: Number(url.searchParams.get("page") || 1), totalPages: 2 };
+  } else if (portalPlayer && path === "/api/player/me/wallet/transactions/" + portalLedgerId) {
+    data = { entry: portalEntry };
+  } else if (path === "/api/auth/login" && input.username === "receipt-player") {
+    const claims = Buffer.from(JSON.stringify({ sub: "commerce-fixture", unique_name: "Player", role: "PLAYER",
+      exp: Math.floor(Date.now() / 1000) + 3600 })).toString("base64url");
+    data = { accessToken: ["fixture", claims, "fixture"].join("."), expiresAt: new Date(Date.now() + 3600000).toISOString(),
+      user: { role: "PLAYER" } };
+  } else if (path === "/__fixture") {
     if (request.method === "POST") {
       acceptedVersion = input.acceptance ?? null;
       if (!input.version) submissions = [];
@@ -27,14 +525,220 @@ createServer(async (request, response) => {
       version === "renewed-version" && index === 0 ? { ...document, titleVi: "Renewed agreement fixture" } : document);
     data = { bundle: { ...bundle, bundleVersion: version, documents }, contentSha256: hash() };
   }
-  else if (path === "/api/agreements/status") data = { accepted: acceptedVersion === version, bundleVersion: version, contentSha256: hash() };
+  else if (path === "/api/agreements/status") data = { accepted: portalPlayer || (commerce && !requireCommerceConsent) || acceptedVersion === version, bundleVersion: version, contentSha256: hash() };
   else if (path === "/api/agreements/accept") {
     if (input.bundleVersion !== version || input.contentSha256 !== hash()) status = 409;
     else if (!["adultConfirmed", "warningAcknowledged", "termsAccepted", "privacyNoticeAcknowledged", "communityAccepted", "transactionsAccepted"].every(key => input[key] === true)) status = 400;
     else { acceptedVersion = version; data = { accepted: true }; }
     submissions.push({ bundleVersion: input.bundleVersion, status });
-  } else if (path === "/api/player/me") data = { userId: "fixture", walletBalance: 100, level: 1, totalMatches: 0, totalWins: 0, experiencePoints: 0 };
+  } else if (admin && path === "/api/admin/economy") data = {
+    items: [{ itemId: outfitId, itemName: "Limited Coat", category: "CHARACTER_OUTFIT", price: 50, requiredLevel: 1,
+      isActive: true, updatedAtUtc: "2026-12-01T00:00:00Z" },
+      { ...item, itemName: item.name, price: toolPrice, requiredLevel: toolLevel, isActive: true, updatedAtUtc: toolUpdatedAt, dailyRentalLimit: rentalLimit }],
+    toolRentalSoldToday: { [itemId]: rentalSold },
+    walletTelemetry: {
+      days: 30, players: 1, walletP50: 200, walletP90: 200,
+      experienceSources: { gameplay: 100, admin: 0, adminGrants: 0 },
+      flows: [], purchasesByCategory: [], cohorts: [], unlocks: [],
+    },
+    rewardTelemetry: { days: 30, limit: 2000, truncated: false, cohorts: [
+        { mapId: "SciFi", difficulty: "NORMAL", playerCount: 2, rewardPolicyVersion: "REWARD_V3",
+          matches: 4, eligibleWins: 0, medianWinMinutes: null, suggestedReferenceMinutes: null, creditsPerPlayerHour: 0, xpPerPlayerHour: 0 },
+        { mapId: "Salvage_SciFi", difficulty: "NORMAL", playerCount: 1, rewardPolicyVersion: "SALVAGE_DAILY_V2",
+          matches: 50, eligibleWins: 50, medianWinMinutes: 18, suggestedReferenceMinutes: 18, creditsPerPlayerHour: 45, xpPerPlayerHour: 60 },
+      ],
+      normalExpeditionWinCreditsMedian: 25, normalExpeditionWinGrants: 10 },
+    saleBatches: adminSaleBatches, proposals: economyProposals, rewards: rewardSettings, rewardPolicy: rewardSettings.policyKey, maximumCurrencyPerMatch: rewardSettings.maximum,
+  };
+  else if (admin && path === "/api/admin/users/" + economyAdminId) {
+    data = { userId: economyAdminId, username: "economy-admin", displayName: "Quản trị QA" };
+  }
+  else if (admin && path === "/api/admin/economy/history") {
+    const action = url.searchParams.get("action");
+    const entries = economyAudit.filter(entry => !action || entry.action === action);
+    const pageSize = 20;
+    const totalPages = Math.ceil(entries.length / pageSize);
+    const page = Math.max(1, Math.min(Number(url.searchParams.get("page")) || 1, totalPages));
+    data = { items: entries.slice((page - 1) * pageSize, page * pageSize), page, totalPages, totalItems: entries.length };
+  }
+  else if (admin && path === "/api/admin/economy/rewards" && request.method === "POST") {
+    if (input.effectiveAtUtc !== rewardSettings.effectiveAtUtc || !["REWARD_V1", "REWARD_V2", "REWARD_V3"].includes(input.policyKey)
+      || input.maximum !== 320 || input.win !== 150 || input.winExperience !== 75) status = 400;
+    else {
+      const before = rewardSettings;
+      const { auditReason, ...saved } = input;
+      const version = economyAudit.filter(entry => entry.action === "REWARD_SAVE").length + 1;
+      rewardSettings = data = { ...saved, effectiveAtUtc: "2026-12-09T06:30:00." + String(version).padStart(6, "0") + "Z" };
+      auditEconomy("REWARD_SAVE", "reward-shared", null, auditReason, before, data);
+    }
+  }
+  else if (admin && path === "/api/admin/economy/prices/apply" && request.method === "POST") {
+    if (input.itemId !== itemId || input.expectedPrice !== toolPrice || input.expectedRequiredLevel !== toolLevel || input.reason?.length < 10) status = 409;
+    else {
+      data = { id: "price-" + economyProposals.length, itemId, previousPrice: toolPrice, proposedPrice: input.price,
+        previousRequiredLevel: toolLevel, proposedRequiredLevel: input.requiredLevel, status: "APPROVED", reason: input.reason,
+        proposedByUserId: economyAdminId, reviewedByUserId: economyAdminId, proposedAtUtc: "2026-12-09T06:31:00Z", reviewedAtUtc: "2026-12-09T06:31:00Z" };
+      toolPrice = input.price;
+      toolLevel = input.requiredLevel;
+      economyProposals.unshift(data);
+    }
+  }
+  else if (admin && path === "/api/admin/economy/prices/proposal-0/review" && request.method === "POST") {
+    const proposal = economyProposals.find(entry => entry.id === "proposal-0");
+    if (proposal?.status !== "PENDING" || !input.reason || typeof input.approve !== "boolean") status = 409;
+    else {
+      Object.assign(proposal, { status: input.approve ? "APPROVED" : "REJECTED", reviewReason: input.reason,
+        reviewedByUserId: economyAdminId, reviewedAtUtc: "2026-12-09T06:32:00Z" });
+      data = proposal;
+    }
+  }
+  else if (admin && path.match(/^\/api\/admin\/economy\/sale-batches\/[^/]+\/end$/) && request.method === "POST") {
+    const id = path.split("/").at(-2);
+    const batch = adminSaleBatches.find((entry) => entry.id === id);
+    if (!batch) status = 404;
+    else {
+      const before = { ...batch };
+      Object.assign(batch, { returnToRegularSale: input.returnToRegularSale, state: "ENDED", endedEarlyAtUtc: new Date().toISOString() });
+      auditEconomy("SHOP_SALE_BATCH_END", batch.id, "Limited Coat", input.auditReason, before, { ...batch });
+      data = batch;
+    }
+  }
+  else if (admin && path === "/api/admin/economy/tool-rentals" && request.method === "POST") {
+    if (input.itemId !== itemId || input.price !== 25 || ![0, 20].includes(input.dailyLimit) || input.expectedUpdatedAtUtc !== toolUpdatedAt) {
+      status = 400;
+      errorCode = "VALIDATION_ERROR";
+    } else {
+      toolPrice = input.price;
+      rentalLimit = input.dailyLimit;
+      toolUpdatedAt = "2026-12-01T00:01:00Z";
+      data = { itemId, price: toolPrice, dailyLimit: rentalLimit };
+    }
+  }
+  else if (admin && path === "/api/admin/economy/sale-batches" && request.method === "POST") {
+    if (input.itemId !== outfitId || input.quantity !== 2 || input.startsAtUtc !== "2026-12-20T11:00:00.000Z" ||
+      input.endsAtUtc !== "2026-12-20T14:00:00.000Z") {
+      status = 400;
+      errorCode = "VALIDATION_ERROR";
+    } else {
+      data = { id: batchId, shopItemId: outfitId, quantity: input.quantity, soldCount: 0, state: "UPCOMING",
+        startsAtUtc: input.startsAtUtc, endsAtUtc: input.endsAtUtc, returnToRegularSale: input.returnToRegularSale };
+      adminSaleBatches.push(data);
+      auditEconomy("SHOP_SALE_BATCH_NEW", data.id, "Limited Coat", input.auditReason, null, { ...data });
+    }
+  }
+
+  else if (admin && path === "/api/admin/event-gifts" && request.method === "GET") data = eventGift ? [eventGift] : [];
+  else if (admin && request.method === "POST" &&
+      (path === "/api/admin/event-gifts" || path === `/api/admin/event-gifts/${eventGiftId}`)) {
+    if (!input.titleVi || input.credits < 1 || !(Date.parse(input.startsAtUtc) < Date.parse(input.endsAtUtc)) ||
+        (eventGift && input.expectedVersion !== eventGift.version)) status = 409;
+    else {
+      const claimedCount = eventGift?.claimedCount ?? 0;
+      eventGift = { id: eventGiftId, titleVi: input.titleVi, titleEn: input.titleEn, credits: input.credits,
+        quantity: input.quantity, claimedCount, remaining: input.quantity - claimedCount,
+        version: (eventGift?.version ?? 0) + 1, state: "OPEN",
+        startsAtUtc: new Date(input.startsAtUtc).toISOString(), endsAtUtc: new Date(input.endsAtUtc).toISOString() };
+      data = eventGift;
+    }
+  }
+  else if (commerce && eventGift && path === `/api/player/me/event-gifts/${eventGiftId}/claim` &&
+      request.method === "POST" && input.expectedVersion === eventGift.version) {
+    if (!eventClaim) {
+      eventClaim = { receiptId: eventReceiptId, credits: eventGift.credits, title: eventGift.titleVi };
+      eventGift.claimedCount++;
+      eventGift.remaining--;
+      if (eventGift.remaining === 0) eventGift.state = "SOLD_OUT";
+      data = { ...eventClaim, alreadyClaimed: false };
+    } else data = { ...eventClaim, alreadyClaimed: true };
+  }
+  else if (commerce && eventClaim && path === `/api/player/me/wallet/transactions/${eventReceiptId}`) data = {
+    entry: { id: eventReceiptId, type: "EVENT_GIFT", eventGiftTitle: eventClaim.title, referenceId: eventGiftId,
+      amount: eventClaim.credits, balanceBefore: 100, balanceAfter: 100 + eventClaim.credits,
+      createdAtUtc: "2026-12-08T12:00:00Z", purchase: null },
+  };
+
+  else if (admin && path === "/api/admin/shop-promotions" && request.method === "GET") data = {
+    items: [{ itemId: outfitId, itemName: "Limited Coat", price: 100 }],
+    promotions: promotion ? [promotion] : [],
+  };
+  else if (admin && path === "/api/admin/shop-promotions" && request.method === "POST") {
+    if (input.itemId !== outfitId || input.price !== 70 || !(Date.parse(input.startsAtUtc) < Date.parse(input.endsAtUtc))) status = 400;
+    else {
+      promotion = { id: promotionId, shopItemId: outfitId, itemName: "Limited Coat", price: 70, originalPrice: 100,
+        state: "OPEN", version: 1, startsAtUtc: new Date(input.startsAtUtc).toISOString(), endsAtUtc: new Date(input.endsAtUtc).toISOString() };
+      data = promotion;
+    }
+  }
+  else if (admin && path === "/api/admin/announcements" && request.method === "GET") data = announcement ? [announcement] : [];
+  else if (admin && path === "/api/admin/announcements" && request.method === "POST") {
+    if (!input.bodyVi || !input.bodyEn || !(Date.parse(input.startsAtUtc) < Date.parse(input.endsAtUtc))) status = 400;
+    else {
+      announcement = { id: announcementId, titleVi: input.titleVi, titleEn: input.titleEn,
+        bodyVi: input.bodyVi, bodyEn: input.bodyEn, eventGiftId: input.eventGiftId, blocksNewMatches: input.blocksNewMatches === true, state: "OPEN", version: 1, readCount: 0,
+        startsAtUtc: new Date(input.startsAtUtc).toISOString(), endsAtUtc: new Date(input.endsAtUtc).toISOString() };
+      data = announcement;
+    }
+  }
+  else if (commerce && path === "/api/player/me/announcements") data = announcement ? [{ ...announcement, isRead: announcement.readCount > 0 }] : [];
+  else if (commerce && announcement && path === `/api/player/me/announcements/${announcementId}/read` &&
+    request.method === "POST" && input.expectedVersion === announcement.version) {
+    announcement.readCount = 1;
+    data = { id: announcementId, isRead: true };
+  }
+  else if (commerce && path === `/api/player/me/wallet/transactions/${promoReceiptId}` && promotedPurchase) data = {
+    entry: { id: promoReceiptId, type: "PURCHASE", referenceId: promotionId, amount: -70,
+      balanceBefore: 100, balanceAfter: 30, createdAtUtc: "2026-12-08T11:30:00Z",
+      purchase: { itemName: "Limited Coat", priceAtPurchase: 70, originalPriceAtPurchase: 100, status: "COMPLETED", shopPromotionId: promotionId } },
+  };
+  else if (path === "/api/player/me") data = { userId: "fixture", walletBalance: commerce && promotedPurchase ? 30 : commerce && owned ? 100 - toolPrice : 100, level: 1, totalMatches: 0, totalWins: 0, experiencePoints: 0 };
+  else if (commerce && path === "/api/shop/items") data = { items: [{ ...item, price: toolPrice, dailyRental: rentalLimit == null ? null : {
+    quantity: rentalLimit, soldCount: rentalSold, remaining: Math.max(0, rentalLimit - rentalSold), resetsAtUtc: "2026-12-31T17:00:00Z",
+  } }, {
+    itemId: outfitId, name: "Limited Coat", category: "CHARACTER_OUTFIT", price: promotion?.price ?? 50, promotion, requiredLevel: 1,
+    saleBatch: storefrontSale ? (storefrontSale.returnToRegularSale ? null : storefrontSale)
+      : { id: batchId, state: limitedSold ? "SOLD_OUT" : "OPEN", quantity: 1, remaining: limitedSold ? 0 : 1,
+        soldCount: limitedSold ? 1 : 0, startsAtUtc: "2026-12-01T00:00:00Z", endsAtUtc: "2026-12-31T00:00:00Z" },
+  }], page: 1, totalPages: 1 };
+  else if (commerce && path === "/api/shop/purchase" && input.itemId === outfitId) {
+    if (promotion && input.expectedPromotionId === promotionId && input.expectedPrice === 70 &&
+        input.expectedSaleBatchId === batchId && input.idempotencyKey) {
+      promotedPurchase = true;
+      limitedSold = true;
+      data = { walletBalance: 30 };
+    } else if (input.expectedSaleBatchId !== batchId || input.expectedPrice !== 50 || !input.idempotencyKey || promotion) {
+      status = 409;
+      errorCode = "SHOP_SALE_CHANGED";
+    } else {
+      limitedSold = true;
+      data = { walletBalance: 50 };
+    }
+  }
+  else if (commerce && path === "/api/shop/purchase" && input.itemId === itemId && input.idempotencyKey) {
+    if (input.expectedPrice !== toolPrice) { status = 409; errorCode = "SHOP_PRICE_CHANGED"; }
+    else if (rentalLimit != null && input.accepts24HourRental !== true) { status = 409; errorCode = "SHOP_SALE_CHANGED"; }
+    else {
+      owned = true;
+      if (rentalLimit != null) {
+        rentalSold++;
+        rentalExpiry = new Date(Date.now() + 86400000).toISOString();
+      }
+      data = { walletBalance: 100 - toolPrice, expiresAtUtc: rentalExpiry };
+    }
+  } else if (commerce && path === "/api/inventory/me") data = { items: promotedPurchase ? [{ itemId: outfitId, itemName: "Limited Coat", category: "CHARACTER_OUTFIT", source: "PURCHASE", pricePaid: 70, walletTransactionId: promoReceiptId }] : owned ? [{ ...item, itemName: item.name, source: "PURCHASE", pricePaid: toolPrice, walletTransactionId: "purchase", expiresAtUtc: rentalExpiry,
+    acquiredAtUtc: "2026-12-01T10:00:00Z" }] : [] };
+  else if (commerce && path === "/api/inventory/loadout") data = equipped();
+  else if (commerce && path === "/api/inventory/loadout/preferred" && input.teamToolId === itemId && owned && input.expectedRevision === loadoutRevision) {
+    loadoutRevision++;
+    teamTools = [{ itemId, slotId: "TEAM_TOOL_1" }];
+    data = equipped();
+  } else if (commerce && path === "/api/player/me/wallet/transactions") data = { page: 1, totalPages: 1, items: owned ? [{
+    id: "purchase", type: "PURCHASE", amount: -toolPrice, balanceAfter: 100 - toolPrice, itemName: item.name, createdAtUtc: "2026-12-01T10:00:00Z"
+  }] : [] };
+  else if (commerce && owned && path === "/api/player/me/wallet/transactions/purchase") data = { entry: {
+    id: "purchase", type: "PURCHASE", amount: -toolPrice, balanceBefore: 100, balanceAfter: 100 - toolPrice, referenceId: "purchase-ref",
+    createdAtUtc: "2026-12-01T10:00:00Z", purchase: { shopItemId: itemId, itemName: item.name, priceAtPurchase: toolPrice, status: "COMPLETED", expiresAtUtc: rentalExpiry }
+  } };
   else status = 404;
   response.writeHead(status, { "content-type": "application/json" });
-  response.end(JSON.stringify({ success: status === 200, data, message: "fixture", errorCode: status === 409 ? "AGREEMENT_VERSION_CHANGED" : null }));
+  response.end(JSON.stringify({ success: status === 200, data, message: "fixture", errorCode: errorCode ?? (status === 409 ? "AGREEMENT_VERSION_CHANGED" : null) }));
 }).listen(3422, "127.0.0.1");

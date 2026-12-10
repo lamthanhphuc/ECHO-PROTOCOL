@@ -1,8 +1,10 @@
 "use client";
 
+import { useAdminConfirmation } from "./confirm-admin-action";
+
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { formatAdminDate } from "@/lib/utils/format";
+import { formatAdminDate, formatNumber } from "@/lib/utils/format";
 import { useState } from "react";
 import { Panel } from "@/components/ui/panel";
 import { adaptiveParameterLabels, adaptiveReasons } from "@/lib/types/adaptive";
@@ -17,29 +19,31 @@ const preMatchFields = [
   ["minimumNoiseSamples", "Mẫu tiếng ồn tối thiểu / người", 1, 1000, 1],
 ] as const;
 
+const scenarioFields = [["fixed", "Cấu hình dự phòng"], ["relief", "Cấu hình giảm áp lực"], ["increase", "Cấu hình tăng áp lực"]] as const;
+
 const pilotFields = [
   ["observationSeconds", "Quan sát tối thiểu (giây)", 30, 115, 1],
-  ["windowSeconds", "Cửa sổ áp lực (giây)", 35, 120, 1],
-  ["evidenceMaxAgeSeconds", "Tuổi dữ liệu tối đa (giây)", 5, 10, 1],
+  ["windowSeconds", "Khoảng thời gian tính áp lực (giây)", 35, 120, 1],
+  ["evidenceMaxAgeSeconds", "Độ trễ dữ liệu tối đa (giây)", 5, 10, 1],
   ["reliefThreshold", "Ngưỡng giảm áp lực", .45, .65, .01],
   ["increasePressureCeiling", "Trần áp lực để được tăng", .10, .25, .01],
   ["downRecoverySeconds", "Bảo vệ sau khi gục hoặc được cứu (giây)", 20, 60, 1],
   ["reliefCooldownSeconds", "Giữ mức trước khi giảm tiếp (giây)", 90, 600, 1],
   ["increaseCooldownSeconds", "Giữ mức trước khi tăng tiếp (giây)", 180, 900, 1],
-  ["ordinarySupportQuota", "Quota hỗ trợ thường", 0, 2, 1],
-  ["emergencySupportQuota", "Quota hỗ trợ khẩn cấp", 0, 1, 1],
-  ["supportCooldownSeconds", "Hồi hỗ trợ thường (giây)", 90, 600, 1],
-  ["tierDwellSeconds", "Thời gian chờ hạ tier cảm nhận (giây)", 12, 30, 1],
+  ["ordinarySupportQuota", "Số lượt hỗ trợ thường tối đa", 0, 2, 1],
+  ["emergencySupportQuota", "Số lượt hỗ trợ khẩn cấp tối đa", 0, 1, 1],
+  ["supportCooldownSeconds", "Thời gian chờ hỗ trợ tiếp (giây)", 90, 600, 1],
+  ["tierDwellSeconds", "Thời gian chờ hạ mức áp lực (giây)", 12, 30, 1],
   ["protectionSeconds", "Bảo vệ trong tủ (giây)", 10, 15, 1],
-  ["protectionCooldownSeconds", "Hồi bảo vệ tủ (giây)", 120, 300, 1],
-  ["protectionQuota", "Quota bảo vệ tủ / người", 0, 2, 1],
+  ["protectionCooldownSeconds", "Thời gian chờ bảo vệ lại trong tủ (giây)", 120, 300, 1],
+  ["protectionQuota", "Số lượt bảo vệ trong tủ tối đa mỗi người", 0, 2, 1],
 ] as const;
 
 const safetyLabels: Record<string, string> = {
-  tierHysteresis: "Biên chuyển tier cảm nhận",
+  tierHysteresis: "Khoảng chênh để đổi mức áp lực",
   protectionGraceSeconds: "Bảo vệ khi ra tủ (giây)",
   seekRecoverySeconds: "Phục hồi trước khi Stalker tìm lại (giây)",
-  ambushCooldownSeconds: "Hồi phục kích tủ (giây)",
+  ambushCooldownSeconds: "Thời gian chờ phục kích tủ lần nữa (giây)",
   sharedSpecialSeparationSeconds: "Khoảng cách giữa các chiêu đặc biệt (giây)",
 };
 
@@ -54,22 +58,31 @@ const relativeFields: Record<string, { min: number; max: number; baseline: numbe
   SearchSeconds: { min: .25, max: 30, baseline: 2.25, neutral: 2.25, adverse: 1, unit: "giây" },
   ChaseSpeed: { min: .5, max: 25, baseline: 10, neutral: 7.5, adverse: 1, unit: "m/s" },
   SpecialCooldownSeconds: { min: 30, max: 900, baseline: 420, neutral: 420, adverse: -1, unit: "giây" },
-  Zone1MinionCap: { min: 0, max: 3, baseline: 3, neutral: 1, adverse: 1, unit: "Minion" },
-  Zone2MinionCap: { min: 0, max: 5, baseline: 5, neutral: 2, adverse: 1, unit: "Minion" },
-  Zone3AdaptiveMinionCap: { min: 0, max: 4, baseline: 0, neutral: 0, adverse: 1, unit: "Minion" },
+  Zone1MinionCap: { min: 0, max: 3, baseline: 3, neutral: 1, adverse: 1, unit: "quái phụ" },
+  Zone2MinionCap: { min: 0, max: 5, baseline: 5, neutral: 2, adverse: 1, unit: "quái phụ" },
+  Zone3AdaptiveMinionCap: { min: 0, max: 4, baseline: 0, neutral: 0, adverse: 1, unit: "quái phụ" },
 };
 const contextualRules: Record<string, string> = {
   OptionalToolBudget: "Điều chỉnh một suất tùy chọn quanh phân bổ đã khóa. Hệ thống xét từ Khu vực 3 về Khu vực 1 và giữ nguyên nếu khu vực được chọn đã phát vật phẩm hoặc thiếu điểm đặt.",
   ResourceGrade: "Thay đổi cấp bố trí cho vật phẩm chưa phát. Mỗi lần đổi một nấc và cần dữ liệu nhu cầu hoặc lịch sử sử dụng phù hợp.",
-  CabinetAmbushEnabled: "Cho phép hoặc khóa phục kích tủ trong Khu vực 1 và 2. Game vẫn kiểm tra dữ liệu, khoảng cách, cooldown và chốt dồn áp lực trước khi thực hiện.",
+  CabinetAmbushEnabled: "Cho phép hoặc khóa phục kích tủ trong Khu vực 1 và 2. Game vẫn kiểm tra dữ liệu, khoảng cách, thời gian chờ và giới hạn áp lực trước khi phục kích.",
 };
 
 function optionKey(reference: AdaptiveConfigRef | null) {
   return reference ? JSON.stringify([reference.id, reference.version]) : "";
 }
 
+function scenarioOptionLabel(option: AdaptiveAdminData["options"][number]) {
+  return [
+    option.source === "Fixed" ? (option.isFixedFallback ? "Dự phòng mặc định" : "Cố định") : "Điều chỉnh",
+    Number.isFinite(option.chaseSpeed) && `${formatNumber(option.chaseSpeed)} m/s`,
+    Number.isFinite(option.supportItemBudget) && `${formatNumber(option.supportItemBudget)} suất hỗ trợ`,
+  ].filter(Boolean).join(" · ");
+}
+
 export function AdaptiveConfigurationForm({ data, compatibility }: { data: AdaptiveAdminData; compatibility: string }) {
   const router = useRouter();
+  const { confirm, confirmation } = useAdminConfirmation();
   const [configuration, setConfiguration] = useState(data.configuration);
   const [players, setPlayers] = useState([{ ...sample }]);
   const [busy, setBusy] = useState(false);
@@ -88,7 +101,18 @@ export function AdaptiveConfigurationForm({ data, compatibility }: { data: Adapt
     relativeBasis >= min && relativeBasis <= field.max && relativeCurrent >= min && relativeCurrent <= field.max &&
     (!speed || patrolBasis >= .5 && patrolBasis <= 20) &&
     (!relativeKey.startsWith("Zone") || Number.isInteger(relativeBasis) && Number.isInteger(relativeCurrent));
+  const currentPublication = data.history?.find(entry => entry.version === data.version);
   const fixed = data.options.find((option) => optionKey(option) === optionKey(configuration.fixed));
+  const namesByKey = new Map(data.options.map(option => [optionKey(option), scenarioOptionLabel(option)]));
+  const nameCounts = new Map<string, number>();
+  for (const name of namesByKey.values()) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+  const nameOccurrences = new Map<string, number>();
+  for (const [key, name] of namesByKey) {
+    if ((nameCounts.get(name) ?? 0) < 2) continue;
+    const occurrence = (nameOccurrences.get(name) ?? 0) + 1;
+    nameOccurrences.set(name, occurrence);
+    namesByKey.set(key, `${name} · Bản ${occurrence}`);
+  }
 
   function update(next: AdaptiveConfiguration) {
     setConfiguration(next);
@@ -112,7 +136,7 @@ export function AdaptiveConfigurationForm({ data, compatibility }: { data: Adapt
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     const publish = submitter?.getAttribute("value") === "publish";
     if (publish && !preview) return;
-    if (publish && !window.confirm(`Xuất bản quy tắc cho các trận mới dùng bản game ${compatibility}?`)) return;
+    if (publish && !await confirm("Áp dụng quy tắc độ khó", "Bản game " + compatibility, "Các trận mới dùng bản game này sẽ nhận quy tắc vừa duyệt.")) return;
     setBusy(true);
     setMessage("");
     setPreview(null);
@@ -134,7 +158,7 @@ export function AdaptiveConfigurationForm({ data, compatibility }: { data: Adapt
         ? "Cấu hình hoặc phiên bản đã thay đổi. Hãy tải lại trang và chạy thử lại."
         : reason === "ADAPTIVE_CONFIGURATION_STALE"
           ? "Có phiên bản mới hơn. Hãy tải lại trang trước khi xuất bản."
-          : adaptiveReasons[reason] ?? (reason && !/^[A-Z0-9_]+$/.test(reason) ? reason : "Chưa thể xử lý quy tắc. Hãy kiểm tra thông số và thử lại."));
+          : adaptiveReasons[reason] ?? "Chưa thể xử lý quy tắc. Hãy kiểm tra thông số và thử lại.");
     } finally {
       setBusy(false);
     }
@@ -158,26 +182,27 @@ export function AdaptiveConfigurationForm({ data, compatibility }: { data: Adapt
     }
   }}>
     <Panel>
-      <p className="text-sm font-semibold">Bản game {compatibility} · {data.version ? "Đã xuất bản quy tắc" : "Quy tắc mặc định"}</p>
-      <p className="muted mt-1 text-sm">Trước trận: {data.configuration.enabled ? "Đang bật" : "Đang tắt"} · Giữa trận: {data.pilotEnabled ? "Máy chủ cho phép thử nghiệm" : "Đang tắt"}</p>
-      <div className="mt-3 flex flex-wrap gap-3 text-sm">
-        <a className="underline" href="#adaptive-sample">Chạy thử</a>
-        <Link className="underline" href="/admin/remote-fixed">Xem cấu hình trận</Link>
-        <Link className="underline" href="/admin/balance-analytics">Xem báo cáo trận đấu</Link>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="font-semibold">Quy tắc cho trận mới</h2>
+          <p className="muted mt-1 text-sm">Cơ sở nghiên cứu · Khám phá · Thường · Bản game {compatibility}</p>
+        </div>
+        <p className="text-sm">{currentPublication ? "Lần xuất bản " + currentPublication.revision
+          : data.version ? "Đã xuất bản" : "Quy tắc mặc định"}</p>
       </div>
+      <p className="muted mt-3 text-sm">Trước trận · {data.configuration.enabled ? "Đang bật" : "Đang tắt"}
+        {" · "}Cho phép điều chỉnh giữa trận · {data.pilotEnabled ? "Có" : "Không"}</p>
+      {data.publishedAtUtc && <p className="muted mt-1 text-xs">Xuất bản lúc {formatAdminDate(data.publishedAtUtc)}</p>}
+      {data.version && <details className="muted mt-2 text-xs"><summary>Chi tiết kỹ thuật</summary><p>Mã phiên bản · <code className="code break-all">{data.version}</code></p></details>}
     </Panel>
-    <details className="panel rounded-lg p-4 sm:p-5">
-      <summary className="admin-section-title">Lịch sử xuất bản</summary>
-      <p className="muted mt-3 text-sm">{data.publishedAtUtc ? "Xuất bản lúc " + formatAdminDate(data.publishedAtUtc) : "Đang dùng quy tắc mặc định."}</p>
-      {!!data.history?.length && <ul className="mt-3 space-y-2 text-sm">
-        {data.history.map((entry) => <li key={entry.version}><details>
-          <summary>Lần xuất bản {entry.revision} · {formatAdminDate(entry.publishedAtUtc)}{entry.version === data.version ? " · Đang dùng cho trận mới" : ""}</summary>
-          <code className="code">{entry.version}</code>
-        </details></li>)}
-      </ul>}
-      {data.version && !data.history?.length && <details className="mt-2 text-sm"><summary>Mã phiên bản đang dùng</summary><code className="code">{data.version}</code></details>}
-    </details>
-    <details className="panel rounded-lg p-4 sm:p-5"><summary className="admin-section-title">Quy tắc trước trận</summary><div className="mt-3">
+    <nav aria-label="Mục điều chỉnh độ khó" className="flex flex-wrap gap-2 rounded-lg border border-[var(--line)] bg-white/5 p-2">
+      {[["adaptive-before", "Trước trận"], ["adaptive-during", "Giữa trận"], ["adaptive-safety", "Giới hạn"],
+        ["adaptive-sample", "Chạy thử"], ["adaptive-history", "Lịch sử"]].map(([id, label]) => <a key={id} className="portal-nav-link text-sm"
+        href={"#" + id} onClick={() => { const panel = document.getElementById(id); if (panel instanceof HTMLDetailsElement) panel.open = true; }}>
+        {label}
+      </a>)}
+    </nav>
+    <details id="adaptive-before" className="panel rounded-lg p-4 sm:p-5"><summary className="admin-section-title">Quy tắc trước trận</summary><div className="mt-3">
       <fieldset disabled={busy} className="grid gap-4">
         <label className="flex items-center gap-2"><input type="checkbox" checked={configuration.enabled} onChange={(e) => update({ ...configuration, enabled: e.target.checked })} /> Bật điều chỉnh trước trận</label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={configuration.requireFullRoster} onChange={(e) => update({ ...configuration, requireFullRoster: e.target.checked })} /> Yêu cầu hồ sơ đủ điều kiện của toàn đội</label>
@@ -189,7 +214,7 @@ export function AdaptiveConfigurationForm({ data, compatibility }: { data: Adapt
           </label>)}
         </div>
         <div className="grid gap-3 sm:grid-cols-3">
-          {([["fixed", "Cấu hình dự phòng"], ["relief", "Cấu hình giảm áp lực"], ["increase", "Cấu hình tăng áp lực"]] as const).map(([field, label]) =>
+          {scenarioFields.map(([field, label]) =>
             <label className="admin-field" key={field}>{label}
               <select className="input" required={field === "fixed"} value={optionKey(configuration[field])} onChange={(e) => {
                 const selected = data.options.find((option) => optionKey(option) === e.target.value);
@@ -198,25 +223,34 @@ export function AdaptiveConfigurationForm({ data, compatibility }: { data: Adapt
                   : { ...configuration, [field]: reference });
               }}>
                 <option value="">{field === "fixed" ? "Chọn cấu hình đã duyệt" : "Dùng cấu hình cố định"}</option>
-                {options(field).map((option) => <option key={optionKey(option)} value={optionKey(option)}>{option.id} · {option.version}</option>)}
+                {options(field).map((option) => <option key={optionKey(option)} value={optionKey(option)}>{namesByKey.get(optionKey(option))}</option>)}
               </select>
             </label>)}
         </div>
+        {scenarioFields.some(([field]) => configuration[field]) && <details className="muted text-xs">
+          <summary>Chi tiết kỹ thuật</summary>
+          <ul className="mt-2 space-y-1">
+            {scenarioFields.map(([field, label]) => {
+              const reference = configuration[field];
+              return reference ? <li key={field}>{label} · <code className="break-all">{reference.id} · {reference.version}</code></li> : null;
+            })}
+          </ul>
+        </details>}
       </fieldset>
     </div></details>
-    <details className="panel rounded-lg p-4 sm:p-5"><summary className="admin-section-title">Quy tắc giữa trận</summary><div className="mt-3">
-      <p className="muted mb-2 text-sm">Thử nghiệm trên máy chủ · {data.pilotEnabled ? "Đang bật" : "Đang tắt"}</p>
+    <details id="adaptive-during" className="panel rounded-lg p-4 sm:p-5"><summary className="admin-section-title">Quy tắc giữa trận</summary><div className="mt-3">
+      <p className="muted mb-2 text-sm">Máy chủ {data.pilotEnabled ? "cho phép" : "chưa cho phép"} điều chỉnh trong trận.</p>
       <div className="mb-4 text-sm">
         <label className="flex items-center gap-2 font-medium">
           <input type="checkbox" disabled={busy} checked={configuration.pilot.allowGodMode ?? false} aria-describedby="adaptive-god-mode-help"
             onChange={(e) => update({ ...configuration, pilot: { ...configuration.pilot, allowGodMode: e.target.checked } })} />
-          Cho phép AED hoạt động khi bật God Mode
+          Cho phép AI điều chỉnh khi bật God Mode
         </label>
-        <p id="adaptive-god-mode-help" className="muted mt-1">Khi bật và xuất bản, mọi người chơi trong trận Adaptive Map 1 / Mode 1 có thể dùng God Mode. Trận vẫn ghi thưởng và tiến trình bình thường; AED tiếp tục xác minh bằng chứng và giữ các giới hạn an toàn.</p>
+        <p id="adaptive-god-mode-help" className="muted mt-1">Sau khi bật và xuất bản, mọi người chơi trong trận Khám phá ở Cơ sở nghiên cứu, độ khó Thường, có bật AI điều chỉnh độ khó đều có thể dùng God Mode. Trận vẫn ghi nhận phần thưởng và tiến trình. AI vẫn kiểm tra dữ liệu trận đấu và tuân theo giới hạn an toàn.</p>
       </div>
       <div className="mb-4 space-y-3 rounded border border-[var(--line)] p-3 text-sm">
         <h3 className="font-medium">Xem thử điều chỉnh · Cơ sở nghiên cứu / Thường</h3>
-        <p className="muted">Nhập giá trị nền đã khóa và giá trị đang áp dụng. Nấc mới luôn tính từ nền. Khi AI giữ nguyên, trận tiếp tục dùng giá trị đang áp dụng.</p>
+        <p className="muted">Mức điều chỉnh được tính từ giá trị đầu trận. Nếu AI giữ nguyên, trận tiếp tục dùng giá trị đang áp dụng.</p>
         <label className="admin-field">Thông số
           <select className="input" value={relativeKey} onChange={(event) => {
             const key = event.target.value;
@@ -226,7 +260,7 @@ export function AdaptiveConfigurationForm({ data, compatibility }: { data: Adapt
             setRelativeCurrent(baseline);
           }}>
             {[...Object.keys(relativeFields), ...Object.keys(contextualRules)].map((key) =>
-              <option key={key} value={key}>{adaptiveParameterLabels[key] ?? key}</option>)}
+              <option key={key} value={key}>{adaptiveParameterLabels[key] ?? "Thông số khác"}</option>)}
           </select>
         </label>
         {field ? <>
@@ -239,7 +273,7 @@ export function AdaptiveConfigurationForm({ data, compatibility }: { data: Adapt
             const direction = Math.sign(tier - field.neutral);
             const projected = direction === 0 ? relativeBasis : relativeKey.startsWith("Zone")
               ? relativeBasis + direction : Math.round(Math.fround(relativeBasis) * (1 + direction / 10) * 100) / 100;
-            const reason = speed && direction !== 0 && !data.chaseSpeedAdminVerified ? "build chưa có bằng chứng" :
+            const reason = speed && direction !== 0 && !data.chaseSpeedAdminVerified ? "bản game chưa xác nhận mức thay đổi này" :
               !configuration.parameters[relativeKey]?.tiers.includes(tier) ? "nấc đang tắt" :
               projected < min || projected > field.max || direction !== 0 && projected === relativeBasis ? "chạm giới hạn an toàn" : "";
             const action = direction === 0 ? "Về nền" : direction === field.adverse ? "Tăng áp lực" : "Giảm áp lực";
@@ -269,17 +303,17 @@ export function AdaptiveConfigurationForm({ data, compatibility }: { data: Adapt
             })}</ul>
           </>}
           {relativeKey === "ResourceGrade" && <p>Các cấp từ thấp đến cao: phòng phụ ưu tiên → bố trí nền → ưu tiên tuyến chính → bố trí hỗ trợ → hỗ trợ khẩn cấp.</p>}
-          {relativeKey === "CabinetAmbushEnabled" && <p>Tắt → không tạo phục kích mới. Bật → đủ điều kiện để game xét phục kích tại cửa sổ an toàn.</p>}
+          {relativeKey === "CabinetAmbushEnabled" && <p>Tắt → không tạo phục kích mới. Bật → đủ điều kiện để game xét phục kích khi điều kiện trong trận cho phép.</p>}
         </>}
       </div>
-      <p className="muted mb-4 text-sm">Các nấc dưới đây giới hạn mức điều chỉnh. Trong luồng tự động, chúng chọn hướng điều chỉnh quanh nền của trận. Relay và xe hộ tống dùng giá trị nền.</p>
+      <p className="muted mb-4 text-sm">Chọn các mức AI được phép dùng. Trạm tiếp sóng và xe hộ tống luôn dùng giá trị đầu trận.</p>
       <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {Object.entries(data.catalog).map(([key, approved]) => {
           const value = configuration.parameters[key];
           const speedLocked = key === "ChaseSpeed" && !data.chaseSpeedAdminVerified;
           const setParameter = (next: typeof value) => update({ ...configuration, parameters: { ...configuration.parameters, [key]: next } });
           return <fieldset key={key} className="rounded border border-[var(--line)] px-3 pb-3">
-            <legend className="px-1 text-sm font-medium">{adaptiveParameterLabels[key] ?? key}</legend>
+            <legend className="px-1 text-sm font-medium">{adaptiveParameterLabels[key] ?? "Thông số khác"}</legend>
             <label className="admin-field">Giá trị gốc
               <select className="input" disabled={approved.baselineLocked} value={value.baseline}
                 onChange={(e) => setParameter({ ...value, baseline: Number(e.target.value) })}>
@@ -296,13 +330,13 @@ export function AdaptiveConfigurationForm({ data, compatibility }: { data: Adapt
               </label>)}
             </div>
             {approved.baselineLocked && <p className="muted mt-2 text-xs">{speedLocked
-              ? "Chờ bản build xác nhận Stalker dùng tốc độ đã duyệt."
+              ? "Chờ xác nhận bản game đã dùng tốc độ truy đuổi được duyệt."
               : "Giá trị gốc do quy tắc khởi tạo hoặc bằng chứng trong trận quyết định."}</p>}
           </fieldset>;
         })}
       </fieldset>
     </div></details>
-    <details className="panel rounded-lg p-4 sm:p-5"><summary className="admin-section-title">Giới hạn an toàn</summary><div className="mt-3">
+    <details id="adaptive-safety" className="panel rounded-lg p-4 sm:p-5"><summary className="admin-section-title">Giới hạn an toàn</summary><div className="mt-3">
       <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {pilotFields.map(([key, label, min, max, step]) => <label className="admin-field" key={key}>{label}
           <input className="input" type="number" required min={min} max={max} step={step} value={configuration.pilot[key]}
@@ -311,7 +345,7 @@ export function AdaptiveConfigurationForm({ data, compatibility }: { data: Adapt
       </fieldset>
       <fieldset disabled={busy} className="mt-4 grid gap-3 sm:grid-cols-3 xl:grid-cols-5">
         <legend className="mb-2 text-sm">Trọng số áp lực · tổng bằng 1</legend>
-        {["Stalker", "Minion", "Gục", "Tài nguyên", "Mục tiêu"].map((label, index) => <label className="admin-field" key={label}>{label}
+        {["Stalker", "Quái phụ", "Người chơi gục", "Tài nguyên", "Mục tiêu"].map((label, index) => <label className="admin-field" key={label}>{label}
           <input className="input" type="number" required min={.05} max={.5} step={.01} value={configuration.pilot.pressureWeights[index]}
             onChange={(e) => update({ ...configuration, pilot: { ...configuration.pilot,
               pressureWeights: configuration.pilot.pressureWeights.map((value, i) => i === index ? e.target.valueAsNumber : value) } })} />
@@ -320,12 +354,12 @@ export function AdaptiveConfigurationForm({ data, compatibility }: { data: Adapt
       <details className="mt-5 text-sm">
         <summary className="cursor-pointer font-semibold">Điều kiện hệ thống giữ nguyên</summary>
         <dl className="my-3 grid gap-2 sm:grid-cols-2">
-          {Object.entries(data.safety).map(([key, value]) => <div key={key}><dt className="muted">{safetyLabels[key] ?? key}</dt><dd>{value}</dd></div>)}
+          {Object.entries(data.safety).map(([key, value]) => <div key={key}><dt className="muted">{safetyLabels[key] ?? "Giới hạn khác"}</dt><dd>{value}</dd></div>)}
         </dl>
         <ul className="list-disc space-y-1 pl-5">
           <li>Giai đoạn cuối trận khóa mọi thay đổi tăng áp lực. Một lần đổi giữa trận chỉ được đổi một thông số và đi một nấc.</li>
           <li>Mỗi kế hoạch có tối đa một thay đổi tăng áp lực. Khi chuyển nguồn gây áp lực, hệ thống kiểm tra hiệu ứng cũ đã được gỡ.</li>
-          <li>Quyết định chờ áp dụng có thể hủy. Nếu Chủ phòng đã ghi nhận thay đổi nhưng hiệu ứng lỗi, hệ thống lưu phiên bản điều chỉnh để đối soát và chỉ hoàn tác qua cửa sổ an toàn.</li>
+          <li>Quyết định chờ áp dụng có thể hủy. Nếu Chủ phòng đã ghi nhận thay đổi nhưng hiệu ứng lỗi, hệ thống lưu phiên bản điều chỉnh để đối soát và chỉ hoàn tác khi điều kiện trong trận cho phép.</li>
           {Object.entries(adaptiveReasons).filter(([code]) => code.startsWith("HOLD_")).map(([code, label]) =>
             <li key={code}>{label}</li>)}
         </ul>
@@ -360,8 +394,12 @@ export function AdaptiveConfigurationForm({ data, compatibility }: { data: Adapt
           <button className="button button-secondary" type="submit" value="preview">Chạy thử</button>
         </div>
       {preview && <div role="status" className="space-y-1 rounded border border-[var(--line)] p-3 text-sm">
-        <p>{preview.usedFixedFallback ? "Cấu hình dự phòng" : "Cấu hình được chọn"} · {preview.selected.id} · {preview.selected.version}</p>
-        {preview.rule && <details className="muted"><summary className="cursor-pointer">Chi tiết kỹ thuật</summary><code>{preview.rule}</code></details>}
+        <p className="font-semibold">{preview.usedFixedFallback ? "Dùng cấu hình dự phòng" : "Đã chọn cấu hình theo hồ sơ mẫu"}</p>
+        <p>{namesByKey.get(optionKey(preview.selected)) ?? "Cấu hình đã chọn"}</p>
+        <details className="muted text-xs"><summary>Chi tiết kỹ thuật</summary>
+          <p className="break-all">Mã cấu hình · <code>{preview.selected.id} · {preview.selected.version}</code></p>
+          {preview.rule && <p>Quy tắc · <code className="break-all">{preview.rule}</code></p>}
+        </details>
         {preview.reliefChaseFactor === 0.9 && <p>Dự kiến giảm tốc độ truy đuổi 10% nếu giá trị nền cho phép.</p>}
         {preview.reliefChaseFactor === 1 && <p>Dự kiến giữ tốc độ nền theo nấc được phép và giới hạn của Stalker.</p>}
         {preview.reason && <p>{adaptiveReasons[preview.reason] ?? "Chưa có diễn giải cho kết quả này."}</p>}
@@ -373,5 +411,21 @@ export function AdaptiveConfigurationForm({ data, compatibility }: { data: Adapt
       {!preview && <p className="muted mt-2 text-sm">Chạy thử nội dung đang nhập để mở nút xuất bản.</p>}
       {message && <p role="alert" className="mt-3 text-sm text-red-300">{message}</p>}
     </div>
+    <details id="adaptive-history" className="panel rounded-lg p-4 sm:p-5">
+      <summary className="admin-section-title">Lịch sử xuất bản</summary>
+      <p className="muted mt-3 text-sm">{data.history?.length ? "Tối đa 10 lần xuất bản gần nhất." : "Chưa có lần xuất bản."}</p>
+      {!!data.history?.length && <ul className="mt-3 space-y-2 text-sm">
+        {data.history.map((entry) => <li key={entry.version}><details>
+          <summary>Lần xuất bản {entry.revision} · {formatAdminDate(entry.publishedAtUtc)}{entry.version === data.version ? " · Đang dùng cho trận mới" : ""}</summary>
+          <code className="code">{entry.version}</code>
+        </details></li>)}
+      </ul>}
+      {data.version && !data.history?.length && <details className="mt-2 text-sm"><summary>Mã phiên bản đang dùng</summary><code className="code">{data.version}</code></details>}
+    </details>
+    <div className="flex flex-wrap gap-4 text-sm">
+      <Link className="admin-link" href="/admin/remote-fixed">Cấu hình trận</Link>
+      <Link className="admin-link" href="/admin/balance-analytics">Báo cáo trận đấu</Link>
+    </div>
+    {confirmation}
   </form>;
 }

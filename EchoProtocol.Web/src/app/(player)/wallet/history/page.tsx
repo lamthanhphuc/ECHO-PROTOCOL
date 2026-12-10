@@ -1,79 +1,44 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { WalletHistoryRow } from "@/components/player/wallet-history-row";
+import { WalletNavigation } from "@/components/player/wallet-navigation";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Pagination } from "@/components/ui/pagination";
 import { PageHeader } from "@/components/ui/panel";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { playerApi } from "@/lib/api/server-api";
 import type { SearchParams } from "@/lib/types/common";
-import { formatAdminDate, formatMoney, paymentProductLabel, param } from "@/lib/utils/format";
+import { formatMoney, paymentProductLabel, param, queryString } from "@/lib/utils/format";
 
 export const metadata = { title: "Lịch sử thanh toán" };
-
+const path = "/wallet/history";
 const pageSize = 20;
 
-export default async function PaymentHistoryPage({
-  searchParams,
-}: {
-  searchParams: Promise<SearchParams>;
-}) {
-  const raw = await searchParams;
-  const requestedPage = Number(param(raw.page));
+export default async function PaymentHistoryPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const requestedPage = Number(param((await searchParams).page));
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0
-    ? Math.min(requestedPage, Math.floor(2_147_483_647 / pageSize))
-    : 1;
+    ? Math.min(requestedPage, Math.floor(2_147_483_647 / pageSize)) : 1;
   const history = await playerApi.paymentHistory(page, pageSize);
-
-  if (history.totalPages === 0 && page > 1) redirect("/wallet/history");
-  if (history.totalPages > 0 && page > history.totalPages)
-    redirect(history.totalPages === 1 ? "/wallet/history" : `/wallet/history?page=${history.totalPages}`);
-
+  if (page > Math.max(1, history.totalPages)) {
+    redirect(path + queryString({ page: history.totalPages > 1 ? history.totalPages : undefined }));
+  }
+  const from = page > 1 ? path + queryString({ page }) : undefined;
   return <>
-    <PageHeader
-      eyebrow="Ví của tôi"
-      title="Lịch sử thanh toán"
-      description="Các đơn nạp xu và thanh toán của tài khoản này, cùng trạng thái đã được máy chủ xác nhận."
-    />
-    {history.items.length === 0 ? (
-      <EmptyState title="Chưa có giao dịch thanh toán">
-        <p>Đơn thanh toán và nạp xu sẽ xuất hiện tại đây.</p>
-        <Link className="button button-secondary mt-4 inline-flex" href="/wallet">Xem các gói nạp xu</Link>
-      </EmptyState>
-    ) : (
-      <div className="table-wrap rounded-lg">
-        <table>
-          <caption className="sr-only">Lịch sử thanh toán của tài khoản</caption>
-          <thead>
-            <tr>
-              <th scope="col">Đơn hàng</th>
-              <th scope="col">Số tiền</th>
-              <th scope="col">Trạng thái</th>
-              <th scope="col">Ngày tạo</th>
-              <th scope="col">Cập nhật</th>
-            </tr>
-          </thead>
-          <tbody>
-            {history.items.map((order) => {
-              const label = paymentProductLabel(order.productReference);
-              return (
-                <tr key={order.paymentOrderId}>
-                  <td>
-                    <p className="font-semibold text-white">
-                      {label === "Sản phẩm khác" ? order.productReference : label}
-                    </p>
-                    <p className="muted mt-1 font-mono text-xs">{order.paymentOrderId}</p>
-                  </td>
-                  <td>{formatMoney(order.amount, order.currency)}</td>
-                  <td><StatusBadge status={order.status} /></td>
-                  <td>{formatAdminDate(order.createdAtUtc)}</td>
-                  <td>{formatAdminDate(order.paidAtUtc ?? order.updatedAtUtc)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    )}
-    <Pagination page={history.page} totalPages={history.totalPages} pathname="/wallet/history" />
+    <PageHeader title="Lịch sử thanh toán" />
+    <WalletNavigation path={path} />
+    <div className="max-w-4xl">
+      {history.items.length === 0 ? <EmptyState title="Chưa có giao dịch thanh toán">
+        <Link className="button button-secondary mt-3" href="/wallet">Xem các gói nạp Credits</Link>
+      </EmptyState> : <ul className="panel divide-y divide-[var(--line)] rounded-lg" aria-label="Đơn thanh toán">
+        {history.items.map(order => <WalletHistoryRow key={order.paymentOrderId} date={order.createdAtUtc}
+          amount={formatMoney(order.amount, order.currency)} status={<StatusBadge status={order.status} />}
+          title={<Link className="admin-link" href={path + "/" + encodeURIComponent(order.paymentOrderId) + queryString({ from })}>
+            {paymentProductLabel(order.productReference, order.walletCreditAmount)}
+          </Link>}>
+          {order.status === "PAID" && <p className="muted mt-1 text-xs">Đang chờ cấp phát</p>}
+        </WalletHistoryRow>)}
+      </ul>}
+      <Pagination page={history.page} totalPages={history.totalPages} pathname={path} />
+    </div>
   </>;
 }

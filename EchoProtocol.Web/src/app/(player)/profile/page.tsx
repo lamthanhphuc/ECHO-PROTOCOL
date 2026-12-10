@@ -1,6 +1,8 @@
+import Link from "next/link";
 import { playerApi } from "@/lib/api/server-api";
 import { formatNumber } from "@/lib/utils/format";
 import { PageHeader, Panel } from "@/components/ui/panel";
+import { PlayerLevelProgress } from "@/components/player/player-level-progress";
 import { ProfileAvatar } from "@/components/player/profile-avatar";
 import { ProgressionCosmetics } from "@/components/player/progression-cosmetics";
 
@@ -8,34 +10,49 @@ export const metadata = { title: "Hồ sơ" };
 
 export default async function ProfilePage() {
   const profile = await playerApi.profile();
-  const rows = [
-    ["Cấp độ", String(profile.level)], ["Tổng XP đã kiếm", formatNumber(profile.lifetimeExperiencePoints ?? profile.experiencePoints)],
-    ["Tổng số trận", formatNumber(profile.totalMatches)], ["Số trận thắng", formatNumber(profile.totalWins)],
-  ];
+  const unlocks = profile.levelUnlocks ?? [];
+  const nextLevel = Math.min(...unlocks.filter(item => !item.owned && item.requiredLevel > profile.level).map(item => item.requiredLevel));
+  const nextUnlocks = unlocks.filter(item => !item.owned && item.requiredLevel === nextLevel);
   return <>
     <PageHeader title="Hồ sơ" />
-    <Panel className="max-w-3xl">
-      <ProfileAvatar displayName={profile.displayName} />
-      <p className="mb-2">{profile.levelCap > 0 && profile.level >= profile.levelCap
-        ? "Đã đạt cấp tối đa"
-        : `${formatNumber(profile.experienceInLevel ?? profile.experiencePoints % 500)} / ${formatNumber(profile.experienceRequiredForNextLevel ?? 500)} XP lên cấp tiếp theo`}</p>
-      <progress className="mb-4 h-3 w-full accent-red-700" aria-label="Tiến độ lên cấp"
-        max={profile.experienceRequiredForNextLevel || 1}
-        value={profile.levelCap > 0 && profile.level >= profile.levelCap ? 1 : profile.experienceInLevel ?? profile.experiencePoints % 500} />
-      <dl className="divide-y divide-[var(--line)]">
-        {rows.map(([label, value]) => <div key={label} className="grid gap-1 py-4 sm:grid-cols-[180px_1fr]">
-          <dt className="muted text-sm">{label}</dt><dd className="text-white">{value}</dd>
-        </div>)}
-      </dl>
-      {!!profile.levelUnlocks?.length && <section className="mt-5 border-t border-[var(--line)] pt-4">
-        <h2 className="font-semibold">Mốc mở quyền mua</h2>
-        <p className="muted mt-2 text-sm">Đạt cấp yêu cầu rồi dùng Credits để mua.</p>
-        <ul className="mt-3 grid gap-2 sm:grid-cols-2">{profile.levelUnlocks.map(item => <li key={item.itemId} className="rounded border border-[var(--line)] p-3">
-          <p>Cấp {item.requiredLevel} · {item.itemName}</p>
-          <p className="muted text-sm">{item.owned ? "Đã sở hữu" : profile.level >= item.requiredLevel ? "Đã mở quyền mua" : `Còn ${formatNumber(item.experienceRemaining)} XP`}</p>
-        </li>)}</ul>
-      </section>}
+    <div className="grid max-w-4xl gap-4">
+      <Panel>
+        <ProfileAvatar displayName={profile.displayName} />
+        <h2 className="mb-2 text-xl font-semibold">Cấp {profile.level}</h2>
+        <PlayerLevelProgress profile={profile} />
+      </Panel>
+
+      {unlocks.length > 0 && <Panel>
+        <h2 className="font-semibold">Quyền mua theo cấp</h2>
+        {nextUnlocks.length > 0 ? <div className="mt-2 space-y-1">
+          <p className="muted text-sm">Mốc tiếp theo · Cấp {nextLevel}</p>
+          <ul className="space-y-1">{nextUnlocks.map(item => <li key={item.itemId}>
+            {item.itemName} <span className="muted text-sm">· Còn {formatNumber(item.experienceRemaining)} XP</span>
+          </li>)}</ul>
+          <p className="muted text-sm">Đủ cấp sẽ mở quyền mua bằng xu trong Cửa hàng.</p>
+        </div> : <p className="muted mt-2 text-sm">Bạn đã mở hết quyền mua theo cấp hiện có.</p>}
+        <details className="mt-3 border-t border-[var(--line)] pt-2">
+          <summary className="text-sm font-semibold">Tất cả mốc quyền mua</summary>
+          <ul className="mt-2 divide-y divide-[var(--line)]">
+            {unlocks.map(item => <li key={item.itemId} className="py-2 text-sm">
+              <p>{item.itemName} · Cấp {item.requiredLevel}</p>
+              <p className="muted">{item.owned ? "Đã sở hữu" : profile.level >= item.requiredLevel ? "Đã mở quyền mua" : `Còn ${formatNumber(item.experienceRemaining)} XP`}</p>
+            </li>)}
+          </ul>
+        </details>
+        <Link className="admin-link mt-2 inline-block text-sm" href="/shop">Mở cửa hàng</Link>
+      </Panel>}
+
       <ProgressionCosmetics initial={profile.cosmeticRewards ?? []} level={profile.level} />
-    </Panel>
+
+      <details className="panel rounded-lg p-5">
+        <summary className="font-semibold">Thống kê hồ sơ</summary>
+        <dl className="mt-3 grid gap-3 sm:grid-cols-3">
+          <div><dt className="muted text-sm">Tổng XP đã kiếm</dt><dd>{formatNumber(profile.lifetimeExperiencePoints ?? profile.experiencePoints)}</dd></div>
+          <div><dt className="muted text-sm">Số trận</dt><dd>{formatNumber(profile.totalMatches)}</dd></div>
+          <div><dt className="muted text-sm">Trận thắng</dt><dd>{formatNumber(profile.totalWins)}</dd></div>
+        </dl>
+      </details>
+    </div>
   </>;
 }
