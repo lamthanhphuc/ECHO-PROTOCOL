@@ -11,7 +11,11 @@ namespace EchoProtocol.Api.Services;
 
 public sealed record ProposeShopPrice(Guid ItemId, int ExpectedPrice,
     [Range(0, 1000000)] int Price, [Required, StringLength(500, MinimumLength = 10)] string Reason,
-    [Range(1, 30)] int? RequiredLevel = null, int? ExpectedRequiredLevel = null);
+    [Range(1, ProgressionCurveV3.LevelCap)] int? RequiredLevel = null, int? ExpectedRequiredLevel = null);
+
+public sealed record ChangeShopAvailability(bool IsActive, DateTimeOffset ExpectedUpdatedAtUtc,
+    [Required, StringLength(500, MinimumLength = 10)] string Reason,
+    bool UpdateSchedule = false, DateTimeOffset? SaleStartsAtUtc = null, DateTimeOffset? SaleEndsAtUtc = null);
 
 public sealed record ReviewShopPrice([Required] bool? Approve, [Required, StringLength(500, MinimumLength = 10)] string Reason);
 
@@ -19,14 +23,29 @@ public sealed partial class EconomyAdminService(AppDbContext db, TimeProvider cl
 {
     public async Task<ServiceResult<object>> GetAsync(Guid admin, CancellationToken ct)
     {
+        var now = clock.GetUtcNow().UtcDateTime;
+        var (start, end) = ShopCatalogService.RentalDay(now);
+        var soldToday = await ShopCatalogService.DailyRentalPurchases(db, start, end)
+            .GroupBy(purchase => purchase.ShopItemId).Select(group => new { ItemId = group.Key, Count = group.Count() })
+            .ToDictionaryAsync(x => x.ItemId, x => x.Count, ct);
         var items = await db.ShopItems.AsNoTracking().OrderBy(x => x.ItemName).ThenBy(x => x.ItemId)
-            .Select(x => new { x.ItemId, x.ItemName, x.Category, x.Price, x.RequiredLevel, x.IsActive }).ToArrayAsync(ct);
+            .Select(x => new { x.ItemId, x.ItemName, x.Category, x.Price, x.RequiredLevel, x.IsActive, x.UpdatedAtUtc, x.SaleStartsAtUtc, x.SaleEndsAtUtc, x.DailyRentalLimit }).ToArrayAsync(ct);
+        var availabilityHistory = await db.AdminModerationActions.AsNoTracking()
+            .Where(x => x.Action == "SHOP_LIST" || x.Action == "SHOP_UNLIST" || x.Action == "SHOP_SCHEDULE" || x.Action == "SHOP_TOOL_RENTAL")
+            .OrderByDescending(x => x.CreatedAtUtc).Take(30).ToArrayAsync(ct);
         var proposals = await db.Set<ShopPriceProposal>().AsNoTracking().OrderBy(x => x.Status == "PENDING" ? 0 : 1)
             .ThenByDescending(x => x.ProposedAtUtc).Take(100).ToArrayAsync(ct);
+        var recentBatches = await db.ShopSaleBatches.AsNoTracking().OrderByDescending(x => x.StartsAtUtc)
+            .ThenBy(x => x.Id).Take(100).ToArrayAsync(ct);
+        var saleBatches = recentBatches.Select(x => new
+        {
+            x.Id, x.ShopItemId, x.StartsAtUtc, x.EndsAtUtc, x.EndedEarlyAtUtc, x.ReturnToRegularSale,
+            x.Quantity, x.SoldCount, State = x.StateAt(now)
+        }).ToArray();
         var rewards = await db.RewardConfigurations.AsNoTracking()
             .SingleOrDefaultAsync(x => x.Id == RewardConfiguration.SharedId, ct)
             ?? new RewardConfiguration { PolicyKey = RewardPolicyV3.PolicyVersion };
-        return ServiceResult<object>.Success(new { items, proposals, Rewards = rewards,
+        return ServiceResult<object>.Success(new { items, proposals, availabilityHistory, saleBatches, ToolRentalSoldToday = soldToday, Rewards = rewards,
             RewardPolicy = rewards.PolicyKey, MaximumCurrencyPerMatch = rewards.Maximum,
             RewardTelemetry = await RewardTelemetryAsync(ct), WalletTelemetry = await WalletTelemetryAsync(ct) });
     }
@@ -61,7 +80,19 @@ public sealed partial class EconomyAdminService(AppDbContext db, TimeProvider cl
                     CreditsPerPlayerHour = group.Sum(x => grants[x.MatchId].Sum(g => (decimal)g.CurrencyAmount)) / playerHours,
                     XpPerPlayerHour = group.Sum(x => grants[x.MatchId].Sum(g => (decimal)g.ExperiencePointsAwarded)) / playerHours };
             }).OrderBy(x => x.MapId).ThenBy(x => x.Difficulty).ThenBy(x => x.PlayerCount).ToArray();
-        return new { Days = 30, Limit = limit, Truncated = truncated, Cohorts = cohorts };
+        var normalExpeditionWinCredits = rows.Where(x => x.Difficulty == "NORMAL"
+                && (x.MapId == "SciFi" || x.MapId == "Scene_A")
+                && x.Outcome == MatchOutcome.WIN && !x.HasDisconnect)
+            .SelectMany(x => grants[x.MatchId]).Select(x => x.CurrencyAmount).Order().ToArray();
+        int middle = normalExpeditionWinCredits.Length / 2;
+        int? normalExpeditionWinCreditsMedian = normalExpeditionWinCredits.Length == 0 ? null :
+            (int)Math.Round((normalExpeditionWinCredits[middle] +
+                normalExpeditionWinCredits[(normalExpeditionWinCredits.Length - 1) / 2]) / 2m, MidpointRounding.AwayFromZero);
+
+        return new { Days = 30, Limit = limit, Truncated = truncated, Cohorts = cohorts,
+            NormalExpeditionWinCreditsMedian = normalExpeditionWinCreditsMedian,
+            NormalExpeditionWinGrants = normalExpeditionWinCredits.Length };
+
     }
 
     public async Task<ServiceResult<object>> SaveRewardsAsync(Guid admin, RewardConfiguration rewards, CancellationToken ct)
@@ -119,9 +150,9 @@ public sealed partial class EconomyAdminService(AppDbContext db, TimeProvider cl
     {
         if (request.Price is < 0 or > 1000000 || request.Reason.Trim().Length < 10)
             return Fail("Giá hoặc lý do không hợp lệ.", ErrorCodes.ValidationError);
-        if (request.RequiredLevel is < 1 or > 30 ||
+        if (request.RequiredLevel is < 1 or > ProgressionCurveV3.LevelCap ||
             (request.RequiredLevel.HasValue && !request.ExpectedRequiredLevel.HasValue))
-            return Fail("Cấp mua không hợp lệ.", ErrorCodes.ValidationError);
+            return Fail($"Cấp mua phải từ 1 đến {ProgressionCurveV3.LevelCap}.", ErrorCodes.ValidationError);
         var item = await db.ShopItems.AsNoTracking().SingleOrDefaultAsync(x => x.ItemId == request.ItemId, ct);
         if (item is null || !ShopItemCategories.IsSupported(item.Category))
             return Fail("Mặt hàng không có giá được quản trị.", ErrorCodes.NotFound);
@@ -182,6 +213,8 @@ public sealed partial class EconomyAdminService(AppDbContext db, TimeProvider cl
             var now = clock.GetUtcNow().UtcDateTime;
             if (request.Approve.Value)
             {
+                if (proposal.ProposedRequiredLevel is < 1 or > ProgressionCurveV3.LevelCap)
+                    return Fail($"Đề xuất vượt trần cấp mua {ProgressionCurveV3.LevelCap}.", ErrorCodes.ValidationError);
                 var applied = await db.ShopItems.Where(x => x.ItemId == proposal.ItemId && x.Price == proposal.PreviousPrice &&
                     x.UpdatedAtUtc == proposal.ItemUpdatedAtUtc &&
                     (proposal.PreviousRequiredLevel == null || x.RequiredLevel == proposal.PreviousRequiredLevel))
@@ -200,6 +233,36 @@ public sealed partial class EconomyAdminService(AppDbContext db, TimeProvider cl
         }
         catch (Exception e) when (e.GetBaseException() is PostgresException { SqlState: "40001" or "40P01" })
         { return Fail("Đề xuất hoặc giá đã thay đổi trong lúc duyệt."); }
+    }
+
+    public async Task<ServiceResult<object>> ChangeAvailabilityAsync(Guid admin, Guid itemId, ChangeShopAvailability request, CancellationToken ct)
+    {
+        var reason = request.Reason?.Trim();
+        if (reason is null || reason.Length is < 10 or > 500)
+            return Fail("Lý do phải có từ 10 đến 500 ký tự.", ErrorCodes.ValidationError);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var item = await db.ShopItems.AsNoTracking().SingleOrDefaultAsync(x => x.ItemId == itemId, ct);
+        if (item is null || !ShopItemCategories.IsSupported(item.Category))
+            return Fail("Không tìm thấy mặt hàng có thể quản trị.", ErrorCodes.NotFound);
+        var starts = request.UpdateSchedule ? request.SaleStartsAtUtc?.UtcDateTime : item.SaleStartsAtUtc;
+        var ends = request.UpdateSchedule ? request.SaleEndsAtUtc?.UtcDateTime : item.SaleEndsAtUtc;
+        if (starts >= ends) return Fail("Giờ kết thúc phải sau giờ mở bán.", ErrorCodes.ValidationError);
+        var now = clock.GetUtcNow().UtcDateTime;
+        var expected = request.ExpectedUpdatedAtUtc.UtcDateTime;
+        var affected = await db.ShopItems.Where(x => x.ItemId == itemId && x.UpdatedAtUtc == expected)
+            .ExecuteUpdateAsync(x => x.SetProperty(i => i.IsActive, request.IsActive)
+                .SetProperty(i => i.SaleStartsAtUtc, starts).SetProperty(i => i.SaleEndsAtUtc, ends)
+                .SetProperty(i => i.UpdatedAtUtc, now), ct);
+        if (affected != 1) return Fail("Trạng thái bán đã thay đổi. Hãy tải lại.");
+        db.AdminModerationActions.Add(new AdminModerationAction
+        {
+            Id = Guid.NewGuid(), AdminUserId = admin, TargetId = itemId, Reason = reason,
+            Action = request.UpdateSchedule ? "SHOP_SCHEDULE" : request.IsActive ? "SHOP_LIST" : "SHOP_UNLIST",
+            CreatedAtUtc = now
+        });
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return ServiceResult<object>.Success(new { itemId, request.IsActive });
     }
 
     private static ServiceResult<object> Fail(string message, string code = ErrorCodes.Conflict) =>

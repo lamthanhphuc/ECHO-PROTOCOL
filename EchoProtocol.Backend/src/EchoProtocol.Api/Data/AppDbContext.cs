@@ -1,6 +1,7 @@
 using EchoProtocol.Api.Common;
 using EchoProtocol.Api.Entities;
 using EchoProtocol.Api.Enums;
+using EchoProtocol.Api.Services;
 using Microsoft.EntityFrameworkCore;
 
 namespace EchoProtocol.Api.Data;
@@ -32,7 +33,12 @@ public class AppDbContext : DbContext
     public DbSet<MatchResultPlayer> MatchResultPlayers => Set<MatchResultPlayer>();
     public DbSet<MatchRewardGrant> MatchRewardGrants => Set<MatchRewardGrant>();
     public DbSet<WalletTransaction> WalletTransactions => Set<WalletTransaction>();
+    public DbSet<EventGift> EventGifts => Set<EventGift>();
+    public DbSet<ShopPromotion> ShopPromotions => Set<ShopPromotion>();
+    public DbSet<GameAnnouncement> GameAnnouncements => Set<GameAnnouncement>();
+    public DbSet<GameAnnouncementRead> GameAnnouncementReads => Set<GameAnnouncementRead>();
     public DbSet<ShopItem> ShopItems => Set<ShopItem>();
+    public DbSet<ShopSaleBatch> ShopSaleBatches => Set<ShopSaleBatch>();
     public DbSet<InventoryItem> InventoryItems => Set<InventoryItem>();
     public DbSet<PlayerLoadoutItem> PlayerLoadoutItems => Set<PlayerLoadoutItem>();
     public DbSet<PurchaseTransaction> PurchaseTransactions => Set<PurchaseTransaction>();
@@ -599,6 +605,37 @@ public class AppDbContext : DbContext
 
         });
 
+        modelBuilder.Entity<GameAnnouncement>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.TitleVi).IsRequired().HasMaxLength(100);
+            entity.Property(x => x.TitleEn).IsRequired().HasMaxLength(100);
+            entity.Property(x => x.BodyVi).IsRequired().HasMaxLength(320);
+            entity.Property(x => x.BodyEn).IsRequired().HasMaxLength(320);
+            entity.HasOne<EventGift>().WithMany().HasForeignKey(x => x.EventGiftId).OnDelete(DeleteBehavior.Restrict);
+            entity.ToTable(table => table.HasCheckConstraint("CK_GameAnnouncements_Timing", "\"EndsAtUtc\" > \"StartsAtUtc\""));
+        });
+
+        modelBuilder.Entity<GameAnnouncementRead>(entity =>
+        {
+            entity.HasKey(x => new { x.AnnouncementId, x.UserId, x.Version });
+            entity.HasOne<GameAnnouncement>().WithMany().HasForeignKey(x => x.AnnouncementId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<EventGift>(entity =>
+        {
+            entity.HasKey(gift => gift.Id);
+            entity.Property(gift => gift.TitleVi).IsRequired().HasMaxLength(100);
+            entity.Property(gift => gift.TitleEn).IsRequired().HasMaxLength(100);
+            entity.ToTable(table =>
+            {
+                table.HasCheckConstraint("CK_EventGifts_Quantity", "\"ClaimedCount\" BETWEEN 0 AND \"Quantity\" AND \"Quantity\" BETWEEN 1 AND 100000");
+                table.HasCheckConstraint("CK_EventGifts_Credits", "\"Credits\" BETWEEN 1 AND 10000");
+                table.HasCheckConstraint("CK_EventGifts_Timing", "\"EndsAtUtc\" > \"StartsAtUtc\"");
+            });
+        });
+
         modelBuilder.Entity<WalletTransaction>(entity =>
         {
             entity.ToTable(t =>
@@ -606,7 +643,7 @@ public class AppDbContext : DbContext
                 t.HasCheckConstraint(
                     "CK_WalletTransactions_Amount_ByType",
                     "(\"Type\" IN ('MATCH_REWARD', 'PAYMENT_FULFILLMENT', 'ADMIN_GRANT') AND \"Amount\" >= 0) OR " +
-                    "(\"Type\" = 'PURCHASE' AND \"Amount\" <= 0)");
+                    "(\"Type\" = 'PURCHASE' AND \"Amount\" <= 0) OR (\"Type\" = 'EVENT_GIFT' AND \"Amount\" > 0)");
                 t.HasCheckConstraint(
                     "CK_WalletTransactions_Balances_NonNegative",
                     "\"BalanceBefore\" >= 0 AND \"BalanceAfter\" >= 0");
@@ -644,6 +681,9 @@ public class AppDbContext : DbContext
                 t.HasCheckConstraint(
                     "CK_ShopItems_Price_NonNegative",
                     "\"Price\" >= 0");
+                t.HasCheckConstraint("CK_ShopItems_DailyRentalLimit",
+                    "\"DailyRentalLimit\" IS NULL OR (\"Category\" = 'TEAM_TOOL' AND \"DailyRentalLimit\" BETWEEN 0 AND 100000)");
+                t.HasCheckConstraint("CK_ShopItems_RequiredLevel_Cap", $"\"RequiredLevel\" <= {ProgressionCurveV3.LevelCap}");
             });
 
             entity.HasKey(e => e.ItemId);
@@ -656,6 +696,30 @@ public class AppDbContext : DbContext
             entity.Property(e => e.UpdatedAtUtc).IsRequired();
             entity.HasIndex(e => new { e.IsActive, e.Category, e.ItemName, e.ItemId })
                 .HasDatabaseName("IX_ShopItems_Active_Category_Name");
+        });
+
+        modelBuilder.Entity<ShopPromotion>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.HasIndex(x => new { x.ShopItemId, x.StartsAtUtc });
+            entity.HasOne(x => x.ShopItem).WithMany().HasForeignKey(x => x.ShopItemId).OnDelete(DeleteBehavior.Restrict);
+            entity.ToTable(table =>
+            {
+                table.HasCheckConstraint("CK_ShopPromotions_Price", "\"Price\" BETWEEN 0 AND 1000000");
+                table.HasCheckConstraint("CK_ShopPromotions_Timing", "\"EndsAtUtc\" > \"StartsAtUtc\"");
+            });
+        });
+
+        modelBuilder.Entity<ShopSaleBatch>(entity =>
+        {
+            entity.ToTable(table =>
+            {
+                table.HasCheckConstraint("CK_ShopSaleBatches_Time", "\"EndsAtUtc\" > \"StartsAtUtc\"");
+                table.HasCheckConstraint("CK_ShopSaleBatches_Stock",
+                    "\"Quantity\" > 0 AND \"SoldCount\" >= 0 AND \"SoldCount\" <= \"Quantity\"");
+            });
+            entity.HasIndex(x => new { x.ShopItemId, x.StartsAtUtc });
+            entity.HasOne<ShopItem>().WithMany().HasForeignKey(x => x.ShopItemId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<InventoryItem>(entity =>
@@ -705,6 +769,8 @@ public class AppDbContext : DbContext
 
         modelBuilder.Entity<PurchaseTransaction>(entity =>
         {
+            entity.HasOne<ShopPromotion>().WithMany().HasForeignKey(x => x.ShopPromotionId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<ShopSaleBatch>().WithMany().HasForeignKey(x => x.ShopSaleBatchId).OnDelete(DeleteBehavior.Restrict);
             entity.ToTable(t =>
             {
                 t.HasCheckConstraint(

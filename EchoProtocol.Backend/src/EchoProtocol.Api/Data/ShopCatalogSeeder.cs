@@ -5,6 +5,20 @@ namespace EchoProtocol.Api.Data;
 
 public static class ShopCatalogSeeder
 {
+    // Stable parent IDs from the authored variant catalog. Astronaut is bundled.
+    public static Guid? ParentItemId(Guid itemId)
+    {
+        return itemId.ToString("D") switch
+        {
+            "13100000-0000-0000-0000-000000000101" or "13100000-0000-0000-0000-000000000102" or "13100000-0000-0000-0000-000000000103" => Guid.Parse("13000000-0000-0000-0000-000000000001"),
+            "14100000-0000-0000-0000-000000000101" or "14100000-0000-0000-0000-000000000102" or "14100000-0000-0000-0000-000000000103" => Guid.Parse("14000000-0000-0000-0000-000000000001"),
+            "14100000-0000-0000-0000-000000000201" or "14100000-0000-0000-0000-000000000202" or "14100000-0000-0000-0000-000000000203" => Guid.Parse("14000000-0000-0000-0000-000000000002"),
+            "14100000-0000-0000-0000-000000000301" or "14100000-0000-0000-0000-000000000302" or "14100000-0000-0000-0000-000000000303" => Guid.Parse("14000000-0000-0000-0000-000000000003"),
+            "14100000-0000-0000-0000-000000000401" or "14100000-0000-0000-0000-000000000402" or "14100000-0000-0000-0000-000000000403" => Guid.Parse("14000000-0000-0000-0000-000000000004"),
+            _ => null
+        };
+    }
+
     // Real shop items available in production.
     private static readonly ShopSeedDefinition[] ProductionCatalog =
     [
@@ -371,6 +385,8 @@ public static class ShopCatalogSeeder
                         ItemName = definition.ItemName,
                         Category = definition.Category,
                         Price = definition.Price,
+                        DailyRentalLimit = definition.Category == "TEAM_TOOL"
+                            ? (definition.ItemName == "Field Scanner" ? 50 : 30) : null,
                         RequiredLevel = definition.ItemName switch
                         {
                             "Jammo" => 3, "Nightmare" => 4, "Usurper" => 5, "Cursed Priest" => 6,

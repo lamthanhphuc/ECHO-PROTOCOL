@@ -122,11 +122,20 @@ public sealed class AdminApiTests
         await using var harness = await AdminHarness.CreateAsync();
         var startedId = Guid.NewGuid();
         var lobbyId = Guid.NewGuid();
+        var hash = new string('a', 64);
+        harness.Db.RemoteFixedBalanceVersions.Add(new RemoteFixedBalanceVersion
+        {
+            Version = "fixture-fixed", MapId = "SciFi", Difficulty = "NORMAL",
+            SnapshotJson = "{}", ContentHash = hash, CreatedAtUtc = Now.UtcDateTime
+        });
         harness.Db.MatchAuthorityBindings.AddRange(
             new MatchAuthorityBinding
             {
                 MatchId = startedId, HostUserId = harness.AdminUserId,
                 FusionSessionName = "started-match", MaxPlayers = 4,
+                MapId = "SciFi", Difficulty = "NORMAL", ResolutionMode = "FIXED",
+                BalanceSource = "REMOTE_FIXED", BalanceProtocolVersion = "RFB-1",
+                BalanceVersion = "fixture-fixed", BalanceHash = hash,
                 Status = MatchAuthorityStatus.Ended,
                 CreatedAtUtc = Now.UtcDateTime, UpdatedAtUtc = Now.UtcDateTime,
                 StartedAtUtc = Now.UtcDateTime, EndedAtUtc = Now.AddMinutes(5).UtcDateTime,
@@ -140,6 +149,7 @@ public sealed class AdminApiTests
             {
                 MatchId = lobbyId, HostUserId = harness.AdminUserId,
                 FusionSessionName = "lobby-match", MaxPlayers = 4,
+                MapId = "Salvage_SciFi", Difficulty = "NORMAL", SalvageRulesVersion = "fixture-salvage",
                 Status = MatchAuthorityStatus.Lobby,
                 CreatedAtUtc = Now.UtcDateTime, UpdatedAtUtc = Now.UtcDateTime
             });
@@ -165,6 +175,11 @@ public sealed class AdminApiTests
         var detail = Assert.IsType<OkObjectResult>(await controller.MatchDetail(startedId, harness.Db, default));
         var roster = Assert.IsType<ApiResponse<AdminMatchDetailResponse>>(detail.Value).Data!;
         Assert.Equal(1, roster.Match.ConnectedCount);
+        Assert.Equal("REMOTE_FIXED", roster.Match.BalanceSource);
+        Assert.Equal("fixture-fixed", roster.Match.BalanceVersion);
+        var salvageDetail = Assert.IsType<OkObjectResult>(await controller.MatchDetail(lobbyId, harness.Db, default));
+        Assert.Equal("fixture-salvage",
+            Assert.IsType<ApiResponse<AdminMatchDetailResponse>>(salvageDetail.Value).Data!.Match.SalvageRulesVersion);
         Assert.Equal(harness.AdminUserId, Assert.Single(roster.Players).UserId);
         harness.Db.AdminModerationActions.Add(new AdminModerationAction
         {

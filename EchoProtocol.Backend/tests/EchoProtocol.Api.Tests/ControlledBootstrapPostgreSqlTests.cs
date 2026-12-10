@@ -182,7 +182,7 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         Assert.False((await service.DeleteDraftAsync(admin, version, new() { ExpectedContentHash = afterHash }, default)).IsSuccess);
         Assert.True((await service.DeactivateVersionAsync(admin, version, new()
             { ExpectedActiveVersion = version, Reason = "Deactivate fixture" }, default)).IsSuccess);
-        Assert.True((await service.ArchiveAsync(admin, version, new() { Reason = "Archive fixture" }, default)).IsSuccess);
+        Assert.True((await service.ArchiveVersionAsync(admin, version, new() { Reason = "Archive fixture" }, default)).IsSuccess);
         Assert.False((await service.ActivateVersionAsync(admin, version, new() { Reason = "Try reactivation" }, default)).IsSuccess);
         Assert.Empty((await service.GetVersionsAsync(new RemoteFixedVersionsQuery(), default)).Data!.Items);
         var retained = Assert.Single((await service.GetVersionsAsync(new() { IncludeArchived = true }, default)).Data!.Items);

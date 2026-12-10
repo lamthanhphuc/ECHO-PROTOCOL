@@ -284,6 +284,21 @@ public sealed class RewardServiceTests
             Assert.Equal(0, profile.TotalMatches));
     }
 
+    [Theory]
+    [InlineData("SciFi")]
+    [InlineData("Scene_B")]
+    public async Task OfficialRemoteFixedResultsAwardCreditsAndExperience(string map)
+    {
+        await using var harness = await RewardHarness.CreateAsync(officialRemoteMap: map);
+        var result = await harness.Service.ProcessAsync(harness.MatchId);
+
+        Assert.True(result.IsSuccess, result.Message);
+        Assert.Equal(2, result.Data!.Grants.Count);
+        Assert.All(result.Data.Grants, grant => Assert.True(grant.CurrencyAmount > 0));
+        Assert.All(await harness.Db.MatchRewardGrants.ToListAsync(), grant => Assert.True(grant.ExperiencePointsAwarded > 0));
+        Assert.All(await harness.Db.Wallets.ToListAsync(), wallet => Assert.True(wallet.Balance > 100));
+    }
+
     [Fact, Trait("Category", "PR4MatchDataIsolation")]
     public async Task TestOnlyProcessesZeroRewardAndCompletes()
     {
@@ -659,8 +674,10 @@ public sealed class RewardServiceTests
             bool removePlayerWallet = false,
             IRewardPolicy? policy = null,
             IProgressionPolicy? progressionPolicy = null,
-            bool testOnly = false)
+            bool testOnly = false,
+            string? officialRemoteMap = null)
         {
+            var remoteMap = officialRemoteMap ?? (testOnly ? "SciFi" : null);
             var connection = new SqliteConnection("Data Source=:memory:");
             await connection.OpenAsync();
             var options = new DbContextOptionsBuilder<AppDbContext>()
@@ -672,11 +689,11 @@ public sealed class RewardServiceTests
             var hostId = Guid.NewGuid();
             var playerId = Guid.NewGuid();
             var matchId = Guid.NewGuid();
-            if (testOnly)
+            if (remoteMap != null)
             {
                 db.RemoteFixedBalanceVersions.Add(new RemoteFixedBalanceVersion
                 {
-                    Version = "TEST-RFB-1", MapId = "SciFi", Difficulty = "NORMAL",
+                    Version = "REWARD-REMOTE", MapId = remoteMap, Difficulty = "NORMAL",
                     SnapshotJson = "{}", ContentHash = new string('A', 64), IsActive = true,
                     CreatedAtUtc = Now.UtcDateTime
                 });
@@ -703,13 +720,13 @@ public sealed class RewardServiceTests
                 FusionSessionName = $"reward-{matchId:N}",
                 HostUserId = hostId,
                 MaxPlayers = 4,
-                MapId = testOnly ? "SciFi" : null,
-                Difficulty = testOnly ? "NORMAL" : null,
-                ResolutionMode = testOnly ? "FIXED" : null,
-                BalanceSource = testOnly ? "REMOTE_FIXED" : null,
-                BalanceProtocolVersion = testOnly ? "RFB-1" : null,
-                BalanceVersion = testOnly ? "TEST-RFB-1" : null,
-                BalanceHash = testOnly ? new string('A', 64) : null,
+                MapId = remoteMap,
+                Difficulty = remoteMap != null ? "NORMAL" : null,
+                ResolutionMode = remoteMap != null ? "FIXED" : null,
+                BalanceSource = remoteMap != null ? "REMOTE_FIXED" : null,
+                BalanceProtocolVersion = remoteMap != null ? "RFB-1" : null,
+                BalanceVersion = remoteMap != null ? "REWARD-REMOTE" : null,
+                BalanceHash = remoteMap != null ? new string('A', 64) : null,
                 MatchDataPolicy = testOnly ? RemoteFixedBalanceContract.TestOnly : RemoteFixedBalanceContract.Standard,
                 Status = MatchAuthorityStatus.Ended,
                 LeaseExpiresAtUtc = Now.UtcDateTime,

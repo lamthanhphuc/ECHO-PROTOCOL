@@ -26,6 +26,8 @@ public sealed class RoomSessionService(AppDbContext db, IOptions<MatchAuthorityS
                 ? ServiceResult<RoomSessionResponse>.Success(Map(existing))
                 : Deny<RoomSessionResponse>("Request ID already used");
         var now = DateTime.UtcNow;
+        if (await GameAnnouncementService.IsMatchAdmissionPausedAsync(db, now, ct))
+            return Deny<RoomSessionResponse>(GameAnnouncementService.MatchAdmissionPausedMessage, ErrorCodes.MatchAdmissionPaused);
         await CloseExpiredAsync(db, db.RoomSessions.Where(x => x.HostUserId == host || x.FusionSessionName == name), now, now, ct);
         var room = new RoomSession { Id = Guid.NewGuid(), CreateRequestId = request.RequestId,
             FusionSessionName = name, Region = region, HostUserId = host, CreatedAtUtc = now,
@@ -178,6 +180,8 @@ public sealed class RoomSessionService(AppDbContext db, IOptions<MatchAuthorityS
                 return Deny<MatchAuthorityResponse>("Current match publication or result is unresolved");
         }
         var now = DateTime.UtcNow;
+        if (await GameAnnouncementService.IsMatchAdmissionPausedAsync(db, now, ct))
+            return Deny<MatchAuthorityResponse>(GameAnnouncementService.MatchAdmissionPausedMessage, ErrorCodes.MatchAdmissionPaused);
         var match = new MatchAuthorityBinding { MatchId = Guid.NewGuid(), RoomSessionId = id, RoomMatchRequestId = request.RequestId,
             FusionSessionName = room.FusionSessionName, HostUserId = host, MaxPlayers = request.MaxPlayers,
             Status = MatchAuthorityStatus.Lobby, LeaseExpiresAtUtc = now.AddSeconds(settings?.Value.LeaseLifetimeSeconds ?? 45), CreatedAtUtc = now, UpdatedAtUtc = now };
@@ -285,11 +289,23 @@ public sealed class RoomSessionService(AppDbContext db, IOptions<MatchAuthorityS
         return ServiceResult<RoomSessionResponse>.Success(Map(room));
     }
 
-    public async Task<ServiceResult<IReadOnlyList<RoomSessionResponse>>> ListForAdminAsync(Guid admin, CancellationToken ct)
+    public async Task<ServiceResult<IReadOnlyList<RoomSessionResponse>>> ListForAdminAsync(Guid admin, CancellationToken ct,
+        string? roomCode = null, bool activeOnly = false)
     {
         if (!await db.Users.AnyAsync(x => x.Id == admin && x.Role == UserRole.ADMIN && x.Status == UserStatus.ACTIVE, ct))
             return Deny<IReadOnlyList<RoomSessionResponse>>("Admin access required", ErrorCodes.MatchAuthorityForbidden);
-        var rooms = await db.RoomSessions.AsNoTracking().OrderByDescending(x => x.CreatedAtUtc)
+        var query = db.RoomSessions.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(roomCode))
+        {
+            var search = roomCode.Trim().ToLowerInvariant();
+            query = query.Where(room => room.FusionSessionName.ToLower().Contains(search));
+        }
+        if (activeOnly)
+        {
+            var now = DateTime.UtcNow;
+            query = query.Where(room => room.ClosedAtUtc == null && room.ActivatedAtUtc != null && room.LeaseExpiresAtUtc > now);
+        }
+        var rooms = await query.OrderByDescending(x => x.CreatedAtUtc).ThenByDescending(x => x.Id)
             .Take(100).ToArrayAsync(ct);
         return ServiceResult<IReadOnlyList<RoomSessionResponse>>.Success(rooms.Select(Map).ToArray());
     }

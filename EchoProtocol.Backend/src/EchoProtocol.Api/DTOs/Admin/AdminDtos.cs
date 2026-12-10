@@ -10,12 +10,15 @@ public class AdminPagedQuery
 
 public sealed class AdminUsersQuery : AdminPagedQuery
 {
+    public bool OnlineEstimateOnly { get; set; }
     public string? Search { get; set; }
 }
 
 public sealed class AdminPaymentsQuery : AdminPagedQuery
 {
     public PaymentOrderStatus? Status { get; set; }
+    public Guid? PaymentOrderId { get; set; }
+    public string? ProviderTransactionId { get; set; }
     public string? Provider { get; set; }
     public Guid? UserId { get; set; }
     public string? ProductReference { get; set; }
@@ -42,6 +45,8 @@ public sealed class AdminPurchasesQuery : AdminPagedQuery
 
 public sealed class AdminMatchesQuery : AdminPagedQuery
 {
+    public string? RoomCode { get; set; }
+    public bool ActiveRoomOnly { get; set; }
     public Guid? MatchId { get; set; }
     public Guid? UserId { get; set; }
     public MatchAuthorityStatus? Status { get; set; }
@@ -74,6 +79,9 @@ public sealed class AdminMatchResponse
     public string? FusionSessionName { get; init; }
     public Guid HostUserId { get; init; }
     public string HostUsername { get; init; } = string.Empty;
+    public string? BalanceSource { get; init; }
+    public string? BalanceVersion { get; init; }
+    public string? SalvageRulesVersion { get; init; }
     public string? MapId { get; init; }
     public string? Difficulty { get; init; }
     public MatchAuthorityStatus Status { get; init; }
@@ -158,6 +166,7 @@ public sealed class AdminUserResponse
     public string Email { get; init; } = string.Empty;
     public UserRole Role { get; init; }
     public UserStatus Status { get; init; }
+    public int? Level { get; init; }
     public int? WalletBalance { get; init; }
     public int? TotalMatches { get; init; }
     public int? TotalWins { get; init; }

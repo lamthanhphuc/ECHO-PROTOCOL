@@ -855,6 +855,133 @@ namespace EchoProtocol.Api.Migrations
                     b.ToTable("ChatWordPolicies", (string)null);
                 });
 
+            modelBuilder.Entity("EchoProtocol.Api.Entities.EventGift", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("ClaimedCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Credits")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("EndsAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("StartsAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("TitleEn")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("TitleVi")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UpdatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("EventGifts", t =>
+                        {
+                            t.HasCheckConstraint("CK_EventGifts_Credits", "\"Credits\" BETWEEN 1 AND 10000");
+
+                            t.HasCheckConstraint("CK_EventGifts_Quantity", "\"ClaimedCount\" BETWEEN 0 AND \"Quantity\" AND \"Quantity\" BETWEEN 1 AND 100000");
+
+                            t.HasCheckConstraint("CK_EventGifts_Timing", "\"EndsAtUtc\" > \"StartsAtUtc\"");
+                        });
+                });
+
+            modelBuilder.Entity("EchoProtocol.Api.Entities.GameAnnouncement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("BlocksNewMatches")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("BodyEn")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.Property<string>("BodyVi")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.Property<DateTime>("EndsAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("EventGiftId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("StartsAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("TitleEn")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("TitleVi")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<Guid>("UpdatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EventGiftId");
+
+                    b.ToTable("GameAnnouncements", t =>
+                        {
+                            t.HasCheckConstraint("CK_GameAnnouncements_Timing", "\"EndsAtUtc\" > \"StartsAtUtc\"");
+                        });
+                });
+
+            modelBuilder.Entity("EchoProtocol.Api.Entities.GameAnnouncementRead", b =>
+                {
+                    b.Property<Guid>("AnnouncementId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("ReadAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("AnnouncementId", "UserId", "Version");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("GameAnnouncementReads");
+                });
+
             modelBuilder.Entity("EchoProtocol.Api.Entities.InventoryItem", b =>
                 {
                     b.Property<Guid>("InventoryItemId")
@@ -862,6 +989,9 @@ namespace EchoProtocol.Api.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<DateTime>("AcquiredAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("ExpiresAtUtc")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid?>("PurchaseId")
@@ -1961,6 +2091,9 @@ namespace EchoProtocol.Api.Migrations
                     b.Property<long>("LifetimeExperiencePoints")
                         .HasColumnType("bigint");
 
+                    b.Property<long>("PreferredLoadoutRevision")
+                        .HasColumnType("bigint");
+
                     b.Property<int>("TotalMatches")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
@@ -2053,15 +2186,27 @@ namespace EchoProtocol.Api.Migrations
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTime?>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("IdempotencyKey")
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<int?>("OriginalPriceAtPurchase")
+                        .HasColumnType("integer");
+
                     b.Property<int>("PriceAtPurchase")
                         .HasColumnType("integer");
 
                     b.Property<Guid>("ShopItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ShopPromotionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ShopSaleBatchId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("Status")
@@ -2078,6 +2223,10 @@ namespace EchoProtocol.Api.Migrations
                     b.HasKey("PurchaseId");
 
                     b.HasIndex("ShopItemId");
+
+                    b.HasIndex("ShopPromotionId");
+
+                    b.HasIndex("ShopSaleBatchId");
 
                     b.HasIndex("WalletTransactionId")
                         .IsUnique();
@@ -2235,13 +2384,13 @@ namespace EchoProtocol.Api.Migrations
                         .HasColumnType("boolean")
                         .HasDefaultValue(false);
 
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("IsArchived")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
                         .HasDefaultValue(false);
-
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("boolean");
 
                     b.Property<string>("MapId")
                         .IsRequired()
@@ -2992,6 +3141,9 @@ namespace EchoProtocol.Api.Migrations
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int?>("DailyRentalLimit")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasMaxLength(1000)
@@ -3013,6 +3165,12 @@ namespace EchoProtocol.Api.Migrations
                         .HasColumnType("integer")
                         .HasDefaultValue(1);
 
+                    b.Property<DateTime?>("SaleEndsAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("SaleStartsAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTime>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -3023,7 +3181,11 @@ namespace EchoProtocol.Api.Migrations
 
                     b.ToTable("ShopItems", t =>
                         {
+                            t.HasCheckConstraint("CK_ShopItems_DailyRentalLimit", "\"DailyRentalLimit\" IS NULL OR (\"Category\" = 'TEAM_TOOL' AND \"DailyRentalLimit\" BETWEEN 0 AND 100000)");
+
                             t.HasCheckConstraint("CK_ShopItems_Price_NonNegative", "\"Price\" >= 0");
+
+                            t.HasCheckConstraint("CK_ShopItems_RequiredLevel_Cap", "\"RequiredLevel\" <= 12");
                         });
                 });
 
@@ -3081,6 +3243,87 @@ namespace EchoProtocol.Api.Migrations
                     b.HasIndex("Status", "ProposedAtUtc");
 
                     b.ToTable("ShopPriceProposal");
+                });
+
+            modelBuilder.Entity("EchoProtocol.Api.Entities.ShopPromotion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("EndsAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Price")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("ShopItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("StartsAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UpdatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ShopItemId", "StartsAtUtc");
+
+                    b.ToTable("ShopPromotions", t =>
+                        {
+                            t.HasCheckConstraint("CK_ShopPromotions_Price", "\"Price\" BETWEEN 0 AND 1000000");
+
+                            t.HasCheckConstraint("CK_ShopPromotions_Timing", "\"EndsAtUtc\" > \"StartsAtUtc\"");
+                        });
+                });
+
+            modelBuilder.Entity("EchoProtocol.Api.Entities.ShopSaleBatch", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("EndedEarlyAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("EndsAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("ReturnToRegularSale")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("ShopItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("SoldCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("StartsAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ShopItemId", "StartsAtUtc");
+
+                    b.ToTable("ShopSaleBatches", t =>
+                        {
+                            t.HasCheckConstraint("CK_ShopSaleBatches_Stock", "\"Quantity\" > 0 AND \"SoldCount\" >= 0 AND \"SoldCount\" <= \"Quantity\"");
+
+                            t.HasCheckConstraint("CK_ShopSaleBatches_Time", "\"EndsAtUtc\" > \"StartsAtUtc\"");
+                        });
                 });
 
             modelBuilder.Entity("EchoProtocol.Api.Entities.TeamProfile", b =>
@@ -3460,7 +3703,7 @@ namespace EchoProtocol.Api.Migrations
 
                     b.ToTable("WalletTransactions", t =>
                         {
-                            t.HasCheckConstraint("CK_WalletTransactions_Amount_ByType", "(\"Type\" IN ('MATCH_REWARD', 'PAYMENT_FULFILLMENT', 'ADMIN_GRANT') AND \"Amount\" >= 0) OR (\"Type\" = 'PURCHASE' AND \"Amount\" <= 0)");
+                            t.HasCheckConstraint("CK_WalletTransactions_Amount_ByType", "(\"Type\" IN ('MATCH_REWARD', 'PAYMENT_FULFILLMENT', 'ADMIN_GRANT') AND \"Amount\" >= 0) OR (\"Type\" = 'PURCHASE' AND \"Amount\" <= 0) OR (\"Type\" = 'EVENT_GIFT' AND \"Amount\" > 0)");
 
                             t.HasCheckConstraint("CK_WalletTransactions_BalanceEquation", "\"BalanceAfter\" = \"BalanceBefore\" + \"Amount\"");
 
@@ -3557,6 +3800,29 @@ namespace EchoProtocol.Api.Migrations
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EchoProtocol.Api.Entities.GameAnnouncement", b =>
+                {
+                    b.HasOne("EchoProtocol.Api.Entities.EventGift", null)
+                        .WithMany()
+                        .HasForeignKey("EventGiftId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("EchoProtocol.Api.Entities.GameAnnouncementRead", b =>
+                {
+                    b.HasOne("EchoProtocol.Api.Entities.GameAnnouncement", null)
+                        .WithMany()
+                        .HasForeignKey("AnnouncementId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("EchoProtocol.Api.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 
@@ -3820,6 +4086,16 @@ namespace EchoProtocol.Api.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("EchoProtocol.Api.Entities.ShopPromotion", null)
+                        .WithMany()
+                        .HasForeignKey("ShopPromotionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("EchoProtocol.Api.Entities.ShopSaleBatch", null)
+                        .WithMany()
+                        .HasForeignKey("ShopSaleBatchId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("EchoProtocol.Api.Entities.User", "User")
                         .WithMany("PurchaseTransactions")
                         .HasForeignKey("UserId")
@@ -3937,6 +4213,26 @@ namespace EchoProtocol.Api.Migrations
                     b.HasOne("EchoProtocol.Api.Entities.ShopItem", null)
                         .WithMany()
                         .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EchoProtocol.Api.Entities.ShopPromotion", b =>
+                {
+                    b.HasOne("EchoProtocol.Api.Entities.ShopItem", "ShopItem")
+                        .WithMany()
+                        .HasForeignKey("ShopItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("ShopItem");
+                });
+
+            modelBuilder.Entity("EchoProtocol.Api.Entities.ShopSaleBatch", b =>
+                {
+                    b.HasOne("EchoProtocol.Api.Entities.ShopItem", null)
+                        .WithMany()
+                        .HasForeignKey("ShopItemId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

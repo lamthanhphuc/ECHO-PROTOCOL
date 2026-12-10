@@ -7,7 +7,8 @@ public sealed record PurchaseHistoryItemResponse(
     string Category,
     int PricePaid,
     string Status,
-    DateTime PurchasedAtUtc);
+    DateTime PurchasedAtUtc,
+    DateTime? ExpiresAtUtc = null);
 
 public sealed record PurchaseHistoryResponse(
     IReadOnlyList<PurchaseHistoryItemResponse> Items,

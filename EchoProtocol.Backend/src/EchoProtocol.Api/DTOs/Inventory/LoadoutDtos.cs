@@ -20,9 +20,16 @@ public sealed class UnequipLoadoutRequest
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
+public sealed record PreferredLoadoutRequest(long ExpectedRevision, Guid? CharacterId, Guid? OutfitId,
+    Guid? PetId, Guid? PetSkinId, Guid? TeamToolId);
+
 public sealed class PlayerLoadoutResponse
 {
+    public long Revision { get; init; }
     public LoadoutItemResponse? Character { get; init; }
+    public LoadoutItemResponse? Outfit { get; init; }
+    public LoadoutItemResponse? Pet { get; init; }
+    public LoadoutItemResponse? PetSkin { get; init; }
     public IReadOnlyList<LoadoutItemResponse> TeamTools { get; init; } = [];
 }
 

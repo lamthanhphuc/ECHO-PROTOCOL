@@ -15,6 +15,10 @@ public sealed class LoadoutService : ILoadoutService
     public const string CharacterSlot = "CHARACTER";
     public const string CharacterCategory = ShopItemCategories.Character;
     public const string TeamToolCategory = ShopItemCategories.TeamTool;
+    private const string OutfitSlot = "CHARACTER_OUTFIT";
+    private const string PetSlot = "PET";
+    private const string PetSkinSlot = "PET_SKIN";
+    private const string PrimaryToolSlot = "TEAM_TOOL_1";
     private const string TeamToolPrefix = "TEAM_TOOL_";
 
     private readonly AppDbContext _db;
@@ -35,15 +39,96 @@ public sealed class LoadoutService : ILoadoutService
         Guid userId,
         CancellationToken cancellationToken = default)
     {
+        var revision = await _db.PlayerProfiles.Where(p => p.UserId == userId)
+            .Select(p => p.PreferredLoadoutRevision).SingleOrDefaultAsync(cancellationToken);
         var items = await QueryLoadout(userId).ToArrayAsync(cancellationToken);
         return ServiceResult<PlayerLoadoutResponse>.Success(new PlayerLoadoutResponse
         {
+            Revision = revision,
             Character = items.SingleOrDefault(item => item.SlotId == CharacterSlot),
+            Outfit = items.SingleOrDefault(item => item.SlotId == OutfitSlot),
+            Pet = items.SingleOrDefault(item => item.SlotId == PetSlot),
+            PetSkin = items.SingleOrDefault(item => item.SlotId == PetSkinSlot),
             TeamTools = items.Where(item =>
                     ResolveSlot(item.SlotId) is { IsTeamTool: true })
                 .OrderBy(item => ParseTeamToolIndex(item.SlotId))
                 .ToArray()
         }, "Loadout retrieved");
+    }
+
+    public async Task<ServiceResult<PlayerLoadoutResponse>> SavePreferredAsync(
+        Guid userId, PreferredLoadoutRequest request, CancellationToken ct)
+    {
+        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+        if (!await LockUserAsync(userId, ct))
+            return Failure<PlayerLoadoutResponse>("User not found", ErrorCodes.NotFound);
+        var profile = await _db.PlayerProfiles.SingleOrDefaultAsync(p => p.UserId == userId, ct);
+        if (profile is null)
+            return Failure<PlayerLoadoutResponse>("Profile not found", ErrorCodes.NotFound);
+        await _db.Entry(profile).ReloadAsync(ct);
+        if (profile.PreferredLoadoutRevision != request.ExpectedRevision)
+            return Failure<PlayerLoadoutResponse>("Loadout changed on another device. Refresh and try again.", ErrorCodes.LoadoutConflict);
+
+        (string Slot, string Category, Guid? ItemId)[] selections =
+        [
+            (CharacterSlot, CharacterCategory, request.CharacterId),
+            (OutfitSlot, ShopItemCategories.CharacterOutfit, request.OutfitId),
+            (PetSlot, ShopItemCategories.Pet, request.PetId),
+            (PetSkinSlot, ShopItemCategories.PetSkin, request.PetSkinId),
+            (PrimaryToolSlot, TeamToolCategory, request.TeamToolId)
+        ];
+        if (_teamToolSlotCount < 1 && request.TeamToolId != null)
+            return Failure<PlayerLoadoutResponse>("Loadout slot is not configured", ErrorCodes.LoadoutSlotInvalid);
+
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var requestedIds = selections.Where(x => x.ItemId.HasValue).Select(x => x.ItemId!.Value).ToArray();
+        var owned = await _db.InventoryItems.Include(x => x.ShopItem)
+            .Where(x => x.UserId == userId && requestedIds.Contains(x.ShopItemId)
+                && (x.ExpiresAtUtc == null || x.ExpiresAtUtc > now))
+            .ToDictionaryAsync(x => x.ShopItemId, ct);
+        foreach (var selection in selections)
+        {
+            if (selection.ItemId is not Guid id) continue;
+            if (!owned.TryGetValue(id, out var item))
+                return Failure<PlayerLoadoutResponse>("Item is not owned", ErrorCodes.LoadoutItemNotOwned);
+            if (item.ShopItem.Category != selection.Category)
+                return Failure<PlayerLoadoutResponse>("Item category does not match the slot", ErrorCodes.LoadoutCategoryMismatch);
+        }
+
+        if ((request.OutfitId is Guid outfit && ShopCatalogSeeder.ParentItemId(outfit) != request.CharacterId) ||
+            (request.PetSkinId is Guid skin && (request.PetId is null || ShopCatalogSeeder.ParentItemId(skin) != request.PetId)))
+            return Failure<PlayerLoadoutResponse>("Variant does not match the selected character or pet", ErrorCodes.LoadoutCategoryMismatch);
+
+        var current = await _db.PlayerLoadoutItems.Include(x => x.InventoryItem)
+            .Where(x => x.UserId == userId).ToListAsync(ct);
+        if (request.TeamToolId is Guid tool && current.Any(x => x.SlotId != PrimaryToolSlot
+                && x.InventoryItem.ShopItemId == tool))
+            return Failure<PlayerLoadoutResponse>("The same TeamTool cannot occupy two slots", ErrorCodes.LoadoutDuplicateTeamTool);
+
+        foreach (var selection in selections)
+        {
+            var equipped = current.SingleOrDefault(x => x.SlotId == selection.Slot);
+            if (selection.ItemId is not Guid itemId)
+            {
+                if (equipped != null) _db.PlayerLoadoutItems.Remove(equipped);
+                continue;
+            }
+            var inventory = owned[itemId];
+            if (equipped?.InventoryItemId == inventory.InventoryItemId) continue;
+            if (equipped == null)
+            {
+                equipped = new PlayerLoadoutItem { UserId = userId, SlotId = selection.Slot };
+                _db.PlayerLoadoutItems.Add(equipped);
+            }
+            equipped.InventoryItemId = inventory.InventoryItemId;
+            equipped.EquippedAtUtc = now;
+            equipped.UpdatedAtUtc = now;
+        }
+        profile.PreferredLoadoutRevision++;
+        await _db.SaveChangesAsync(ct);
+        var response = await GetCurrentAsync(userId, ct);
+        await transaction.CommitAsync(ct);
+        return response;
     }
 
     public async Task<ServiceResult<LoadoutItemResponse>> EquipAsync(
@@ -68,10 +153,12 @@ public sealed class LoadoutService : ILoadoutService
             if (!await LockUserAsync(userId, cancellationToken))
                 return Failure<LoadoutItemResponse>("User not found", ErrorCodes.NotFound);
 
+            var now = _timeProvider.GetUtcNow().UtcDateTime;
             var inventory = await _db.InventoryItems
                 .Include(item => item.ShopItem)
                 .SingleOrDefaultAsync(
-                    item => item.UserId == userId && item.ShopItemId == request.ItemId,
+                    item => item.UserId == userId && item.ShopItemId == request.ItemId
+                        && (item.ExpiresAtUtc == null || item.ExpiresAtUtc > now),
                     cancellationToken);
             if (inventory is null)
                 return Failure<LoadoutItemResponse>(
@@ -108,7 +195,6 @@ public sealed class LoadoutService : ILoadoutService
                     ToResponse(equipped), "Item is already equipped");
             }
 
-            var now = _timeProvider.GetUtcNow().UtcDateTime;
             if (equipped is null)
             {
                 equipped = new PlayerLoadoutItem
@@ -130,6 +216,10 @@ public sealed class LoadoutService : ILoadoutService
                 equipped.UpdatedAtUtc = now;
             }
 
+            if (slot.Id == CharacterSlot)
+                await _db.PlayerLoadoutItems.Where(x => x.UserId == userId && x.SlotId == OutfitSlot)
+                    .ExecuteDeleteAsync(cancellationToken);
+            await BumpRevisionAsync(userId, cancellationToken);
             await _db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return ServiceResult<LoadoutItemResponse>.Success(
@@ -183,6 +273,7 @@ public sealed class LoadoutService : ILoadoutService
         if (equipped is not null)
         {
             _db.PlayerLoadoutItems.Remove(equipped);
+            await BumpRevisionAsync(userId, cancellationToken);
             await _db.SaveChangesAsync(cancellationToken);
         }
 
@@ -194,9 +285,14 @@ public sealed class LoadoutService : ILoadoutService
         }, wasEquipped ? "Item unequipped" : "Slot is already empty");
     }
 
-    private IQueryable<LoadoutItemResponse> QueryLoadout(Guid userId) =>
-        _db.PlayerLoadoutItems.AsNoTracking()
-            .Where(item => item.UserId == userId)
+    private Task<int> BumpRevisionAsync(Guid userId, CancellationToken ct) => _db.PlayerProfiles.Where(x => x.UserId == userId)
+        .ExecuteUpdateAsync(update => update.SetProperty(x => x.PreferredLoadoutRevision, x => x.PreferredLoadoutRevision + 1), ct);
+
+    private IQueryable<LoadoutItemResponse> QueryLoadout(Guid userId)
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        return _db.PlayerLoadoutItems.AsNoTracking()
+            .Where(item => item.UserId == userId && (item.InventoryItem.ExpiresAtUtc == null || item.InventoryItem.ExpiresAtUtc > now))
             .Select(item => new LoadoutItemResponse
             {
                 SlotId = item.SlotId,
@@ -206,6 +302,7 @@ public sealed class LoadoutService : ILoadoutService
                 AssetReference = item.InventoryItem.ShopItem.AssetReference,
                 EquippedAtUtc = item.EquippedAtUtc
             });
+    }
 
     private async Task<bool> LockUserAsync(Guid userId, CancellationToken cancellationToken)
     {

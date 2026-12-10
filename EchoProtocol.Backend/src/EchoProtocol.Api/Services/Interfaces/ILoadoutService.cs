@@ -5,6 +5,8 @@ namespace EchoProtocol.Api.Services.Interfaces;
 
 public interface ILoadoutService
 {
+    Task<ServiceResult<PlayerLoadoutResponse>> SavePreferredAsync(Guid userId, PreferredLoadoutRequest request, CancellationToken ct);
+
     Task<ServiceResult<PlayerLoadoutResponse>> GetCurrentAsync(
         Guid userId,
         CancellationToken cancellationToken = default);

@@ -22,6 +22,69 @@ public sealed class PurchaseServiceTests
         new(2026, 9, 20, 16, 0, 0, TimeSpan.Zero);
 
     [Fact, Trait("Category", "M4PurchaseUnit")]
+    public async Task StaleDisplayedPriceAndFutureSaleDoNotChangeWallet()
+    {
+        await using var h = await PurchaseHarness.CreateAsync();
+        var item = await h.Db.ShopItems.SingleAsync(x => x.ItemId == h.FirstItemId);
+        var before = await h.SnapshotEconomyAsync();
+        var stale = Request(item.ItemId, "stale-price");
+        stale.ExpectedPrice = item.Price - 1;
+        Assert.Equal(ErrorCodes.ShopPriceChanged, (await h.Service.PurchaseAsync(h.UserId, stale)).ErrorCode);
+        item.SaleStartsAtUtc = DateTime.UtcNow.AddYears(1);
+        await h.Db.SaveChangesAsync();
+        var catalog = await new ShopCatalogService(h.Db).GetItemsAsync(null, 1, 100);
+        Assert.DoesNotContain(catalog.Data!.Items, x => x.ItemId == item.ItemId);
+        Assert.Equal(ErrorCodes.ShopItemInactive, (await h.Service.PurchaseAsync(h.UserId, stale)).ErrorCode);
+        Assert.Equal(before, await h.SnapshotEconomyAsync());
+    }
+
+    [Fact]
+    public async Task AuthoredVariantRequiresItsSpecificParent()
+    {
+        await using var h = await PurchaseHarness.CreateAsync(balance: 2000);
+        await ShopCatalogSeeder.SeedProductionCatalogAsync(h.Db, TimeProvider.System, NullLogger.Instance);
+        var variant = Guid.Parse("13100000-0000-0000-0000-000000000101");
+        var parent = Guid.Parse("13000000-0000-0000-0000-000000000001");
+        (await h.Db.PlayerProfiles.SingleAsync()).Level = 12;
+        await h.Db.SaveChangesAsync();
+        Assert.Equal(ErrorCodes.ShopParentRequired,
+            (await h.Service.PurchaseAsync(h.UserId, Request(variant, "variant"))).ErrorCode);
+        Assert.True((await h.Service.PurchaseAsync(h.UserId, Request(parent, "parent"))).IsSuccess);
+        Assert.True((await h.Service.PurchaseAsync(h.UserId, Request(variant, "variant"))).IsSuccess);
+        Assert.Equal(2, await h.Db.WalletTransactions.CountAsync());
+    }
+
+    [Fact]
+    public async Task AdminGrantAndRevocationPreservePaidOwnershipAndWallet()
+    {
+        await using var h = await PurchaseHarness.CreateAsync();
+        var admin = Guid.NewGuid();
+        var service = new EconomyAdminService(h.Db, TimeProvider.System);
+        var before = await h.SnapshotEconomyAsync();
+        var grant = await service.ChangeInventoryGrantAsync(admin, h.UserId,
+            new(h.FirstItemId, true, "Restore missing test item"), default);
+        Assert.True(grant.IsSuccess, grant.Message);
+        var inventory = await new InventoryService(h.Db).GetCurrentAsync(h.UserId);
+        Assert.Equal(InventoryAcquisitionSource.ADMIN_GRANT, Assert.Single(inventory.Data!.Items).Source);
+        var loadout = new LoadoutService(h.Db, TimeProvider.System,
+            Microsoft.Extensions.Options.Options.Create(new EchoProtocol.Api.Configurations.LoadoutSettings()));
+        var equip = await loadout.SavePreferredAsync(h.UserId, new(0, h.FirstItemId, null, null, null, null), default);
+        Assert.True(equip.IsSuccess, equip.Message);
+
+        var revoke = await service.ChangeInventoryGrantAsync(admin, h.UserId,
+            new(h.FirstItemId, false, "Remove replacement test item"), default);
+        Assert.True(revoke.IsSuccess, revoke.Message);
+        Assert.Equal(before, await h.SnapshotEconomyAsync());
+        var current = await loadout.GetCurrentAsync(h.UserId);
+        Assert.Equal(2, current.Data!.Revision);
+        Assert.Null(current.Data.Character);
+        Assert.True((await h.Service.PurchaseAsync(h.UserId, Request(h.FirstItemId, "paid-item"))).IsSuccess);
+        Assert.False((await service.ChangeInventoryGrantAsync(admin, h.UserId,
+            new(h.FirstItemId, false, "Unrelated paid purchase"), default)).IsSuccess);
+        Assert.Equal(2, await h.Db.AdminModerationActions.CountAsync());
+    }
+
+    [Fact, Trait("Category", "M4PurchaseUnit")]
     public async Task PurchaseSucceedsAndPersistsAtomicRecords()
     {
         await using var harness = await PurchaseHarness.CreateAsync();

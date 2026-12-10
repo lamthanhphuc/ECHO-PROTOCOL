@@ -5,5 +5,6 @@ public enum WalletTransactionType
     MATCH_REWARD,
     PURCHASE,
     PAYMENT_FULFILLMENT,
-    ADMIN_GRANT
+    ADMIN_GRANT,
+    EVENT_GIFT
 }

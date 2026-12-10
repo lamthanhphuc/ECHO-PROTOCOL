@@ -23,6 +23,34 @@ public sealed class LoadoutServiceTests
         new(2026, 9, 22, 9, 0, 0, TimeSpan.Zero);
 
     [Fact, Trait("Category", "M4LoadoutUnit")]
+    public async Task PreferredLoadoutRejectsConcurrentOverwriteAndPersistsExplicitDefaults()
+    {
+        await using var h = await LoadoutHarness.CreateAsync();
+        h.Db.PlayerProfiles.Add(new PlayerProfile
+        {
+            Id = Guid.NewGuid(), UserId = h.UserId, DisplayName = "Loadout owner",
+            CreatedAt = Now.UtcDateTime, UpdatedAt = Now.UtcDateTime
+        });
+        await h.Db.SaveChangesAsync();
+        var request = new PreferredLoadoutRequest(0, h.CharacterOneId, null, null, null, h.TeamToolOneId);
+        var saved = await h.Service.SavePreferredAsync(h.UserId, request, default);
+        Assert.True(saved.IsSuccess, saved.Message);
+        Assert.Equal(1, saved.Data!.Revision);
+        Assert.Equal(h.CharacterOneId, saved.Data.Character!.ItemId);
+        Assert.Equal(h.TeamToolOneId, Assert.Single(saved.Data.TeamTools).ItemId);
+        Assert.Equal(ErrorCodes.LoadoutConflict, (await h.Service.SavePreferredAsync(h.UserId,
+            request with { CharacterId = h.CharacterTwoId }, default)).ErrorCode);
+        Assert.Equal(ErrorCodes.LoadoutItemNotOwned, (await h.Service.SavePreferredAsync(h.UserId,
+            request with { ExpectedRevision = 1, CharacterId = h.OtherUserCharacterId }, default)).ErrorCode);
+        h.Db.ChangeTracker.Clear();
+        var reset = await h.Service.SavePreferredAsync(h.UserId, new(1, null, null, null, null, null), default);
+        Assert.True(reset.IsSuccess, reset.Message);
+        Assert.Equal(2, reset.Data!.Revision);
+        Assert.Null(reset.Data.Character);
+        Assert.Empty(reset.Data.TeamTools);
+    }
+
+    [Fact, Trait("Category", "M4LoadoutUnit")]
     public async Task ReadEmptyLoadout()
     {
         await using var harness = await LoadoutHarness.CreateAsync();
@@ -36,7 +64,7 @@ public sealed class LoadoutServiceTests
     public async Task EquipOwnedCharacter()
     {
         await using var harness = await LoadoutHarness.CreateAsync();
-        (await harness.Db.ShopItems.SingleAsync(x => x.ItemId == harness.CharacterOneId)).RequiredLevel = 30;
+        (await harness.Db.ShopItems.SingleAsync(x => x.ItemId == harness.CharacterOneId)).RequiredLevel = ProgressionCurveV3.LevelCap;
         await harness.Db.SaveChangesAsync();
         var result = await harness.Equip("CHARACTER", harness.CharacterOneId);
         Assert.True(result.IsSuccess);

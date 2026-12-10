@@ -10,15 +10,19 @@ public sealed class InventoryService : IInventoryService
 {
     private readonly AppDbContext _db;
 
-    public InventoryService(AppDbContext db)
+    private readonly TimeProvider _clock;
+
+    public InventoryService(AppDbContext db, TimeProvider? clock = null)
     {
         _db = db;
+        _clock = clock ?? TimeProvider.System;
     }
 
     public async Task<ServiceResult<InventoryResponse>> GetCurrentAsync(
         Guid userId,
         CancellationToken cancellationToken = default)
     {
+        var now = _clock.GetUtcNow().UtcDateTime;
         var items = await _db.InventoryItems.AsNoTracking()
             .Where(inventory => inventory.UserId == userId)
             .OrderBy(inventory => inventory.AcquiredAtUtc)
@@ -32,9 +36,17 @@ public sealed class InventoryService : IInventoryService
                 AssetReference = inventory.ShopItem.AssetReference,
                 Source = inventory.Source,
                 PurchaseId = inventory.PurchaseId,
+                WalletTransactionId = inventory.PurchaseTransaction == null ? null : inventory.PurchaseTransaction.WalletTransactionId,
+                PricePaid = inventory.PurchaseTransaction == null ? null : inventory.PurchaseTransaction.PriceAtPurchase,
+                PaymentOrderId = _db.PaymentFulfillments.Where(x => x.InventoryItemId == inventory.InventoryItemId && x.PaymentOrder.UserId == userId)
+                    .Select(x => (Guid?)x.PaymentOrderId).FirstOrDefault(),
+                ExpiresAtUtc = inventory.ExpiresAtUtc,
+                IsUsable = inventory.ExpiresAtUtc == null || inventory.ExpiresAtUtc > now,
                 AcquiredAtUtc = inventory.AcquiredAtUtc
             })
             .ToArrayAsync(cancellationToken);
+
+        foreach (var item in items) item.ParentItemId = ShopCatalogSeeder.ParentItemId(item.ItemId);
 
         return ServiceResult<InventoryResponse>.Success(
             new InventoryResponse { Items = items },

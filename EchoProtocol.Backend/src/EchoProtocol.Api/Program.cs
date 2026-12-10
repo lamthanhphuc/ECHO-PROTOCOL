@@ -245,6 +245,8 @@ builder.Services.AddScoped<RemoteFixedBalanceAdminService>();
 builder.Services.AddScoped<AdaptiveConfigurationService>();
 builder.Services.AddScoped<ProfileTuningService>();
 builder.Services.AddScoped<EconomyAdminService>();
+builder.Services.AddScoped<EventGiftService>();
+builder.Services.AddScoped<GameAnnouncementService>();
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<AdaptiveMatchAuditService>();
 builder.Services.AddScoped<AdminBalanceAnalyticsService>();

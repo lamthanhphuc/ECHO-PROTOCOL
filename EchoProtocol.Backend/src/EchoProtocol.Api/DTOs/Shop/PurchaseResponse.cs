@@ -8,5 +8,6 @@ public sealed class PurchaseResponse
     public int PricePaid { get; init; }
     public int WalletBalance { get; init; }
     public DateTime PurchasedAtUtc { get; init; }
+    public DateTime? ExpiresAtUtc { get; init; }
     public bool IsReplay { get; init; }
 }

@@ -74,7 +74,7 @@ public sealed class PaymentOrderService : IPaymentOrderService
             existing = await LoadByIdempotencyKeyAsync(userId, idempotencyKey, cancellationToken);
             if (existing is not null) return ResolveReplay(existing, requestFingerprint);
             purchasedItem = await _db.ShopItems.AsNoTracking().SingleOrDefaultAsync(i => i.ItemId == product.ShopItemId, cancellationToken);
-            if (purchasedItem is null || !purchasedItem.IsActive)
+            if (purchasedItem is null || !purchasedItem.IsOnSaleAt(now))
                 return Fail("Cosmetic item is unavailable", ErrorCodes.ShopItemInactive);
             if (purchasedItem.Category is not (ShopItemCategories.CharacterOutfit or ShopItemCategories.PetSkin))
                 return Fail("Direct payments are limited to cosmetics", ErrorCodes.PaymentConfigurationInvalid);

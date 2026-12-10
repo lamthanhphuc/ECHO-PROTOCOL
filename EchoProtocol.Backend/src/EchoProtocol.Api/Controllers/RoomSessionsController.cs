@@ -53,6 +53,11 @@ public sealed class RoomSessionsController(RoomSessionService rooms) : Controlle
         Respond(await rooms.AckCloseAsync(UserId, id, ct));
 
     private ObjectResult Respond<T>(ServiceResult<T> result) =>
-        StatusCode(result.IsSuccess ? 200 : result.ErrorCode == ErrorCodes.NotFound ? 404 : 409,
+        StatusCode(result.IsSuccess ? 200 : result.ErrorCode switch
+            {
+                ErrorCodes.NotFound => 404,
+                ErrorCodes.MatchAdmissionPaused => 503,
+                _ => 409
+            },
             result.IsSuccess ? ApiResponse<T>.Ok(result.Data!, result.Message) : ApiResponse<T>.Fail(result.Message, result.ErrorCode ?? ErrorCodes.Conflict));
 }

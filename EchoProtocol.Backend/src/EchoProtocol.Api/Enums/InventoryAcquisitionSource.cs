@@ -3,5 +3,6 @@ namespace EchoProtocol.Api.Enums;
 public enum InventoryAcquisitionSource
 {
     PURCHASE,
-    PAYMENT
+    PAYMENT,
+    ADMIN_GRANT
 }

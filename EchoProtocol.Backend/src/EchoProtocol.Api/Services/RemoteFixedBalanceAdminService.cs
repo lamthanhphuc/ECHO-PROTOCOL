@@ -57,9 +57,8 @@ public sealed partial class RemoteFixedBalanceAdminService(
             return Invalid<RemoteFixedVersionDetailResponse>("Version must start with a letter or digit and contain only letters, digits, '.', '_' or '-'.");
         if (!Maps.Contains(map) && !salvage) return Invalid<RemoteFixedVersionDetailResponse>("Unsupported map.");
         if (!Difficulties.Contains(difficulty)) return Invalid<RemoteFixedVersionDetailResponse>("Unsupported difficulty.");
-        var snapshot = ValidateDraftSnapshot(map, request.SnapshotJson, out var error);
-        if ((salvage && difficulty != "NORMAL") || snapshot == null)
-            return Invalid<RemoteFixedVersionDetailResponse>(error ?? "Salvage requires NORMAL difficulty.");
+        var error = ValidateDraftSnapshot(request.SnapshotJson, map, difficulty, out var snapshot);
+        if (error != null) return Invalid<RemoteFixedVersionDetailResponse>(error);
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         if (await db.RemoteFixedBalanceVersions.AnyAsync(x => x.Version == version, ct))
@@ -98,69 +97,146 @@ public sealed partial class RemoteFixedBalanceAdminService(
         Guid adminUserId, string version, ChangeRemoteFixedActivationRequest request, CancellationToken ct) =>
         ChangeActivationAsync(adminUserId, version, request, false, ct);
 
-    public Task<ServiceResult<RemoteFixedVersionDetailResponse>> EditDraftAsync(Guid adminUserId,
-        string version, UpdateRemoteFixedDraftRequest request, CancellationToken ct) =>
-        ChangeLifecycleAsync(adminUserId, version, request.ExpectedContentHash, "Draft updated", "EDIT", request.SnapshotJson, ct);
+    public Task<ServiceResult<RemoteFixedActivationResponse>> ArchiveVersionAsync(
+        Guid adminUserId, string version, ChangeRemoteFixedActivationRequest request, CancellationToken ct) =>
+        ChangeActivationAsync(adminUserId, version, request, false, ct, archive: true);
 
-    public Task<ServiceResult<RemoteFixedVersionDetailResponse>> DeleteDraftAsync(Guid adminUserId,
-        string version, RemoteFixedDraftRequest request, CancellationToken ct) =>
-        ChangeLifecycleAsync(adminUserId, version, request.ExpectedContentHash, "Draft deleted", "DELETE", null, ct);
+    public Task<ServiceResult<RemoteFixedVersionDetailResponse>> EditDraftAsync(
+        Guid adminUserId, string version, UpdateRemoteFixedDraftRequest request, CancellationToken ct) =>
+        ChangeDraftAsync(adminUserId, version, request.ExpectedContentHash, request.SnapshotJson, ct);
 
-    public Task<ServiceResult<RemoteFixedVersionDetailResponse>> ArchiveAsync(Guid adminUserId,
-        string version, ChangeRemoteFixedActivationRequest request, CancellationToken ct) =>
-        ChangeLifecycleAsync(adminUserId, version, request.ExpectedContentHash, request.Reason, "ARCHIVE", null, ct);
+    public Task<ServiceResult<RemoteFixedVersionDetailResponse>> DeleteDraftAsync(
+        Guid adminUserId, string version, RemoteFixedDraftRequest request, CancellationToken ct) =>
+        ChangeDraftAsync(adminUserId, version, request.ExpectedContentHash, null, ct);
 
-    private async Task<ServiceResult<RemoteFixedVersionDetailResponse>> ChangeLifecycleAsync(Guid adminUserId,
-        string version, string? expectedHash, string reason, string action, string? snapshot, CancellationToken ct)
+    public async Task<ServiceResult<RemoteFixedVersionDetailResponse>> PublishRevisionAsync(
+        Guid adminUserId, string version, UpdateRemoteFixedDraftRequest request, CancellationToken ct)
     {
-        reason = reason.Trim();
-        if (reason.Length is < 1 or > 500)
-            return Invalid<RemoteFixedVersionDetailResponse>("Reason is required and must not exceed 500 characters.");
-
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var target = await FindForChangeAsync(version, ct);
-        if (target == null)
-            return ServiceResult<RemoteFixedVersionDetailResponse>.Failure("Remote Fixed version not found.", ErrorCodes.NotFound);
-        if ((action != "ARCHIVE" || expectedHash is { Length: > 0 }) && expectedHash != target.ContentHash)
-            return Conflict<RemoteFixedVersionDetailResponse>("Snapshot changed. Refresh and try again.");
-        if (action == "ARCHIVE")
+        var source = await LockVersionAsync(version, ct);
+        if (source == null)
+            return ServiceResult<RemoteFixedVersionDetailResponse>.Failure("Version not found.", ErrorCodes.NotFound);
+        if (!source.IsActive || source.ContentHash != request.ExpectedContentHash)
+            return Conflict<RemoteFixedVersionDetailResponse>("Bản đang áp dụng đã thay đổi. Hãy tải lại.");
+
+        var error = ValidateDraftSnapshot(request.SnapshotJson, source.MapId, source.Difficulty, out var snapshot)
+            ?? ValidateActivationSnapshot(snapshot, source.MapId);
+        if (error != null) return Invalid<RemoteFixedVersionDetailResponse>(error);
+
+        var hash = RemoteFixedBalanceContract.ComputeHash(snapshot);
+        if (hash == source.ContentHash)
+            return ServiceResult<RemoteFixedVersionDetailResponse>.Success(await ToDetailAsync(source, ct));
+
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        var revision = new RemoteFixedBalanceVersion
         {
-            if (target.IsActive || !target.HasBeenActivated)
-                return Conflict<RemoteFixedVersionDetailResponse>("Only an inactive published version can be archived.");
-            if (target.IsArchived)
-                return ServiceResult<RemoteFixedVersionDetailResponse>.Success(await ToDetailAsync(target, ct));
-            target.IsArchived = true;
+            Version = $"cfg-{now:yyyyMMddHHmmss}-{Guid.NewGuid():N}",
+            MapId = source.MapId, Difficulty = source.Difficulty, ProtocolVersion = source.ProtocolVersion,
+            SnapshotJson = snapshot, ContentHash = hash, IsActive = true, HasBeenActivated = true, CreatedAtUtc = now
+        };
+        await DeactivateAsync(source, ct);
+        db.RemoteFixedBalanceVersions.Add(revision);
+        db.RemoteFixedBalanceAuditEntries.Add(Audit("ACTIVATE", revision, adminUserId, source.Version, revision.Version,
+            "Cập nhật cấu hình cho trận mới", now));
+        await db.SaveChangesAsync(ct);
+        var detail = await ToDetailAsync(revision, ct);
+        await transaction.CommitAsync(ct);
+        return ServiceResult<RemoteFixedVersionDetailResponse>.Success(detail);
+    }
+
+    public async Task<ServiceResult<RemoteFixedActivationResponse>> RollbackVersionAsync(
+        Guid adminUserId, string version, RollbackRemoteFixedVersionRequest request, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var active = await LockVersionAsync(version, ct);
+        if (active == null)
+            return ServiceResult<RemoteFixedActivationResponse>.Failure("Version not found.", ErrorCodes.NotFound);
+        if (!active.IsActive || active.ContentHash != request.ExpectedContentHash)
+            return Conflict<RemoteFixedActivationResponse>("Bản đang áp dụng đã thay đổi. Hãy tải lại.");
+
+        var last = await LastActivationAsync(active, ct);
+        if (last == null || last.PreviousVersion != request.ExpectedPreviousVersion)
+            return Conflict<RemoteFixedActivationResponse>("Bản trước đó đã thay đổi hoặc không còn khả dụng. Hãy tải lại.");
+
+        RemoteFixedBalanceVersion? previous = null;
+        if (last.PreviousVersion != null)
+        {
+            previous = await db.RemoteFixedBalanceVersions.SingleOrDefaultAsync(item =>
+                item.Version == last.PreviousVersion && item.MapId == active.MapId &&
+                item.Difficulty == active.Difficulty && item.ProtocolVersion == active.ProtocolVersion, ct);
+            if (previous == null)
+                return Conflict<RemoteFixedActivationResponse>("Không còn tìm thấy bản áp dụng trước đó.");
+            var error = ValidateStoredSnapshot(previous) ?? ValidateActivationSnapshot(previous.SnapshotJson, previous.MapId);
+            if (error != null) return Invalid<RemoteFixedActivationResponse>(error);
+        }
+
+        await DeactivateAsync(active, ct);
+        if (previous != null)
+        {
+            previous.IsActive = true;
+            previous.HasBeenActivated = true;
+            previous.IsArchived = false;
+        }
+        var reason = string.IsNullOrWhiteSpace(request.Reason) ? "Quay lại bản trước cho trận mới" : request.Reason.Trim();
+        db.RemoteFixedBalanceAuditEntries.Add(Audit("ROLLBACK", active, adminUserId, active.Version, previous?.Version,
+            reason, timeProvider.GetUtcNow().UtcDateTime));
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return ServiceResult<RemoteFixedActivationResponse>.Success(new()
+        {
+            PreviousActiveVersion = active.Version, ActiveVersion = previous?.Version, Changed = true
+        });
+    }
+
+    private async Task<ServiceResult<RemoteFixedVersionDetailResponse>> ChangeDraftAsync(
+        Guid adminUserId, string version, string expectedHash, string? snapshotJson, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var target = await LockVersionAsync(version, ct);
+        if (target == null)
+            return ServiceResult<RemoteFixedVersionDetailResponse>.Failure("Version not found.", ErrorCodes.NotFound);
+        if (target.IsActive || target.HasBeenActivated || target.IsArchived ||
+            await db.MatchAuthorityBindings.AnyAsync(x => x.BalanceVersion == version || x.SalvageRulesVersion == version, ct))
+            return Conflict<RemoteFixedVersionDetailResponse>("Chỉ có thể sửa hoặc xóa bản nháp chưa từng áp dụng.");
+        if (!string.Equals(target.ContentHash, expectedHash, StringComparison.Ordinal))
+            return Conflict<RemoteFixedVersionDetailResponse>("Bản nháp đã thay đổi. Hãy tải lại trang.");
+
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        if (snapshotJson == null)
+        {
+            db.RemoteFixedBalanceVersions.Remove(target);
+            db.RemoteFixedBalanceAuditEntries.Add(Audit("DELETE", target, adminUserId, version, null, "Draft deleted", now));
         }
         else
         {
-            if (target.IsActive || target.HasBeenActivated || target.IsArchived ||
-                await db.MatchAuthorityBindings.AnyAsync(x =>
-                    x.BalanceVersion == target.Version || x.SalvageRulesVersion == target.Version, ct))
-                return Conflict<RemoteFixedVersionDetailResponse>("The configuration is published or pinned.");
-            if (action == "DELETE") db.RemoteFixedBalanceVersions.Remove(target);
-            else
-            {
-                var replacement = ValidateDraftSnapshot(target.MapId, snapshot, out var error);
-                if (replacement == null) return Invalid<RemoteFixedVersionDetailResponse>(error!);
-                target.SnapshotJson = replacement;
-                target.ContentHash = RemoteFixedBalanceContract.ComputeHash(replacement);
-            }
+            var error = ValidateDraftSnapshot(snapshotJson, target.MapId, target.Difficulty, out var snapshot);
+            if (error != null) return Invalid<RemoteFixedVersionDetailResponse>(error);
+            target.SnapshotJson = snapshot;
+            target.ContentHash = RemoteFixedBalanceContract.ComputeHash(snapshot);
+            db.RemoteFixedBalanceAuditEntries.Add(Audit("UPDATE", target, adminUserId, version, version, "Draft updated", now));
         }
 
-        db.RemoteFixedBalanceAuditEntries.Add(Audit(action, target, adminUserId, target.Version,
-            action == "DELETE" ? null : target.Version, reason, timeProvider.GetUtcNow().UtcDateTime));
-        try
+        await db.SaveChangesAsync(ct);
+        var detail = await ToDetailAsync(target, ct);
+        await transaction.CommitAsync(ct);
+        return ServiceResult<RemoteFixedVersionDetailResponse>.Success(detail);
+    }
+
+    private string? ValidateDraftSnapshot(string json, string map, string difficulty, out string snapshot)
+    {
+        snapshot = json;
+        if (MatchContentCatalog.IsSalvage(map))
         {
-            await db.SaveChangesAsync(ct);
-            var detail = await ToDetailAsync(target, ct);
-            await transaction.CommitAsync(ct);
-            return ServiceResult<RemoteFixedVersionDetailResponse>.Success(detail);
+            var rules = SalvageRunRules.Read(json);
+            if (rules == null || difficulty != "NORMAL") return "Invalid gameplay balance snapshot for this map.";
+            rules.FixedProgression = true;
+            snapshot = rules.Serialize();
         }
-        catch (DbUpdateException ex) when (ex.InnerException is PostgresException pg &&
-            (pg.SqlState == PostgresErrorCodes.ForeignKeyViolation || pg.MessageText == "REMOTE_FIXED_VERSION_IMMUTABLE"))
-        {
-            return Conflict<RemoteFixedVersionDetailResponse>("The configuration became immutable. Refresh and try again.");
-        }
+        else if (!RemoteFixedBalanceContract.IsValidSnapshot(json, map, allowRetiredFields: false))
+            return "Invalid gameplay balance snapshot for this map.";
+        else if (RemoteFixedBalanceContract.GameVersion(json) is { } build && !settings.Value.RemoteFixedGameVersions.Contains(build))
+            return "Unity build is outside the registered compatibility list.";
+        return null;
     }
 
     public async Task<ServiceResult<AdminPagedResponse<RemoteFixedAuditResponse>>> GetHistoryAsync(
@@ -186,35 +262,30 @@ public sealed partial class RemoteFixedBalanceAdminService(
         ServiceResult<RemoteFixedStatusResponse>.Success(new()
         {
             RemoteFixedEnabled = settings.Value.EnableRemoteFixed,
-            GameplayTestEnabled = settings.Value.EnableRemoteFixedGameplayTest,
+            GameplayTestEnabled = settings.Value.EnableRemoteFixed,
             MatchDataPolicy = RemoteFixedBalanceContract.Standard,
             ProtocolVersion = RemoteFixedBalanceContract.ProtocolVersion,
             SupportedMaps = Maps
         });
 
     private async Task<ServiceResult<RemoteFixedActivationResponse>> ChangeActivationAsync(
-        Guid adminUserId, string version, ChangeRemoteFixedActivationRequest request, bool activate, CancellationToken ct)
+        Guid adminUserId, string version, ChangeRemoteFixedActivationRequest request, bool activate, CancellationToken ct,
+        bool archive = false)
     {
         var reason = request.Reason.Trim();
         if (reason.Length is < 1 or > 500) return Invalid<RemoteFixedActivationResponse>("Reason is required and must not exceed 500 characters.");
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var target = await FindForChangeAsync(version, ct);
+        var target = await LockVersionAsync(version, ct);
         if (target == null) return ServiceResult<RemoteFixedActivationResponse>.Failure("Remote Fixed version not found.", ErrorCodes.NotFound);
-        if (activate && target.IsArchived)
-            return Conflict<RemoteFixedActivationResponse>("Archived versions cannot be activated.");
-        if (request.ExpectedContentHash is { Length: > 0 } expectedHash && expectedHash != target.ContentHash)
-            return Conflict<RemoteFixedActivationResponse>("Snapshot changed. Refresh and try again.");
-        var salvage = target.ProtocolVersion == SalvageRunRules.Protocol && MatchContentCatalog.IsSalvage(target.MapId);
-        if ((salvage ? SalvageRunRules.Read(target.SnapshotJson) == null
-                : !RemoteFixedBalanceContract.IsValidSnapshot(target.SnapshotJson, target.MapId)) ||
-            !string.Equals(RemoteFixedBalanceContract.ComputeHash(target.SnapshotJson), target.ContentHash, StringComparison.Ordinal))
-            return Invalid<RemoteFixedActivationResponse>("Stored snapshot or hash is invalid.");
-        if (activate && !salvage && RemoteFixedBalanceContract.UsesGameplayTuning(target.SnapshotJson) &&
-            !settings.Value.EnableRemoteFixedGameplayTest)
-            return Invalid<RemoteFixedActivationResponse>("RFB-2 activation requires an enabled gameplay test environment.");
-        if (activate && !salvage && RemoteFixedBalanceContract.GameVersion(target.SnapshotJson) is { } build &&
-            !settings.Value.RemoteFixedGameVersions.Contains(build))
-            return Invalid<RemoteFixedActivationResponse>("Unity build is outside the registered compatibility list.");
+        if (request.ExpectedContentHash != null && !string.Equals(target.ContentHash, request.ExpectedContentHash, StringComparison.Ordinal))
+            return Conflict<RemoteFixedActivationResponse>("Cấu hình đã thay đổi. Hãy tải lại trang.");
+        if (activate && target.IsArchived && !request.RestoreArchived)
+            return Conflict<RemoteFixedActivationResponse>("Confirm restoration of the archived version.");
+        if (archive && !target.HasBeenActivated && !target.IsActive)
+            return Conflict<RemoteFixedActivationResponse>("Bản chưa từng kích hoạt có thể được xóa như bản nháp.");
+        var error = archive ? null : ValidateStoredSnapshot(target);
+        if (activate) error ??= ValidateActivationSnapshot(target.SnapshotJson, target.MapId);
+        if (error != null) return Invalid<RemoteFixedActivationResponse>(error);
 
         var active = await db.RemoteFixedBalanceVersions.SingleOrDefaultAsync(x =>
             x.MapId == target.MapId && x.Difficulty == target.Difficulty &&
@@ -225,65 +296,78 @@ public sealed partial class RemoteFixedBalanceAdminService(
 
         if (activate && active?.Version == target.Version)
             return ServiceResult<RemoteFixedActivationResponse>.Success(new() { PreviousActiveVersion = target.Version, ActiveVersion = target.Version, Changed = false });
-        if (!activate && active?.Version != target.Version)
+        if (!activate && !archive && active?.Version != target.Version)
             return Conflict<RemoteFixedActivationResponse>("Only the active version can be deactivated.");
 
         var previous = active?.Version;
-        if (active != null)
-        {
-            active.IsActive = false;
-            await db.SaveChangesAsync(ct);
-        }
+        if (archive && target.IsArchived)
+            return ServiceResult<RemoteFixedActivationResponse>.Success(new() { PreviousActiveVersion = previous, ActiveVersion = previous, Changed = false });
+        if (active != null && (activate || active.Version == target.Version))
+            await DeactivateAsync(active, ct);
         if (activate)
         {
             target.IsActive = true;
             target.HasBeenActivated = true;
+            target.IsArchived = false;
             await db.SaveChangesAsync(ct);
         }
+        if (archive) target.IsArchived = true;
         var now = timeProvider.GetUtcNow().UtcDateTime;
-        db.RemoteFixedBalanceAuditEntries.Add(Audit(activate ? "ACTIVATE" : "DEACTIVATE", target, adminUserId,
-            previous, activate ? target.Version : null, reason, now));
+        db.RemoteFixedBalanceAuditEntries.Add(Audit(archive ? "ARCHIVE" : activate ? "ACTIVATE" : "DEACTIVATE",
+            target, adminUserId, previous, activate || archive ? target.Version : null, reason, now));
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return ServiceResult<RemoteFixedActivationResponse>.Success(new()
         {
-            PreviousActiveVersion = previous, ActiveVersion = activate ? target.Version : null, Changed = true
+            PreviousActiveVersion = previous,
+            ActiveVersion = activate ? target.Version : active?.IsActive == true ? active.Version : null,
+            Changed = true
         });
     }
 
-    private async Task<RemoteFixedBalanceVersion?> FindForChangeAsync(string version, CancellationToken ct)
+    private async Task DeactivateAsync(RemoteFixedBalanceVersion active, CancellationToken ct)
     {
-        var target = await db.RemoteFixedBalanceVersions.SingleOrDefaultAsync(x => x.Version == version, ct);
-        if (target != null && db.Database.IsNpgsql())
-        {
-            var scope = target.MapId + "\n" + target.Difficulty + "\n" + target.ProtocolVersion;
-            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({scope}, 0))", ct);
-            await db.Entry(target).ReloadAsync(ct);
-            if (db.Entry(target).State == EntityState.Detached) return null;
-        }
-        return target;
+        active.IsActive = false;
+        active.HasBeenActivated = true;
+        await db.SaveChangesAsync(ct);
     }
 
-    private string? ValidateDraftSnapshot(string map, string? snapshot, out string? error)
+    private static string? ValidateStoredSnapshot(RemoteFixedBalanceVersion target)
     {
-        error = "Invalid gameplay balance snapshot for this map.";
-        if (MatchContentCatalog.IsSalvage(map))
-        {
-            var rules = SalvageRunRules.Read(snapshot);
-            if (rules == null) return null;
-            rules.FixedProgression = true;
-            error = null;
-            return rules.Serialize();
-        }
-        if (snapshot == null || !RemoteFixedBalanceContract.IsValidSnapshot(snapshot, map, allowRetiredFields: false))
-            return null;
-        if (RemoteFixedBalanceContract.GameVersion(snapshot) is { } build && !settings.Value.RemoteFixedGameVersions.Contains(build))
-        {
-            error = "Unity build is outside the registered compatibility list.";
-            return null;
-        }
-        error = null;
-        return snapshot;
+        var valid = MatchContentCatalog.IsSalvage(target.MapId) && target.ProtocolVersion == SalvageRunRules.Protocol
+            ? SalvageRunRules.Read(target.SnapshotJson) != null
+            : RemoteFixedBalanceContract.IsValidSnapshot(target.SnapshotJson, target.MapId);
+        return valid && RemoteFixedBalanceContract.ComputeHash(target.SnapshotJson) == target.ContentHash
+            ? null : "Stored snapshot or hash is invalid.";
+    }
+
+    private string? ValidateActivationSnapshot(string snapshot, string map)
+    {
+        if (MatchContentCatalog.IsSalvage(map)) return null;
+        return RemoteFixedBalanceContract.GameVersion(snapshot) is { } build && !settings.Value.RemoteFixedGameVersions.Contains(build)
+            ? "Unity build is outside the registered compatibility list." : null;
+    }
+
+    private Task<RemoteFixedBalanceAuditEntry?> LastActivationAsync(RemoteFixedBalanceVersion active, CancellationToken ct) =>
+        db.RemoteFixedBalanceAuditEntries.AsNoTracking().Where(entry => entry.TargetVersion == active.Version &&
+            entry.MapId == active.MapId && entry.Difficulty == active.Difficulty && entry.ProtocolVersion == active.ProtocolVersion &&
+            (entry.Action == "ACTIVATE" || entry.Action == "ROLLBACK"))
+            .OrderByDescending(entry => entry.CreatedAtUtc).ThenByDescending(entry => entry.Id).FirstOrDefaultAsync(ct);
+
+    private async Task<RemoteFixedBalanceVersion?> LockVersionAsync(string version, CancellationToken ct)
+    {
+        var original = await db.RemoteFixedBalanceVersions.AsNoTracking().SingleOrDefaultAsync(x => x.Version == version, ct);
+        if (original == null) return null;
+        var scope = (original.MapId, original.Difficulty, original.ProtocolVersion, original.CreatedAtUtc);
+        if (db.Database.IsNpgsql())
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_xact_lock(hashtextextended({scope.MapId + "\n" + scope.Difficulty + "\n" + scope.ProtocolVersion}, 0))", ct);
+        var target = db.RemoteFixedBalanceVersions.Local.FirstOrDefault(x => x.Version == version) ??
+            db.RemoteFixedBalanceVersions.Attach(original).Entity;
+        var entry = db.Entry(target);
+        await entry.ReloadAsync(ct);
+        return entry.State == EntityState.Detached ||
+            scope != (target.MapId, target.Difficulty, target.ProtocolVersion, target.CreatedAtUtc) ? null : target;
     }
 
     private static string? ValidateQuery(RemoteFixedVersionsQuery query, out string? map, out string? difficulty)
@@ -311,8 +395,8 @@ public sealed partial class RemoteFixedBalanceAdminService(
     private static RemoteFixedVersionResponse ToResponse(RemoteFixedBalanceVersion x) => new()
     {
         Version = x.Version, MapId = x.MapId, Difficulty = x.Difficulty, ProtocolVersion = x.ProtocolVersion,
-        ContentHash = x.ContentHash, IsActive = x.IsActive, CreatedAtUtc = x.CreatedAtUtc,
-        HasBeenActivated = x.HasBeenActivated, IsArchived = x.IsArchived
+        ContentHash = x.ContentHash, IsActive = x.IsActive, HasBeenActivated = x.HasBeenActivated || x.IsActive,
+        IsArchived = x.IsArchived, CreatedAtUtc = x.CreatedAtUtc
     };
 
     private async Task<RemoteFixedVersionDetailResponse> ToDetailAsync(RemoteFixedBalanceVersion x, CancellationToken ct)
@@ -321,12 +405,14 @@ public sealed partial class RemoteFixedBalanceAdminService(
             .Where(item => item.MapId == x.MapId && item.Difficulty == x.Difficulty &&
                 item.ProtocolVersion == x.ProtocolVersion && item.IsActive)
             .Select(item => item.Version).SingleOrDefaultAsync(ct);
+        var previous = x.IsActive && activeVersion == x.Version ? await LastActivationAsync(x, ct) : null;
         return new RemoteFixedVersionDetailResponse
         {
             Version = x.Version, MapId = x.MapId, Difficulty = x.Difficulty, ProtocolVersion = x.ProtocolVersion,
-            ContentHash = x.ContentHash, IsActive = x.IsActive, CreatedAtUtc = x.CreatedAtUtc,
-            HasBeenActivated = x.HasBeenActivated, IsArchived = x.IsArchived,
-            SnapshotJson = x.SnapshotJson, ActiveVersion = activeVersion
+            ContentHash = x.ContentHash, IsActive = x.IsActive, HasBeenActivated = x.HasBeenActivated || x.IsActive,
+            IsArchived = x.IsArchived, CreatedAtUtc = x.CreatedAtUtc,
+            SnapshotJson = x.SnapshotJson, ActiveVersion = activeVersion,
+            CanRollback = previous != null, PreviousActiveVersion = previous?.PreviousVersion
         };
     }
 

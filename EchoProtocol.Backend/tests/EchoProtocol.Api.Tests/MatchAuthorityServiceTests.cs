@@ -545,6 +545,7 @@ public sealed class MatchAuthorityServiceTests
         var request = V2Request("AUTO");
         request.PrepareBalance = true;
         request.SupportsGameplayTuning = true;
+        request.SupportsStandardRfb2 = true;
         request.SupportsRelativeAdaptiveV02 = supportsRelative;
         request.GameVersion = "different-build";
         Assert.False((await service.StartV2Async(host, matchId, request, CancellationToken.None)).IsSuccess);
@@ -552,7 +553,7 @@ public sealed class MatchAuthorityServiceTests
         var prepared = await service.StartV2Async(host, matchId, request, CancellationToken.None);
         Assert.True(prepared.IsSuccess, prepared.Message);
         Assert.Equal(mode, prepared.Data!.ResolutionMode);
-        Assert.Equal("TEST_ONLY", prepared.Data.MatchDataPolicy);
+        Assert.Equal("STANDARD", prepared.Data.MatchDataPolicy);
         var pinnedPolicy = mode == "ADAPTIVE" ? "AED_ADMIN_TEST" : null;
         Assert.Equal(pinnedPolicy, db.MatchAuthorityBindings.Single(x => x.MatchId == matchId).AdaptivePolicyConfigVersion);
         db.AdaptiveConfigurationVersions.Add(new AdaptiveConfigurationVersion
@@ -569,7 +570,7 @@ public sealed class MatchAuthorityServiceTests
         request.ResolutionMode = mode;
         var started = await service.StartV2Async(host, matchId, request, CancellationToken.None);
         Assert.True(started.IsSuccess, started.Message);
-        Assert.Equal("TEST_ONLY", started.Data!.MatchDataPolicy);
+        Assert.Equal("STANDARD", started.Data!.MatchDataPolicy);
     }
 
     [Theory]
@@ -580,10 +581,10 @@ public sealed class MatchAuthorityServiceTests
     [InlineData("AUTO", "0.1.0", false, true, true)]
     [InlineData("REMOTE_FIXED", "0.1.0", false, false, true)]
     public async Task UnavailableGameplayBalanceDoesNotBlockAutomaticMatch(
-        string source, string build, bool gameplayTestEnabled, bool succeeds, bool legacy = false)
+        string source, string build, bool supportsStandardRfb2, bool succeeds, bool legacy = false)
     {
         await using var db = CreateDb();
-        var service = CreateService(db, remoteEnabled: true, gameplayTestEnabled: gameplayTestEnabled);
+        var service = CreateService(db, remoteEnabled: true);
         var active = SeedBalance(db);
         active.SnapshotJson = RemoteFixedBalanceTests.ValidSnapshot.Replace("RFB-1", "RFB-2").TrimEnd()[..^1] +
             (legacy ? ""","gameplay":[{"key":"minionCapZone3","value":1}]}""" : ""","gameplay":[],"content":{"gameVersion":"0.1.0","mode":"EXPEDITION","monster":"STALKER","route":"DEFAULT_ROUTE"}}""");
@@ -596,6 +597,7 @@ public sealed class MatchAuthorityServiceTests
         request.PrepareBalance = succeeds;
         request.GameVersion = build;
         request.SupportsGameplayTuning = true;
+        request.SupportsStandardRfb2 = supportsStandardRfb2;
         var result = await service.StartV2Async(host, matchId, request, CancellationToken.None);
 
         Assert.Equal(succeeds, result.IsSuccess);
@@ -715,12 +717,13 @@ public sealed class MatchAuthorityServiceTests
         var matchId = await CreateBoundHostMatch(service, host, "purge-content");
         var request = V2Request("REMOTE_FIXED", map: "Scene_B");
         request.SupportsGameplayTuning = true;
+        request.SupportsStandardRfb2 = true;
         request.GameVersion = "wrong-build";
         Assert.False((await service.StartV2Async(host, matchId, request, CancellationToken.None)).IsSuccess);
         request.GameVersion = "0.1.0";
         var accepted = await service.StartV2Async(host, matchId, request, CancellationToken.None);
         Assert.True(accepted.IsSuccess, accepted.Message);
-        Assert.Equal("TEST_ONLY", accepted.Data!.MatchDataPolicy);
+        Assert.Equal("STANDARD", accepted.Data!.MatchDataPolicy);
     }
 
     [Fact]
@@ -2052,6 +2055,51 @@ public sealed class MatchAuthorityServiceTests
         Assert.True(bound.IsSuccess);
     }
 
+    [Theory]
+    [InlineData("SciFi", true)]
+    [InlineData("Scene_B", true)]
+    [InlineData("Salvage_SciFi", false)]
+    public async Task ScheduledMaintenanceBlocksAdmissionAndReopensAtTheEnd(string map, bool automatic)
+    {
+        await using var db = CreateDb();
+        var service = CreateService(db);
+        var host = Guid.NewGuid();
+        var matchId = await CreateBoundHostMatch(service, host, "maintenance-existing");
+        var announcement = new GameAnnouncement
+        {
+            Id = Guid.NewGuid(), BlocksNewMatches = true,
+            StartsAtUtc = Now.UtcDateTime, EndsAtUtc = Now.AddMinutes(10).UtcDateTime
+        };
+        db.GameAnnouncements.Add(announcement);
+        await db.SaveChangesAsync();
+
+        var newHost = Guid.NewGuid();
+        var reservation = new CreateRoomRequest(Guid.NewGuid(), "maintenance-new", "asia");
+        var rooms = new RoomSessionService(db);
+        announcement.StartsAtUtc = DateTime.UtcNow.AddMinutes(-1);
+        announcement.EndsAtUtc = DateTime.UtcNow.AddDays(1);
+        await db.SaveChangesAsync();
+        Assert.Equal(ErrorCodes.MatchAdmissionPaused, (await rooms.CreateAsync(newHost, reservation, default)).ErrorCode);
+        announcement.StartsAtUtc = Now.UtcDateTime;
+        announcement.EndsAtUtc = Now.AddMinutes(10).UtcDateTime;
+        await db.SaveChangesAsync();
+
+        var request = V2Request("AUTO", map: map);
+        request.GameVersion = MatchAuthoritySettings.CurrentGameVersion;
+        request.PrepareBalance = true;
+        var start = new StartMatchAuthorityRequest { MapId = map, Difficulty = "NORMAL", SupportsSalvageDaily = true };
+        var blocked = automatic ? await service.StartV2Async(host, matchId, request, default)
+            : await service.StartAsync(host, matchId, default, start);
+        Assert.Equal(ErrorCodes.MatchAdmissionPaused, blocked.ErrorCode);
+
+        announcement.EndsAtUtc = Now.UtcDateTime;
+        announcement.StartsAtUtc = Now.AddMinutes(-10).UtcDateTime;
+        await db.SaveChangesAsync();
+        var resumed = automatic ? await service.StartV2Async(host, matchId, request, default)
+            : await service.StartAsync(host, matchId, default, start);
+        Assert.True(resumed.IsSuccess, resumed.Message);
+    }
+
     private static AppDbContext CreateDb()
     {
         var options = new DbContextOptionsBuilder<AppDbContext>()
@@ -2071,8 +2119,7 @@ public sealed class MatchAuthorityServiceTests
             LeaseLifetimeSeconds = 45,
             TelemetryDelegationRetentionHours = 24,
             RemoteFixedGameVersions = ["0.1.0", MatchAuthoritySettings.CurrentGameVersion],
-            EnableRemoteFixed = remoteEnabled,
-            EnableRemoteFixedGameplayTest = gameplayTestEnabled ?? remoteEnabled
+            EnableRemoteFixed = remoteEnabled
         });
         return new MatchAuthorityService(
             db,

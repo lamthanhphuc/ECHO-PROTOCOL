@@ -1,6 +1,7 @@
 using EchoProtocol.Api.Common;
 using EchoProtocol.Api.Data;
 using EchoProtocol.Api.DTOs.Shop;
+using EchoProtocol.Api.Entities;
 using EchoProtocol.Api.Services.Interfaces;
 using Microsoft.EntityFrameworkCore;
 
@@ -13,16 +14,36 @@ public sealed class ShopCatalogService : IShopCatalogService
 
     private readonly AppDbContext _db;
 
-    public ShopCatalogService(AppDbContext db)
+    private readonly TimeProvider _clock;
+
+    public ShopCatalogService(AppDbContext db, TimeProvider? clock = null)
     {
         _db = db;
+        _clock = clock ?? TimeProvider.System;
     }
+
+    internal static (DateTime Start, DateTime End) RentalDay(DateTime utc)
+    {
+        var start = utc.AddHours(7).Date.AddHours(-7);
+        return (start, start.AddDays(1));
+    }
+
+    internal static IQueryable<PurchaseTransaction> DailyRentalPurchases(AppDbContext db, DateTime start, DateTime end) =>
+        db.PurchaseTransactions.Where(x => x.ExpiresAtUtc != null && x.CreatedAtUtc >= start && x.CreatedAtUtc < end);
+
+    internal static IQueryable<ShopPromotion> ActivePromotions(AppDbContext db, DateTime now) =>
+        db.ShopPromotions.AsNoTracking().Where(x => x.StartsAtUtc <= now && x.EndsAtUtc > now);
+
+    internal static IQueryable<ShopItem> OnSale(IQueryable<ShopItem> items, DateTime now) => items.Where(item =>
+        item.IsActive && (item.SaleStartsAtUtc == null || item.SaleStartsAtUtc <= now) &&
+        (item.SaleEndsAtUtc == null || item.SaleEndsAtUtc > now));
 
     public async Task<ServiceResult<ShopCatalogResponse>> GetItemsAsync(
         string? category,
         int page,
         int pageSize,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Guid? itemId = null)
     {
         if (page < 1 || pageSize is < 1 or > MaximumPageSize)
         {
@@ -49,8 +70,8 @@ public sealed class ShopCatalogService : IShopCatalogService
                 ErrorCodes.ValidationError);
         }
 
-        var query = _db.ShopItems.AsNoTracking().Where(item =>
-            item.IsActive &&
+        var now = _clock.GetUtcNow().UtcDateTime;
+        var query = OnSale(_db.ShopItems.AsNoTracking(), now).Where(item =>
             (item.Category == ShopItemCategories.Character ||
              item.Category == ShopItemCategories.TeamTool ||
              item.Category == ShopItemCategories.Pet ||
@@ -61,6 +82,7 @@ public sealed class ShopCatalogService : IShopCatalogService
             query = query.Where(item => item.Category == normalizedCategory);
         }
 
+        if (itemId.HasValue) query = query.Where(item => item.ItemId == itemId.Value);
         var totalItems = await query.CountAsync(cancellationToken);
         var items = await query
             .OrderBy(item => item.ItemName)
@@ -79,12 +101,50 @@ public sealed class ShopCatalogService : IShopCatalogService
             })
             .ToArrayAsync(cancellationToken);
 
+        var ids = items.Select(x => x.ItemId).ToArray();
+        var promotionWindows = await _db.ShopPromotions.AsNoTracking().Where(x => ids.Contains(x.ShopItemId) && x.EndsAtUtc > now)
+            .ToArrayAsync(cancellationToken);
+        var promotions = promotionWindows.Where(x => x.StartsAtUtc <= now).ToDictionary(x => x.ShopItemId);
+        var batches = (await _db.ShopSaleBatches.AsNoTracking().Where(x => ids.Contains(x.ShopItemId))
+            .OrderBy(x => x.StartsAtUtc).ToArrayAsync(cancellationToken)).ToLookup(x => x.ShopItemId);
+        var limits = await _db.ShopItems.AsNoTracking().Where(x => ids.Contains(x.ItemId) && x.DailyRentalLimit != null)
+            .Select(x => new { x.ItemId, Limit = x.DailyRentalLimit!.Value }).ToDictionaryAsync(x => x.ItemId, x => x.Limit, cancellationToken);
+        var (start, end) = RentalDay(now);
+        var soldToday = limits.Count == 0 ? new Dictionary<Guid, int>()
+            : await DailyRentalPurchases(_db, start, end).Where(x => ids.Contains(x.ShopItemId))
+                .GroupBy(x => x.ShopItemId).Select(g => new { ItemId = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(x => x.ItemId, x => x.Count, cancellationToken);
+        foreach (var item in items)
+        {
+            item.ParentItemId = ShopCatalogSeeder.ParentItemId(item.ItemId);
+            if (promotions.TryGetValue(item.ItemId, out var promo) && promo.Price < item.Price)
+            {
+                item.Promotion = new(promo.Id, item.Price, promo.Price, promo.StartsAtUtc, promo.EndsAtUtc);
+                item.Price = promo.Price;
+            }
+            if (limits.TryGetValue(item.ItemId, out var limit))
+            {
+                var sold = soldToday.GetValueOrDefault(item.ItemId);
+                item.DailyRental = new(limit, sold, Math.Max(0, limit - sold), end);
+            }
+            var batch = ShopSaleBatch.OfferAt(batches[item.ItemId], now);
+            if (batch != null)
+                item.SaleBatch = new(batch.Id, batch.Quantity, batch.SoldCount, batch.Quantity - batch.SoldCount,
+                    batch.StartsAtUtc, batch.EffectiveEnd, batch.StateAt(now));
+        }
+
+        var refreshAt = promotionWindows.SelectMany(x => new[] { x.StartsAtUtc, x.EndsAtUtc })
+            .Concat(batches.SelectMany(group => group.Where(x => x.EffectiveEnd > now)
+                .SelectMany(x => new[] { x.StartsAtUtc, x.EffectiveEnd })))
+            .Concat(limits.Count > 0 ? new[] { end } : [])
+            .Where(x => x > now).Select(x => (DateTime?)x).Min();
         return ServiceResult<ShopCatalogResponse>.Success(new ShopCatalogResponse
         {
             Items = items,
             Page = page,
             PageSize = pageSize,
             TotalItems = totalItems,
+            RefreshAtUtc = refreshAt,
             TotalPages = totalItems == 0
                 ? 0
                 : (int)Math.Ceiling(totalItems / (double)pageSize)

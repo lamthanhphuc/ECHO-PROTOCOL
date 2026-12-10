@@ -67,7 +67,7 @@ public sealed partial class EconomyAdminService
                     UnlockedAtUtc = grant.ProcessedAtUtc, Price = price, PriceWasSnapshotted = item.Price > 0,
                     WalletAtUnlock = reward.BalanceAfter,
                     AffordabilityRatio = price > 0 ? (decimal?)reward.BalanceAfter / price : null,
-                    ExternalFundsBeforeUnlock = ownLedger.Any(t => t.Type is WalletTransactionType.ADMIN_GRANT or WalletTransactionType.PAYMENT_FULFILLMENT),
+                    ExternalFundsBeforeUnlock = ownLedger.Any(t => t.Type is WalletTransactionType.ADMIN_GRANT or WalletTransactionType.PAYMENT_FULFILLMENT or WalletTransactionType.EVENT_GIFT),
                     AdminExperienceBeforeUnlock = adminExperience,
                     HistoryComplete = historyComplete,
                     MinutesToUnlock = historyComplete && !adminExperience && !adminXpTruncated ? (decimal?)grantHistory[grant.UserId].Where(g =>

@@ -13,8 +13,14 @@ public sealed class InventoryItemResponse
     public Guid ItemId { get; init; }
     public string ItemName { get; init; } = string.Empty;
     public string Category { get; init; } = string.Empty;
+    public Guid? ParentItemId { get; set; }
     public string AssetReference { get; init; } = string.Empty;
     public InventoryAcquisitionSource Source { get; init; }
     public Guid? PurchaseId { get; init; }
+    public Guid? WalletTransactionId { get; init; }
+    public int? PricePaid { get; init; }
+    public Guid? PaymentOrderId { get; init; }
     public DateTime AcquiredAtUtc { get; init; }
+    public DateTime? ExpiresAtUtc { get; init; }
+    public bool IsUsable { get; init; }
 }

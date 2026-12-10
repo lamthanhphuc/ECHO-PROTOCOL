@@ -50,6 +50,9 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
                 ErrorCodes.AccountAlreadyInActiveMatch);
         }
 
+        if (await GameAnnouncementService.IsMatchAdmissionPausedAsync(_db, UtcNow(), cancellationToken))
+            return Failure<MatchAuthorityResponse>(GameAnnouncementService.MatchAdmissionPausedMessage, ErrorCodes.MatchAdmissionPaused);
+
         var sessionName = request.FusionSessionName.Trim();
         if (await _db.RoomSessions.AsNoTracking().AnyAsync(room => room.FusionSessionName == sessionName, cancellationToken))
             return Failure<MatchAuthorityResponse>("Fusion session is managed by RoomSession", ErrorCodes.MatchSessionConflict);
@@ -471,8 +474,13 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
             return Failure<MatchPlayerEntitlementsResponse>(
                 "Player is not bound to this match", ErrorCodes.MatchPlayerBindingConflict);
 
+        var cutoff = match.Status == MatchAuthorityStatus.InMatch ? match.StartedAtUtc ?? UtcNow() : UtcNow();
         var itemIds = await _db.InventoryItems.AsNoTracking()
-            .Where(item => item.UserId == player.UserId)
+            .Where(item => item.UserId == player.UserId &&
+                (item.ExpiresAtUtc == null || item.AcquiredAtUtc <= cutoff && item.ExpiresAtUtc > cutoff ||
+                 _db.PurchaseTransactions.Any(purchase => purchase.UserId == player.UserId &&
+                     purchase.ShopItemId == item.ShopItemId && purchase.CreatedAtUtc <= cutoff &&
+                     purchase.ExpiresAtUtc > cutoff)))
             .Select(item => item.ShopItemId)
             .ToArrayAsync(cancellationToken);
         return ServiceResult<MatchPlayerEntitlementsResponse>.Success(new MatchPlayerEntitlementsResponse
@@ -635,6 +643,9 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
             return ServiceResult<MatchAuthorityResponse>.Success(Map(match), "Match already started");
         }
 
+        if (await GameAnnouncementService.IsMatchAdmissionPausedAsync(_db, UtcNow(), cancellationToken))
+            return Failure<MatchAuthorityResponse>(GameAnnouncementService.MatchAdmissionPausedMessage, ErrorCodes.MatchAdmissionPaused);
+
         if (isV2 && protocol != RemoteFixedBalanceContract.ProtocolVersion)
             return Failure<MatchAuthorityResponse>(
                 "Unsupported balance protocol version", ErrorCodes.ValidationError);
@@ -686,12 +697,12 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
                     selected.ContentHash, StringComparison.Ordinal))
                 return Failure<MatchAuthorityResponse>("Remote Fixed Balance snapshot is invalid", ErrorCodes.BalanceSnapshotInvalid);
             var snapshotBuild = RemoteFixedBalanceContract.GameVersion(selected.SnapshotJson);
-            bool gameplayTestDisabled = !_settings.EnableRemoteFixedGameplayTest &&
-                RemoteFixedBalanceContract.UsesGameplayTuning(selected.SnapshotJson);
+            bool requiresStandardRfb2 = RemoteFixedBalanceContract.UsesGameplayTuning(selected.SnapshotJson)
+                && (v2Request is not { SupportsGameplayTuning: true, SupportsStandardRfb2: true });
             bool differentSupportedBuild = snapshotBuild is not null && snapshotBuild != buildVersion &&
                 (snapshotBuild == "0.1.0" || _settings.RemoteFixedGameVersions.Contains(snapshotBuild, StringComparer.Ordinal)) &&
                 _settings.RemoteFixedGameVersions.Contains(buildVersion!, StringComparer.Ordinal);
-            if (autoSource && (gameplayTestDisabled || differentSupportedBuild))
+            if (autoSource && (requiresStandardRfb2 || differentSupportedBuild))
             {
                 selected = null;
                 source = "LOCAL";
@@ -701,8 +712,8 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
         if (selected is not null)
         {
             if (RemoteFixedBalanceContract.UsesGameplayTuning(selected.SnapshotJson) &&
-                (!_settings.EnableRemoteFixedGameplayTest || v2Request?.SupportsGameplayTuning != true))
-                return Failure<MatchAuthorityResponse>("This balance version requires an enabled RFB-2 test environment and compatible build", ErrorCodes.BalanceSnapshotInvalid);
+                v2Request is not { SupportsGameplayTuning: true, SupportsStandardRfb2: true })
+                return Failure<MatchAuthorityResponse>("This balance version requires a game build with standard RFB-2 support", ErrorCodes.BalanceSnapshotInvalid);
             if ((prepare && !_settings.RemoteFixedGameVersions.Contains(buildVersion!, StringComparer.Ordinal)) ||
                 (RemoteFixedBalanceContract.GameVersion(selected.SnapshotJson) is { } build &&
                  (build != v2Request?.GameVersion || !_settings.RemoteFixedGameVersions.Contains(build))))
@@ -718,9 +729,8 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
             match.BalanceProtocolVersion = protocol;
             match.BalanceVersion = selected?.Version;
             match.BalanceHash = selected?.ContentHash;
-            match.MatchDataPolicy = selected is not null && RemoteFixedBalanceContract.UsesGameplayTuning(selected.SnapshotJson)
+            match.MatchDataPolicy = MatchContentCatalog.IsSalvage(mapId)
                 ? RemoteFixedBalanceContract.TestOnly : RemoteFixedBalanceContract.Standard;
-            if (MatchContentCatalog.IsSalvage(mapId)) match.MatchDataPolicy = RemoteFixedBalanceContract.TestOnly;
         }
         match.MatchPurpose ??= practice ? MatchEligibility.Practice
             : match.MatchDataPolicy == RemoteFixedBalanceContract.TestOnly && !MatchContentCatalog.IsSalvage(mapId)

@@ -30,7 +30,7 @@ public sealed class AdminController(
     {
         var path = settings.Value.UnityBalanceDefaultsManifestPath;
         if (string.IsNullOrWhiteSpace(path))
-            return Ok(ApiResponse<object>.Ok(new { available = false }));
+            path = Path.Combine(AppContext.BaseDirectory, "Content", "UnityBalanceDefaults.json");
         try
         {
             await using var stream = System.IO.File.OpenRead(path);
@@ -67,6 +67,15 @@ public sealed class AdminController(
     public Task<IActionResult> Economy([FromServices] EconomyAdminService economy, CancellationToken ct) =>
         WithAdmin(id => economy.GetAsync(id, ct), ct);
 
+    [HttpGet("users/{userId:guid}/inventory")]
+    public Task<IActionResult> UserInventory(Guid userId, [FromServices] EconomyAdminService economy, CancellationToken ct) =>
+        Execute(() => economy.GetUserInventoryAsync(userId, ct), ct);
+
+    [HttpPost("users/{userId:guid}/inventory")]
+    public Task<IActionResult> ChangeUserInventory(Guid userId, ChangeInventoryGrant request,
+        [FromServices] EconomyAdminService economy, CancellationToken ct) =>
+        WithAdmin(id => economy.ChangeInventoryGrantAsync(id, userId, request, ct), ct);
+
     [HttpGet("users/{userId:guid}/experience")]
     public Task<IActionResult> UserProgression(Guid userId, CancellationToken ct) =>
         Execute(() => service.GetProgressionAsync(userId, ct), ct);
@@ -78,6 +87,62 @@ public sealed class AdminController(
     [HttpPost("economy/rewards")]
     public Task<IActionResult> SaveRewards(Entities.RewardConfiguration request, [FromServices] EconomyAdminService economy, CancellationToken ct) =>
         WithAdmin(id => economy.SaveRewardsAsync(id, request, ct), ct);
+
+    [HttpPost("economy/tool-rentals")]
+    public Task<IActionResult> UpdateToolRental(UpdateToolRental request, [FromServices] EconomyAdminService economy, CancellationToken ct) =>
+        WithAdmin(id => economy.UpdateToolRentalAsync(id, request, ct), ct);
+
+    [HttpGet("announcements")]
+    public Task<IActionResult> Announcements([FromServices] GameAnnouncementService announcements, CancellationToken ct) =>
+        Execute(() => announcements.GetAdminAsync(ct), ct);
+
+    [HttpPost("announcements")]
+    public Task<IActionResult> CreateAnnouncement(SaveGameAnnouncement request, [FromServices] GameAnnouncementService announcements, CancellationToken ct) =>
+        WithAdmin(id => announcements.SaveAsync(null, id, request, ct), ct);
+
+    [HttpPost("announcements/{announcementId:guid}")]
+    public Task<IActionResult> UpdateAnnouncement(Guid announcementId, SaveGameAnnouncement request,
+        [FromServices] GameAnnouncementService announcements, CancellationToken ct) =>
+        WithAdmin(id => announcements.SaveAsync(announcementId, id, request, ct), ct);
+
+    [HttpGet("shop-promotions")]
+    public Task<IActionResult> ShopPromotions([FromServices] EconomyAdminService economy, CancellationToken ct) =>
+        Execute(() => economy.GetPromotionsAsync(ct), ct);
+
+    [HttpPost("shop-promotions")]
+    public Task<IActionResult> CreateShopPromotion(SaveShopPromotion request, [FromServices] EconomyAdminService economy, CancellationToken ct) =>
+        WithAdmin(id => economy.SavePromotionAsync(null, id, request, ct), ct);
+
+    [HttpPost("shop-promotions/{promotionId:guid}")]
+    public Task<IActionResult> UpdateShopPromotion(Guid promotionId, SaveShopPromotion request,
+        [FromServices] EconomyAdminService economy, CancellationToken ct) =>
+        WithAdmin(id => economy.SavePromotionAsync(promotionId, id, request, ct), ct);
+
+    [HttpGet("event-gifts")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public Task<IActionResult> EventGifts([FromServices] EventGiftService gifts, CancellationToken ct) =>
+        Execute(() => gifts.GetAdminAsync(ct), ct);
+
+    [HttpPost("event-gifts")]
+    public Task<IActionResult> CreateEventGift(SaveEventGift request, [FromServices] EventGiftService gifts, CancellationToken ct) =>
+        WithAdmin(id => gifts.SaveAsync(null, id, request, ct), ct);
+
+    [HttpPost("event-gifts/{eventId:guid}")]
+    public Task<IActionResult> UpdateEventGift(Guid eventId, SaveEventGift request, [FromServices] EventGiftService gifts, CancellationToken ct) =>
+        WithAdmin(id => gifts.SaveAsync(eventId, id, request, ct), ct);
+
+    [HttpPost("economy/sale-batches")]
+    public Task<IActionResult> CreateSaleBatch(CreateShopSaleBatch request, [FromServices] EconomyAdminService economy, CancellationToken ct) =>
+        WithAdmin(id => economy.CreateSaleBatchAsync(id, request, ct), ct);
+
+    [HttpPost("economy/sale-batches/{id:guid}/end")]
+    public Task<IActionResult> EndSaleBatch(Guid id, EndShopSaleBatch request, [FromServices] EconomyAdminService economy, CancellationToken ct) =>
+        WithAdmin(admin => economy.EndSaleBatchAsync(admin, id, request, ct), ct);
+
+    [HttpPost("economy/items/{itemId:guid}/availability")]
+    public Task<IActionResult> ChangeShopAvailability(Guid itemId, ChangeShopAvailability request,
+        [FromServices] EconomyAdminService economy, CancellationToken ct) =>
+        WithAdmin(id => economy.ChangeAvailabilityAsync(id, itemId, request, ct), ct);
 
     [HttpPost("economy/prices/apply")]
     public Task<IActionResult> ApplyPrice(ProposeShopPrice request, [FromServices] EconomyAdminService economy, CancellationToken ct) =>
@@ -160,20 +225,20 @@ public sealed class AdminController(
         [FromServices] RemoteFixedBalanceAdminService remoteFixed, CancellationToken ct) =>
         WithAdmin(adminId => remoteFixed.CreateVersionAsync(adminId, request, ct), ct);
 
-    [HttpPost("remote-fixed/versions/{version}/activate")]
-    public Task<IActionResult> ActivateRemoteFixedVersion(string version, [FromBody] ChangeRemoteFixedActivationRequest request,
-        [FromServices] RemoteFixedBalanceAdminService remoteFixed, CancellationToken ct) =>
-        WithAdmin(adminId => remoteFixed.ActivateVersionAsync(adminId, version, request, ct), ct);
-
-    [HttpPost("remote-fixed/versions/{version}/deactivate")]
-    public Task<IActionResult> DeactivateRemoteFixedVersion(string version, [FromBody] ChangeRemoteFixedActivationRequest request,
-        [FromServices] RemoteFixedBalanceAdminService remoteFixed, CancellationToken ct) =>
-        WithAdmin(adminId => remoteFixed.DeactivateVersionAsync(adminId, version, request, ct), ct);
-
     [HttpPost("remote-fixed/versions/{version}/edit")]
     public Task<IActionResult> EditRemoteFixedDraft(string version, [FromBody] UpdateRemoteFixedDraftRequest request,
         [FromServices] RemoteFixedBalanceAdminService remoteFixed, CancellationToken ct) =>
         WithAdmin(adminId => remoteFixed.EditDraftAsync(adminId, version, request, ct), ct);
+
+    [HttpPost("remote-fixed/versions/{version}/publish")]
+    public Task<IActionResult> PublishRemoteFixedRevision(string version, [FromBody] UpdateRemoteFixedDraftRequest request,
+        [FromServices] RemoteFixedBalanceAdminService remoteFixed, CancellationToken ct) =>
+        WithAdmin(adminId => remoteFixed.PublishRevisionAsync(adminId, version, request, ct), ct);
+
+    [HttpPost("remote-fixed/versions/{version}/rollback")]
+    public Task<IActionResult> RollbackRemoteFixedVersion(string version, [FromBody] RollbackRemoteFixedVersionRequest request,
+        [FromServices] RemoteFixedBalanceAdminService remoteFixed, CancellationToken ct) =>
+        WithAdmin(adminId => remoteFixed.RollbackVersionAsync(adminId, version, request, ct), ct);
 
     [HttpPost("remote-fixed/versions/{version}/delete")]
     public Task<IActionResult> DeleteRemoteFixedDraft(string version, [FromBody] RemoteFixedDraftRequest request,
@@ -183,7 +248,17 @@ public sealed class AdminController(
     [HttpPost("remote-fixed/versions/{version}/archive")]
     public Task<IActionResult> ArchiveRemoteFixedVersion(string version, [FromBody] ChangeRemoteFixedActivationRequest request,
         [FromServices] RemoteFixedBalanceAdminService remoteFixed, CancellationToken ct) =>
-        WithAdmin(adminId => remoteFixed.ArchiveAsync(adminId, version, request, ct), ct);
+        WithAdmin(adminId => remoteFixed.ArchiveVersionAsync(adminId, version, request, ct), ct);
+
+    [HttpPost("remote-fixed/versions/{version}/activate")]
+    public Task<IActionResult> ActivateRemoteFixedVersion(string version, [FromBody] ChangeRemoteFixedActivationRequest request,
+        [FromServices] RemoteFixedBalanceAdminService remoteFixed, CancellationToken ct) =>
+        WithAdmin(adminId => remoteFixed.ActivateVersionAsync(adminId, version, request, ct), ct);
+
+    [HttpPost("remote-fixed/versions/{version}/deactivate")]
+    public Task<IActionResult> DeactivateRemoteFixedVersion(string version, [FromBody] ChangeRemoteFixedActivationRequest request,
+        [FromServices] RemoteFixedBalanceAdminService remoteFixed, CancellationToken ct) =>
+        WithAdmin(adminId => remoteFixed.DeactivateVersionAsync(adminId, version, request, ct), ct);
 
     [HttpGet("remote-fixed/history")]
     public Task<IActionResult> RemoteFixedHistory([FromQuery] RemoteFixedVersionsQuery query,
@@ -216,6 +291,19 @@ public sealed class AdminController(
         var matches = db.MatchAuthorityBindings.AsNoTracking();
         if (query.MatchId is { } matchId)
             matches = matches.Where(item => item.MatchId == matchId);
+        if (query.RoomCode is { } roomCode && !string.IsNullOrWhiteSpace(roomCode))
+        {
+            var search = roomCode.Trim().ToLowerInvariant();
+            matches = matches.Where(item => (item.FusionSessionName != null && item.FusionSessionName.ToLower().Contains(search))
+                || db.RoomSessions.Any(room => room.Id == item.RoomSessionId && room.FusionSessionName.ToLower().Contains(search)));
+        }
+        if (query.ActiveRoomOnly)
+        {
+            var now = DateTime.UtcNow;
+            matches = matches.Where(item => db.RoomSessions.Any(room => room.Id == item.RoomSessionId
+                && room.CurrentMatchId == item.MatchId && room.MatchPublished
+                && room.ClosedAtUtc == null && room.ActivatedAtUtc != null && room.LeaseExpiresAtUtc > now));
+        }
         if (query.UserId is { } userId)
             matches = matches.Where(item => item.Players.Any(player => player.UserId == userId));
         if (query.Status is { } status)
@@ -286,6 +374,9 @@ public sealed class AdminController(
                 FusionSessionName = item.FusionSessionName,
                 HostUserId = item.HostUserId,
                 HostUsername = item.HostUser == null ? "" : item.HostUser.Username,
+                BalanceSource = item.BalanceSource,
+                BalanceVersion = item.BalanceVersion,
+                SalvageRulesVersion = item.SalvageRulesVersion,
                 MapId = item.MapId,
                 Difficulty = item.Difficulty,
                 Status = item.Status,
@@ -341,8 +432,9 @@ public sealed class AdminController(
         WithAdmin(adminId => rooms.CloseAsync(adminId, roomInstanceId, request, ct), ct);
 
     [HttpGet("rooms")]
-    public Task<IActionResult> ListRooms([FromServices] RoomSessionService rooms, CancellationToken ct) =>
-        WithAdmin(adminId => rooms.ListForAdminAsync(adminId, ct), ct);
+    public Task<IActionResult> ListRooms([FromQuery] string? roomCode, [FromQuery] bool activeOnly,
+        [FromServices] RoomSessionService rooms, CancellationToken ct) =>
+        WithAdmin(adminId => rooms.ListForAdminAsync(adminId, ct, roomCode, activeOnly), ct);
 
     [HttpGet("rooms/{roomInstanceId:guid}")]
     public Task<IActionResult> GetRoom(Guid roomInstanceId, [FromServices] RoomSessionService rooms, CancellationToken ct) =>
@@ -416,6 +508,10 @@ public sealed class AdminController(
     public Task<IActionResult> RetryFulfillment(Guid paymentOrderId,
         [FromServices] PaymentRecoveryService recovery, CancellationToken cancellationToken) => Execute(
             () => recovery.RecoverAsync(paymentOrderId, cancellationToken), cancellationToken);
+
+    [HttpGet("wallet-transactions/{id:guid}")]
+    public Task<IActionResult> WalletTransaction(Guid id, [FromServices] AppDbContext db, CancellationToken ct) =>
+        Execute(() => WalletHistory.DetailAsync(db, id, null, ct), ct);
 
     [HttpGet("wallet-transactions")]
     public Task<IActionResult> WalletTransactions(

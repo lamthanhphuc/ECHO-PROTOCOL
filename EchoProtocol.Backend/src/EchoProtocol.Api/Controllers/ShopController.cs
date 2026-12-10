@@ -24,11 +24,13 @@ public sealed class ShopController : ControllerBase
 
     [AllowAnonymous]
     [HttpGet("items")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<ActionResult<ApiResponse<ShopCatalogResponse>>> GetItems(
         [FromQuery] string? category = null,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = ShopCatalogService.DefaultPageSize,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        [FromQuery] Guid? itemId = null)
     {
         try
         {
@@ -36,7 +38,8 @@ public sealed class ShopController : ControllerBase
                 category,
                 page,
                 pageSize,
-                cancellationToken);
+                cancellationToken,
+                itemId);
             if (!result.IsSuccess)
             {
                 return BadRequest(ApiResponse<object>.Fail(result.Message, result.ErrorCode!));

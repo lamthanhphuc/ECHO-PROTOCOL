@@ -66,6 +66,7 @@ public sealed class StartMatchV2Request
     public bool SupportsRelativeAdaptiveV02 { get; set; }
     [StringLength(80)] public string? GameVersion { get; set; }
     public bool SupportsGameplayTuning { get; set; }
+    public bool SupportsStandardRfb2 { get; set; }
     [Required, StringLength(64, MinimumLength = 1)]
     public string MapId { get; set; } = string.Empty;
 

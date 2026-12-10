@@ -12,9 +12,26 @@ public sealed class CreateRemoteFixedVersionRequest
 
 public sealed class ChangeRemoteFixedActivationRequest
 {
+    public bool RestoreArchived { get; set; }
     [StringLength(80)] public string ExpectedActiveVersion { get; set; } = "";
     [StringLength(64)] public string? ExpectedContentHash { get; set; }
     [Required, StringLength(500, MinimumLength = 1)] public string Reason { get; set; } = "";
+}
+
+public class RemoteFixedDraftRequest
+{
+    [Required, StringLength(64, MinimumLength = 64)] public string ExpectedContentHash { get; set; } = "";
+}
+
+public sealed class UpdateRemoteFixedDraftRequest : RemoteFixedDraftRequest
+{
+    [Required, StringLength(8192)] public string SnapshotJson { get; set; } = "";
+}
+
+public sealed class RollbackRemoteFixedVersionRequest : RemoteFixedDraftRequest
+{
+    [StringLength(80)] public string? ExpectedPreviousVersion { get; set; }
+    [StringLength(500)] public string? Reason { get; set; }
 }
 
 public sealed class RemoteFixedVersionsQuery : AdminPagedQuery
@@ -42,6 +59,8 @@ public sealed class RemoteFixedVersionDetailResponse : RemoteFixedVersionRespons
 {
     public string SnapshotJson { get; init; } = "";
     public string? ActiveVersion { get; init; }
+    public bool CanRollback { get; init; }
+    public string? PreviousActiveVersion { get; init; }
 }
 
 public sealed class RemoteFixedActivationResponse
@@ -49,16 +68,6 @@ public sealed class RemoteFixedActivationResponse
     public string? PreviousActiveVersion { get; init; }
     public string? ActiveVersion { get; init; }
     public bool Changed { get; init; }
-}
-
-public class RemoteFixedDraftRequest
-{
-    [Required, StringLength(64, MinimumLength = 64)] public string ExpectedContentHash { get; set; } = "";
-}
-
-public sealed class UpdateRemoteFixedDraftRequest : RemoteFixedDraftRequest
-{
-    [Required] public string SnapshotJson { get; set; } = "";
 }
 
 public sealed class RemoteFixedAuditResponse

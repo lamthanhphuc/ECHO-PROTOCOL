@@ -298,7 +298,7 @@ public sealed class PaymentOrderServiceTests
         Assert.True(order.IsSuccess, order.Message);
         var stored = await h.Db.PaymentOrders.SingleAsync(); stored.Status = PaymentOrderStatus.PAID;
         stored.PaidAtUtc = Now.UtcDateTime; stored.ProviderOrderId = "test-order"; stored.ProviderTransactionId = "test-payment";
-        item.IsActive = false; item.RequiredLevel = 30;
+        item.IsActive = false; item.RequiredLevel = ProgressionCurveV3.LevelCap;
         (await h.Db.PlayerProfiles.SingleAsync()).Level = 1;
         var inventory = new InventoryItem { InventoryItemId = Guid.NewGuid(), UserId = h.OwnerId, ShopItemId = item.ItemId,
             Source = InventoryAcquisitionSource.PURCHASE, AcquiredAtUtc = Now.UtcDateTime };

@@ -58,11 +58,15 @@ public sealed partial class AdminQueryService(AppDbContext db) : IAdminQueryServ
             Email = user.Email,
             Role = user.Role,
             Status = user.Status,
+            Level = user.PlayerProfile == null ? null : user.PlayerProfile.Level,
             WalletBalance = user.Wallet == null ? null : user.Wallet.Balance,
             TotalMatches = user.PlayerProfile == null ? null : user.PlayerProfile.TotalMatches,
             TotalWins = user.PlayerProfile == null ? null : user.PlayerProfile.TotalWins,
             CreatedAtUtc = user.CreatedAt
         });
+        if (query.OnlineEstimateOnly)
+            projected = projected.Where(user => user.Role == UserRole.PLAYER && (user.HasRecentGameHeartbeat || user.IsConnectedToSession));
+
         return await PageAsync(
             projected.OrderBy(user => user.CreatedAtUtc).ThenBy(user => user.UserId),
             query, "Admin users retrieved", cancellationToken);
@@ -94,6 +98,7 @@ public sealed partial class AdminQueryService(AppDbContext db) : IAdminQueryServ
                 Email = item.Email,
                 Role = item.Role,
                 Status = item.Status,
+                Level = item.PlayerProfile == null ? null : item.PlayerProfile.Level,
                 WalletBalance = item.Wallet == null ? null : item.Wallet.Balance,
                 TotalMatches = item.PlayerProfile == null ? null : item.PlayerProfile.TotalMatches,
                 TotalWins = item.PlayerProfile == null ? null : item.PlayerProfile.TotalWins,
@@ -114,6 +119,16 @@ public sealed partial class AdminQueryService(AppDbContext db) : IAdminQueryServ
             return Fail<AdminPagedResponse<AdminPaymentSummary>>(error);
 
         var payments = db.PaymentOrders.AsNoTracking();
+        if (query.PaymentOrderId is { } orderId)
+            payments = payments.Where(item => item.PaymentOrderId == orderId);
+        if (!string.IsNullOrWhiteSpace(query.ProviderTransactionId))
+        {
+            var transactionId = query.ProviderTransactionId.Trim();
+            if (transactionId.Length > 200)
+                return Fail<AdminPagedResponse<AdminPaymentSummary>>(
+                    "ProviderTransactionId must not exceed 200 characters");
+            payments = payments.Where(item => item.ProviderTransactionId == transactionId);
+        }
         if (query.Status is not null)
             payments = payments.Where(item => item.Status == query.Status.Value);
         if (query.UserId is not null)

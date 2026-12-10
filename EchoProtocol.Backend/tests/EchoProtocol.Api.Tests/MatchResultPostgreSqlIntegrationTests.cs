@@ -47,25 +47,27 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         var seed = await scope.SeedRewardMatchAsync(legacyBindings: true);
         await using (var db = scope.CreateDbContext())
         {
-            await ShopCatalogSeeder.SeedProductionCatalogAsync(db, TimeProvider.System, NullLogger.Instance);
-            await db.Database.ExecuteSqlRawAsync("""
-                UPDATE "ShopItems" SET "RequiredLevel" = 1 WHERE "ItemName" IN ('Field Scanner', 'Core Stabilizer');
-                UPDATE "ShopItems" SET "RequiredLevel" = 5 WHERE "ItemName" = 'Soul Eater';
-                UPDATE "ShopItems" SET "RequiredLevel" = 12 WHERE "ItemName" = 'Usurper';
+            // Seed the columns available at the original milestone, before commerce migrations.
+            var scannerId = Guid.NewGuid();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO "ShopItems" ("ItemId", "AssetReference", "Category", "Description", "IsActive", "ItemName",
+                    "Price", "RequiredLevel", "CreatedAtUtc", "UpdatedAtUtc")
+                VALUES ({scannerId}, 'tool_field_scanner', 'TEAM_TOOL', '', TRUE, 'Field Scanner', 100, 1, {Now.UtcDateTime}, {Now.UtcDateTime}),
+                       ({Guid.NewGuid()}, 'tool_core_stabilizer', 'TEAM_TOOL', '', TRUE, 'Core Stabilizer', 100, 1, {Now.UtcDateTime}, {Now.UtcDateTime}),
+                       ({Guid.NewGuid()}, 'pet_soul_eater', 'PET', '', TRUE, 'Soul Eater', 100, 5, {Now.UtcDateTime}, {Now.UtcDateTime}),
+                       ({Guid.NewGuid()}, 'pet_usurper', 'PET', '', TRUE, 'Usurper', 100, 12, {Now.UtcDateTime}, {Now.UtcDateTime});
+                INSERT INTO "InventoryItems" ("InventoryItemId", "UserId", "ShopItemId", "Source", "AcquiredAtUtc")
+                VALUES ({Guid.NewGuid()}, {seed.HostId}, {scannerId}, 'PURCHASE', {Now.UtcDateTime});
+                UPDATE "PlayerProfiles" SET "LevelCurveVersion" = 'LEVEL_V3', "ExperiencePoints" = 240, "LifetimeExperiencePoints" = 240
+                WHERE "UserId" = {seed.HostId};
                 """);
-            var scanner = await db.ShopItems.SingleAsync(x => x.ItemName == "Field Scanner");
-            db.InventoryItems.Add(new InventoryItem { InventoryItemId = Guid.NewGuid(), UserId = seed.HostId, ShopItemId = scanner.ItemId,
-                Source = InventoryAcquisitionSource.PURCHASE, AcquiredAtUtc = Now.UtcDateTime });
-            var profile = await db.PlayerProfiles.SingleAsync(x => x.UserId == seed.HostId);
-            profile.LevelCurveVersion = "LEVEL_V3"; profile.ExperiencePoints = 240; profile.LifetimeExperiencePoints = 240;
-            await db.SaveChangesAsync();
             await db.GetService<IMigrator>().MigrateAsync();
             db.ChangeTracker.Clear();
             Assert.Equal(6, (await db.ShopItems.SingleAsync(x => x.ItemName == "Field Scanner")).RequiredLevel);
             Assert.Equal(4, (await db.ShopItems.SingleAsync(x => x.ItemName == "Core Stabilizer")).RequiredLevel);
             Assert.Equal(12, (await db.ShopItems.SingleAsync(x => x.ItemName == "Soul Eater")).RequiredLevel);
             Assert.Equal(5, (await db.ShopItems.SingleAsync(x => x.ItemName == "Usurper")).RequiredLevel);
-            Assert.True(await db.InventoryItems.AnyAsync(x => x.UserId == seed.HostId && x.ShopItemId == scanner.ItemId));
+            Assert.True(await db.InventoryItems.AnyAsync(x => x.UserId == seed.HostId && x.ShopItemId == scannerId));
         }
         var request = new AdminGrantExperienceRequest { RequestId = Guid.NewGuid(), Amount = 100, Reason = "Concurrent XP grant test" };
         async Task<ServiceResult<object>> Grant()
@@ -2121,8 +2123,16 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         {
             Status = PaymentOrderStatus.FULFILLED,
             UserId = seed.UserId,
-            ProductReference = "ADMIN_TEST_PRODUCT"
+            ProductReference = "ADMIN_TEST_PRODUCT",
+            PaymentOrderId = seed.PaymentOrderId,
+            ProviderTransactionId = $" txn-{seed.PaymentOrderId:N} "
         });
+        var mismatchedIds = await service.GetPaymentsAsync(new AdminPaymentsQuery
+        {
+            PaymentOrderId = seed.SecondPaymentOrderId,
+            ProviderTransactionId = $"txn-{seed.PaymentOrderId:N}"
+        });
+        Assert.Empty(mismatchedIds.Data!.Items);
         var wallets = await service.GetWalletTransactionsAsync(
             new AdminWalletTransactionsQuery
             {
@@ -3368,9 +3378,6 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
                     Balance = 100,
                     UpdatedAt = Now.UtcDateTime
                 });
-            db.PlayerProfiles.AddRange(
-                CreateProfile(seed.HostId, "Host"),
-                CreateProfile(seed.PlayerId, "Player"));
             var result = CreateStoredResult(seed);
             result.Players =
             [
@@ -3393,6 +3400,9 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
                 // contract directly, then let the test exercise the complete migration chain.
                 await db.SaveChangesAsync();
                 await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO "PlayerProfiles" ("Id", "UserId", "DisplayName", "CreatedAt", "UpdatedAt", "LifetimeExperiencePoints")
+                    VALUES ({Guid.NewGuid()}, {seed.HostId}, 'Host', {Now.UtcDateTime}, {Now.UtcDateTime}, 0),
+                           ({Guid.NewGuid()}, {seed.PlayerId}, 'Player', {Now.UtcDateTime}, {Now.UtcDateTime}, 0);
                     INSERT INTO "MatchResults" ("MatchId", "SubmittedByUserId", "Outcome", "StartedAtUtc", "EndedAtUtc",
                         "DurationSeconds", "ObjectiveCompletion", "PlayerCount", "PayloadHash", "RewardStatus", "SubmittedAtUtc")
                     VALUES ({result.MatchId}, {result.SubmittedByUserId}, 'WIN', {result.StartedAtUtc}, {result.EndedAtUtc},
@@ -3406,6 +3416,9 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
             }
             else
             {
+                db.PlayerProfiles.AddRange(
+                    CreateProfile(seed.HostId, "Host"),
+                    CreateProfile(seed.PlayerId, "Player"));
                 db.MatchResults.Add(result);
                 await db.SaveChangesAsync();
             }

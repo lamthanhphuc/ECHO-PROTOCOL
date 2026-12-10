@@ -2,6 +2,11 @@ namespace EchoProtocol.Api.Common;
 
 public static class ErrorCodes
 {
+    public const string ShopPriceChanged = "SHOP_PRICE_CHANGED";
+    public const string ShopSaleChanged = "SHOP_SALE_CHANGED";
+    public const string ShopSaleNotOpen = "SHOP_SALE_NOT_OPEN";
+    public const string ShopSoldOut = "SHOP_SOLD_OUT";
+    public const string ShopParentRequired = "SHOP_PARENT_REQUIRED";
     public const string ValidationError = "VALIDATION_ERROR";
     public const string Unauthorized = "UNAUTHORIZED";
     public const string Forbidden = "FORBIDDEN";
@@ -31,6 +36,7 @@ public static class ErrorCodes
     public const string MatchCapacityReached = "MATCH_CAPACITY_REACHED";
     public const string JoinProofInvalid = "JOIN_PROOF_INVALID";
     public const string MatchPlayerBindingConflict = "MATCH_PLAYER_BINDING_CONFLICT";
+    public const string MatchAdmissionPaused = "MATCH_ADMISSION_PAUSED";
     public const string BalanceDisabled = "BALANCE_DISABLED";
     public const string BalanceVersionUnavailable = "BALANCE_VERSION_UNAVAILABLE";
     public const string BalanceSnapshotInvalid = "BALANCE_SNAPSHOT_INVALID";

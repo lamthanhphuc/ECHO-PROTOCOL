@@ -9,5 +9,5 @@ public interface IShopCatalogService
         string? category,
         int page,
         int pageSize,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default, Guid? itemId = null);
 }

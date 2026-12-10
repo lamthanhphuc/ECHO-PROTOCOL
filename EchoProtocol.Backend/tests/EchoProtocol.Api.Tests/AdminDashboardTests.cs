@@ -1,3 +1,8 @@
+using EchoProtocol.Api.Common;
+using EchoProtocol.Api.Controllers;
+using EchoProtocol.Api.DTOs.Admin;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.Abstractions;
 using EchoProtocol.Api.Data;
 using EchoProtocol.Api.Entities;
 using EchoProtocol.Api.Enums;
@@ -61,5 +66,20 @@ public sealed class AdminDashboardTests
         Assert.Equal(4, result.RegisteredPlayers);
         Assert.Equal(2, result.RecentRooms.Count);
         Assert.Equal("live-room", result.RecentRooms[0].FusionSessionName);
+
+        var users = new AdminQueryService(db);
+        var online = await users.GetUsersAsync(new AdminUsersQuery { OnlineEstimateOnly = true });
+        Assert.Equal(result.OnlinePlayersEstimate, online.Data!.TotalItems);
+        Assert.Equal(new[] { host, connected }.Order(), online.Data.Items.Select(player => player.UserId).Order());
+
+        var controller = new AdminController(users, NullLogger<AdminController>.Instance);
+        var filtered = Assert.IsType<OkObjectResult>(await controller.MatchLogs(
+            new AdminMatchesQuery { ActiveRoomOnly = true, RoomCode = "ROOM", Statuses = "InMatch" }, db, default));
+        var page = Assert.IsType<ApiResponse<AdminPagedResponse<AdminMatchResponse>>>(filtered.Value).Data!;
+        Assert.Equal(matchId, Assert.Single(page.Items).MatchId);
+
+        var missed = Assert.IsType<OkObjectResult>(await controller.MatchLogs(
+            new AdminMatchesQuery { ActiveRoomOnly = true, RoomCode = "stale" }, db, default));
+        Assert.Empty(Assert.IsType<ApiResponse<AdminPagedResponse<AdminMatchResponse>>>(missed.Value).Data!.Items);
     }
 }

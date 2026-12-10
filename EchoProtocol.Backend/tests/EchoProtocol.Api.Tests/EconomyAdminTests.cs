@@ -83,6 +83,37 @@ public sealed partial class ScenarioServiceTests
     }
 
     [Fact]
+    public async Task ShopLevelCapRejectsNewAndLegacyProposalsAboveTwelve()
+    {
+        await using var f = await Fixture.CreateAsync();
+        var shopItem = new ShopItem
+        {
+            ItemId = Guid.NewGuid(), ItemName = "Test outfit", Category = ShopItemCategories.CharacterOutfit,
+            RequiredLevel = 1, Price = 100, CreatedAtUtc = Now, UpdatedAtUtc = Now
+        };
+        f.Db.ShopItems.Add(shopItem);
+        await f.Db.SaveChangesAsync();
+
+        var service = new EconomyAdminService(f.Db, new FixedClock(Now.AddMinutes(1)));
+        var aboveCap = new ProposeShopPrice(shopItem.ItemId, 100, 100, "Test storefront level cap", 13, 1);
+        Assert.Equal(ErrorCodes.ValidationError, (await service.ApplyPriceAsync(f.HostId, aboveCap, default)).ErrorCode);
+
+        var legacy = new ShopPriceProposal
+        {
+            Id = Guid.NewGuid(), ItemId = shopItem.ItemId, PreviousPrice = 100, ProposedPrice = 100,
+            PreviousRequiredLevel = 1, ProposedRequiredLevel = 13, ItemUpdatedAtUtc = shopItem.UpdatedAtUtc,
+            ProposedByUserId = f.HostId, ProposedAtUtc = Now, Reason = "Existing proposed level"
+        };
+        f.Db.Set<ShopPriceProposal>().Add(legacy);
+        await f.Db.SaveChangesAsync();
+        Assert.Equal(ErrorCodes.ValidationError, (await service.ReviewAsync(f.HostId, legacy.Id,
+            new(true, "Review legacy level proposal"), default)).ErrorCode);
+
+        Assert.True((await service.ApplyPriceAsync(f.HostId, aboveCap with { RequiredLevel = 12 }, default)).IsSuccess);
+        Assert.Equal(12, await f.Db.ShopItems.Where(x => x.ItemId == shopItem.ItemId).Select(x => x.RequiredLevel).SingleAsync());
+    }
+
+    [Fact]
     public async Task EssentialToolsCannotBeLockedBehindLevel()
     {
         await using var f = await Fixture.CreateAsync();
@@ -175,6 +206,31 @@ public sealed partial class ScenarioServiceTests
         Assert.Equal(ErrorCodes.Conflict, (await service.ReviewAsync(proposer, stale.Id, new(true, "Review test price"), default)).ErrorCode);
         Assert.Equal(110, await f.Db.ShopItems.AsNoTracking().Select(x => x.Price).SingleAsync());
     }
+    [Fact]
+    public async Task SaleScheduleUsesSharedCatalogWindowAndAuditsTheChange()
+    {
+        await using var f = await Fixture.CreateAsync();
+        var previous = Now.AddMinutes(-1);
+        var item = new ShopItem
+        {
+            ItemId = Guid.NewGuid(), ItemName = "Fixture Tool", Category = ShopItemCategories.TeamTool,
+            Price = 10, IsActive = true, CreatedAtUtc = previous, UpdatedAtUtc = previous
+        };
+        f.Db.ShopItems.Add(item);
+        await f.Db.SaveChangesAsync();
+        var service = new EconomyAdminService(f.Db, new FixedClock(Now));
+        var starts = Now.AddHours(1);
+        var ends = Now.AddHours(2);
+        var result = await service.ChangeAvailabilityAsync(f.HostId, item.ItemId,
+            new(true, previous, "Schedule fixture item", true, starts, ends), default);
+        Assert.True(result.IsSuccess, result.Message);
+        Assert.Equal(ErrorCodes.Conflict, (await service.ChangeAvailabilityAsync(f.HostId, item.ItemId,
+            new(false, previous, "Stale hide request"), default)).ErrorCode);
+        foreach (var (time, expected) in new[] { (Now, 0), (starts, 1), (ends, 0) })
+            Assert.Equal(expected, (await new ShopCatalogService(f.Db, new FixedClock(time)).GetItemsAsync(null, 1, 100)).Data!.TotalItems);
+        Assert.Equal("SHOP_SCHEDULE", (await f.Db.AdminModerationActions.SingleAsync()).Action);
+    }
+
     [Fact]
     public async Task EconomyPrice_AppliesImmediatelyAndRecordsTheChange()
     {

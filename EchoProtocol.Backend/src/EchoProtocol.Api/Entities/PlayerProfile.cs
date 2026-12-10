@@ -12,6 +12,7 @@ public class PlayerProfile
     public long LifetimeExperiencePoints { get; set; }
     public string LevelCurveVersion { get; set; } = "LEVEL_V1";
     public int Level { get; set; } = 1;
+    public long PreferredLoadoutRevision { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 }

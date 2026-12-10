@@ -155,6 +155,9 @@ public sealed class RoomSessionTests
         Assert.False((await rooms.CreateAsync(Guid.NewGuid(), new CreateRoomRequest(Guid.NewGuid(), "room-1", "asia"), default)).IsSuccess);
         var roomId = first.Data.RoomInstanceId;
         Assert.Single((await rooms.ListForAdminAsync(admin, default)).Data!);
+        Assert.Single((await rooms.ListForAdminAsync(admin, default, "ROOM-1")).Data!);
+        Assert.Empty((await rooms.ListForAdminAsync(admin, default, "different-code")).Data!);
+        Assert.Empty((await rooms.ListForAdminAsync(admin, default, activeOnly: true)).Data!);
         Assert.False((await rooms.ListForAdminAsync(host, default)).IsSuccess);
         Assert.Equal(roomId, (await rooms.GetForAdminAsync(admin, roomId, default)).Data!.RoomInstanceId);
         var requestA = new PrepareRoomMatchRequest(Guid.NewGuid(), 4);
@@ -163,6 +166,7 @@ public sealed class RoomSessionTests
         Assert.False((await rooms.PrepareMatchAsync(host, roomId, new PrepareRoomMatchRequest(Guid.NewGuid(), 4), default)).IsSuccess);
         Assert.False((await rooms.ConfirmPublicationAsync(host, roomId, matchA, default)).IsSuccess);
         Assert.True((await rooms.ActivateAsync(host, roomId, new ActivateRoomRequest("asia"), default)).IsSuccess);
+        Assert.Equal(roomId, Assert.Single((await rooms.ListForAdminAsync(admin, default, activeOnly: true)).Data!).RoomInstanceId);
         Assert.True((await rooms.ConfirmPublicationAsync(host, roomId, matchA, default)).IsSuccess);
         var ended = await db.MatchAuthorityBindings.SingleAsync(x => x.MatchId == matchA);
         ended.Status = MatchAuthorityStatus.Ended;

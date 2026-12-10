@@ -78,7 +78,8 @@ public sealed class ShopPurchaseController : ControllerBase
     {
         ErrorCodes.ShopItemNotFound or ErrorCodes.PurchaseWalletNotFound =>
             StatusCodes.Status404NotFound,
-        ErrorCodes.ShopItemInactive or
+        ErrorCodes.ShopItemInactive or ErrorCodes.ShopPriceChanged or ErrorCodes.ShopParentRequired or
+        ErrorCodes.ShopSaleChanged or ErrorCodes.ShopSaleNotOpen or ErrorCodes.ShopSoldOut or
         ErrorCodes.ShopItemAlreadyOwned or
         ErrorCodes.InsufficientWalletBalance or
         ErrorCodes.PurchaseIdempotencyConflict or

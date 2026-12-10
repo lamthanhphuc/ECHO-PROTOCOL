@@ -29,6 +29,10 @@ public sealed class LoadoutController : ControllerBase
             userId => _service.GetCurrentAsync(userId, cancellationToken),
             cancellationToken);
 
+    [HttpPost("loadout/preferred")]
+    public Task<IActionResult> SavePreferred([FromBody] PreferredLoadoutRequest request, CancellationToken ct) =>
+        Execute(id => _service.SavePreferredAsync(id, request, ct), ct);
+
     [HttpPost("equip")]
     public async Task<IActionResult> Equip(
         [FromBody] EquipLoadoutRequest request,
