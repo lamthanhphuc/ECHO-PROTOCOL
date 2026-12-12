@@ -269,6 +269,8 @@ public sealed class SalvageCoopCommandPlayModeTests
         Call(clientRun, "RequestDemoCommand", "quota near");
         yield return WaitFor(() => (int)Read(clientRun, "SoldThisCycle") == (int)Read(clientRun, "Quota") - 1,
             "client demo request applied by host and replicated");
+        Assert.That((bool)(NetworkBool)Read(hostRun, "DemoAssistanceUsed"), Is.True);
+        Assert.That((bool)(NetworkBool)Read(clientRun, "DemoAssistanceUsed"), Is.True);
 
         Call(clientLife, "RequestDebugGodModeToggle");
         yield return WaitFor(() => (NetworkBool)Read(clientLife, "DebugGodMode"), "client God Mode replicated");

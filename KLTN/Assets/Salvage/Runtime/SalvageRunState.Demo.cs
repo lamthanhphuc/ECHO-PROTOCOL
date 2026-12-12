@@ -11,8 +11,23 @@ namespace EchoProtocol.Salvage
     {
         [Networked] private int DemoStartDay { get; set; }
 
-        internal bool CanOpenDemoCommands => Debug.isDebugBuild && Object != null && Object.IsValid && Runner != null
+        [Networked] public NetworkBool DemoAssistanceUsed { get; private set; }
+
+        private static bool SupportsDemoCommands =>
+#if UNITY_STANDALONE_WIN && ECHO_DEMO_RELEASE
+            Application.platform == RuntimePlatform.WindowsPlayer || Debug.isDebugBuild;
+#else
+            Debug.isDebugBuild;
+#endif
+
+        internal bool CanOpenDemoCommands => SupportsDemoCommands && Object != null && Object.IsValid && Runner != null
             && Runner.IsRunning && AuthSession.IsAuthenticated && Seat(Runner.LocalPlayer) >= 0;
+
+        internal void MarkDemoAssistanceUsed()
+        {
+            if (Object != null && Object.IsValid && Object.HasStateAuthority)
+                DemoAssistanceUsed = true;
+        }
 
         internal void RequestDemoCommand(string input)
         {
@@ -23,7 +38,7 @@ namespace EchoProtocol.Salvage
         [Rpc(RpcSources.All, RpcTargets.StateAuthority, HostMode = RpcHostMode.SourceIsHostPlayer)]
         private void RPC_DemoCommand(string input, bool english, RpcInfo info = default)
         {
-            if (!Debug.isDebugBuild || !AuthSession.IsAuthenticated || string.IsNullOrWhiteSpace(input) || input.Length > 80
+            if (!SupportsDemoCommands || !AuthSession.IsAuthenticated || string.IsNullOrWhiteSpace(input) || input.Length > 80
                 || !TryActor(info.Source, out var player)) return;
             int seat = Seat(info.Source);
             var crew = Crew[seat];
@@ -51,6 +66,7 @@ namespace EchoProtocol.Salvage
                     return Text(english, SavePendingFeedback, "Wait for the new day to sync before changing its sales.");
                 if (!_ledger.BringSalesNearQuota())
                     return Text(english, "Doanh thu đã sát hoặc vượt chỉ tiêu.", "Sales are already at or near the target.");
+                MarkDemoAssistanceUsed();
                 Publish();
                 return Text(english, "Còn thiếu $1. Hãy bán một món tại căn cứ.", "One dollar to go. Sell an item at base.");
             }
@@ -75,6 +91,7 @@ namespace EchoProtocol.Salvage
             _ledger.Restore(SalvagePhase.Base, day, 1, Funds, _ledger.RunQuota(day, crew), 0, TotalSold,
                 NextSerial, crew, false, Revision + 1, 0, 0);
             DemoStartDay = day;
+            MarkDemoAssistanceUsed();
             Publish();
             SaveCheckpoint(true);
             return Text(english, $"Đã đặt ngày {day}. Dùng Terminal để khởi hành.", $"Set day {day}. Depart using the terminal.");
@@ -105,6 +122,7 @@ namespace EchoProtocol.Salvage
                 }
                 if (!placed) break;
             }
+            if (spawned > 0) MarkDemoAssistanceUsed();
             return Text(english, $"Đã tạo {spawned}/{count} món. Điểm đặt phải trống và có đường vận chuyển.",
                 $"Spawned {spawned}/{count}. Cargo needs clear space and a valid route.");
         }
@@ -164,6 +182,7 @@ namespace EchoProtocol.Salvage
                 if (enemy == null) break;
                 if (replace != null) Runner.Despawn(replace);
                 EnemyIds.Set(slot, enemy.Id);
+                MarkDemoAssistanceUsed();
                 return flyer ? Text(english, "Đã tạo minion bay.", "Flying minion spawned.")
                     : Text(english, "Đã tạo minion đi bộ.", "Walking minion spawned.");
             }

@@ -28,7 +28,10 @@ public static class AEDV02BatchBuild
     public static void WindowsPlayer()
         => BuildWindows(false);
 
-    private static void BuildWindows(bool development)
+    public static void WindowsDemoPlayer()
+        => BuildWindows(false, true);
+
+    private static void BuildWindows(bool development, bool demo = false)
     {
         string output = Argument("-aedBuildOutput");
         string candidate = Argument("-aedCandidate");
@@ -38,12 +41,23 @@ public static class AEDV02BatchBuild
         var scenes = EditorBuildSettings.scenes.Where(x => x.enabled).Select(x => x.path).ToArray();
         if (scenes.Length == 0 || scenes.Any(x => !File.Exists(x))) throw new InvalidOperationException("Build scenes missing.");
         Directory.CreateDirectory(Path.GetDirectoryName(output));
-        var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+        string previousProduct = PlayerSettings.productName;
+        BuildReport report;
+        try
         {
-            scenes = scenes, locationPathName = output, target = BuildTarget.StandaloneWindows64,
-            options = development ? BuildOptions.Development : BuildOptions.None,
-            extraScriptingDefines = development ? new[] { "AED_V02_PILOT_HARNESS" } : Array.Empty<string>()
-        });
+            if (demo) PlayerSettings.productName = "ECHO PROTOCOL";
+            report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+            {
+                scenes = scenes, locationPathName = output, target = BuildTarget.StandaloneWindows64,
+                options = development ? BuildOptions.Development : BuildOptions.None,
+                extraScriptingDefines = development ? new[] { "AED_V02_PILOT_HARNESS" }
+                    : demo ? new[] { "ECHO_DEMO_RELEASE" } : Array.Empty<string>()
+            });
+        }
+        finally
+        {
+            if (demo) PlayerSettings.productName = previousProduct;
+        }
         var summary = report.summary;
         File.WriteAllText(Path.Combine(Path.GetDirectoryName(output), "build-report.json"), JsonUtility.ToJson(new Result
         {

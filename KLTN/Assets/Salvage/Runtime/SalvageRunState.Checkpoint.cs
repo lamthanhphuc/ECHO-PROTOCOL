@@ -30,6 +30,7 @@ namespace EchoProtocol.Salvage
             public StoredTool[] storedTools;
             public int version=2,cycle,day,funds,quota,sold,total,next,crew,recovered,lost,seed,shopDay,cartLevel;
             public int demoStartDay;
+            public bool demoAssistanceUsed;
             public bool completed,retired;
             public string owner;
             public SalvageCargo[] cargo;
@@ -175,6 +176,7 @@ namespace EchoProtocol.Salvage
                 {
                     var saved=JsonUtility.FromJson<Checkpoint>(json);
                     saved.rewardStartDays=RewardStartDays;saved.retired=false;
+                    saved.demoAssistanceUsed |= DemoAssistanceUsed;
                     return JsonUtility.ToJson(saved);
                 }
             }
@@ -197,6 +199,7 @@ namespace EchoProtocol.Salvage
             for (int i = 0; i < data.runPurchases.Length; i++) data.runPurchases[i] = RunPurchases[i];
 
             data.retired=IsFinished;data.rewardStartDays=RewardStartDays;data.shopSeed=ShopSeed;data.demoStartDay=DemoStartDay;
+            data.demoAssistanceUsed=DemoAssistanceUsed;
             var tools=new System.Collections.Generic.List<StoredTool>(_pendingStoredTools);
             foreach(var pickup in FindObjectsByType<NetworkTeamToolPickup>(FindObjectsSortMode.None))
                 if(pickup.Object!=null&&pickup.Object.IsValid&&pickup.Runner==Runner&&pickup.ToolId is >=2 and <=4&&Site.Contains(pickup.transform.position))
@@ -484,6 +487,7 @@ namespace EchoProtocol.Salvage
                     RewardStartDays=SalvageLedger.CompletedLevelsFor(Cycle,Day,DayCompleted,SoldThisCycle,Quota);
                     RewardStartLevels=SalvageLedger.CompletedLevelsFor(Cycle,Day,DayCompleted,SoldThisCycle,Quota);
                     DemoStartDay=d.demoStartDay;
+                    DemoAssistanceUsed=d.demoAssistanceUsed || d.demoStartDay > 0;
                     _trustedResumeJson=_approvedCloudState;RefreshCrew();SpawnStations();
                     return true;
                 }

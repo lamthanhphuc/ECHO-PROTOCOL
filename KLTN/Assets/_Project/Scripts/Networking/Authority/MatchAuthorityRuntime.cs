@@ -124,8 +124,31 @@ namespace EchoProtocol.Networking.Authority
             return snapshot != null;
         }
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR && !DEVELOPMENT_BUILD
+#if ECHO_DEMO_RELEASE
+        internal bool CanUseReleaseMatchCheats => HasStateAuthority && CanRequestReleaseMatchCheats;
+
+        internal bool CanRequestReleaseMatchCheats
+        {
+            get
+            {
+                if (!AuthSession.IsAuthenticated) return false;
+
+                if (EchoProtocol.Salvage.SalvageSite.IsActive)
+                {
+                    var run = EchoProtocol.Salvage.SalvageRunState.Instance;
+                    return run != null && run.CanOpenDemoCommands && !run.IsFinished && !run.IsOpeningBlocked
+                        && !run.CloudLoading && !run.CloudRecoveryRequired;
+                }
+
+                var match = NetworkMatchState.Instance;
+                return match != null && match.Object != null && match.Object.IsValid
+                    && match.Status == NetworkMatchStatus.Running && match.IsGameplayReleased;
+            }
+        }
+#else
         internal bool CanUseReleaseMatchCheats => false;
         internal bool CanRequestReleaseMatchCheats => false;
+#endif
 #endif
         private NetworkBootstrap _bootstrap;
         private float _nextLeaseRenewal;
@@ -250,6 +273,8 @@ namespace EchoProtocol.Networking.Authority
             string reason)
         {
             NetworkMatchState.Instance?.MarkDebugCheatsUsed();
+            if (EchoProtocol.Salvage.SalvageSite.IsActive)
+                EchoProtocol.Salvage.SalvageRunState.Instance?.MarkDemoAssistanceUsed();
             if (!HasStateAuthority || MatchId == Guid.Empty ||
                 (!_telemetryMatchActive && !_pendingAuthoritativeTelemetryMatchStart))
                 return;
@@ -3553,7 +3578,7 @@ namespace EchoProtocol.Networking.Authority
                         objectiveActions=0,rescueActions=0,evidenceComplete=true});
                 }
                 request=new SubmitMatchResultRequestDto{salvageEvidence=true,salvageCompletedLevels=salvage.CompletedRewardLevels,
-                    salvageCompletedDays=salvage.CompletedRewardDays,usedDebugCheats=_pendingUsedDebugCheats,
+                    salvageCompletedDays=salvage.CompletedRewardDays,usedDebugCheats=_pendingUsedDebugCheats || salvage.DemoAssistanceUsed,
                     salvageRunFailed=salvage.Phase == EchoProtocol.Salvage.SalvagePhase.Failed,
                     outcome=_pendingBackendOutcome,objectiveCompletion=_pendingObjectiveCompletion,evidenceVersion=2,players=roster.ToArray()};
                 return roster.Count>0;
