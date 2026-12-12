@@ -10,6 +10,7 @@ public sealed class MatchAuthoritySettings
     public int TelemetryDelegationRetentionHours { get; set; } = 24;
     public bool EnableRemoteFixed { get; set; } = false;
     public bool AllowRewardedDemos { get; set; }
+    public bool RewardedDemosWithoutExpiry { get; set; }
     public DateTimeOffset? RewardedDemosUntilUtc { get; set; }
     public const string CurrentGameVersion = "0.1.1";
     public string[] RemoteFixedGameVersions { get; set; } = [CurrentGameVersion];

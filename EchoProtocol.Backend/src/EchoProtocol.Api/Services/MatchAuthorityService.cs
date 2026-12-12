@@ -799,8 +799,9 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
                 : "{\"policy\":\"SALVAGE_REWARD_V1\",\"creditsPerLevel\":40,\"xpPerLevel\":100,\"maximumPaidLevels\":5,\"minimumSecondsPerLevel\":180}";
         }
         if (match.MatchPurpose == MatchEligibility.Production &&
-            _settings.AllowRewardedDemos && _settings.RewardedDemosUntilUtc is { } demoEnds &&
-            now < demoEnds.UtcDateTime)
+            _settings.AllowRewardedDemos &&
+            (_settings.RewardedDemosWithoutExpiry ||
+             (_settings.RewardedDemosUntilUtc is { } demoEnds && now < demoEnds.UtcDateTime)))
             MatchEligibility.AllowDemoRewards(match);
 
         match.Status = MatchAuthorityStatus.InMatch;

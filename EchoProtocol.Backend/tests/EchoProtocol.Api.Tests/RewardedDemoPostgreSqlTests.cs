@@ -14,9 +14,11 @@ namespace EchoProtocol.Api.Tests;
 public sealed partial class MatchResultPostgreSqlIntegrationTests
 {
     [Theory, Trait("Category", "M4RewardPostgreSqlIntegration")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ApprovedDemoPaysBothPlayersAndRanksTheTeamOnce(bool salvage)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task ApprovedDemoPaysBothPlayersAndRanksTheTeamOnce(bool salvage, bool withoutExpiry)
     {
         await using var scope = await PostgresScope.CreateAsync();
         var seed = await scope.SeedMatchAsync(lobby: true);
@@ -25,7 +27,8 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         var settings = new MatchAuthoritySettings
         {
             AllowRewardedDemos = true,
-            RewardedDemosUntilUtc = Now.AddSeconds(-60),
+            RewardedDemosWithoutExpiry = withoutExpiry,
+            RewardedDemosUntilUtc = withoutExpiry ? null : Now.AddSeconds(-60),
             LeaseLifetimeSeconds = 120
         };
         var started = await StartDemoMatchAsync(db, seed, settings, Now.AddMinutes(-3), map);
@@ -115,12 +118,14 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
     }
 
     [Theory, Trait("Category", "M4RewardPostgreSqlIntegration")]
-    [InlineData(false, 60, true)]
-    [InlineData(true, 0, true)]
-    [InlineData(true, null, true)]
-    [InlineData(true, 60, false)]
-    public async Task DemoRewardRequiresActiveWindowAndDoesNotChangeUnassistedResults(
-        bool enabled, int? secondsUntilExpiry, bool usedCheats)
+    [InlineData(false, 60, true, false)]
+    [InlineData(false, null, true, true)]
+    [InlineData(true, 0, true, false)]
+    [InlineData(true, null, true, false)]
+    [InlineData(true, 60, false, false)]
+    [InlineData(true, null, false, true)]
+    public async Task DemoRewardRequiresExplicitApprovalAndDoesNotChangeUnassistedResults(
+        bool enabled, int? secondsUntilExpiry, bool usedCheats, bool withoutExpiry)
     {
         await using var scope = await PostgresScope.CreateAsync();
         var seed = await scope.SeedMatchAsync(lobby: true);
@@ -128,6 +133,7 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         var settings = new MatchAuthoritySettings
         {
             AllowRewardedDemos = enabled,
+            RewardedDemosWithoutExpiry = withoutExpiry,
             RewardedDemosUntilUtc = secondsUntilExpiry is int seconds ? Now.AddSeconds(seconds) : null,
             LeaseLifetimeSeconds = 120
         };
