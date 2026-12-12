@@ -102,6 +102,9 @@ namespace EchoProtocol.UI.MainMenu
                 false)
         };
 
+        public static string ThumbnailResource(int characterId, int outfitId) =>
+            $"Shop/LobbyVariants/Characters/character-{characterId}-outfit-{outfitId}";
+
         public static bool TryGet(
             int characterId,
             int outfitId,

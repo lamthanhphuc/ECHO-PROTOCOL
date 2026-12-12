@@ -53,7 +53,14 @@ namespace EchoProtocol.UI.MainMenu
                 if(text.name=="SelectedName" || text.name=="SelectedCharacterName"){text.fontSize=36;text.resizeTextForBestFit=false;}
                 if(text.name=="Caption" && text.transform.parent.name.Contains("BuyButton")){text.fontSize=30;text.resizeTextForBestFit=false;}
                 if(text.name=="SelectedName" || text.name=="SelectedCharacterName")text.color=Gold;
-                else if(text.name.Contains("Price")){text.fontSize=24;text.color=Gold;text.alignment=TextAnchor.MiddleLeft;}
+                else if(text.name is "SelectedPrice" or "SelectedCharacterPrice")
+                {
+                    text.fontSize = 27;
+                    text.color = Gold;
+                    text.alignment = TextAnchor.MiddleLeft;
+                    text.resizeTextForBestFit = false;
+                    text.supportRichText = true;
+                }
                 else if(text.name=="SectionTitle")text.color=new Color(0.9f,0.89f,0.86f);
                 if(text.name=="Title" && text.transform.parent.name.EndsWith("VariantPanel")) {
                     text.text=EchoProtocol.Settings.GameLanguage.Choose("Màu sắc","Skins");text.fontSize=18;text.color=Gold;
@@ -219,7 +226,7 @@ namespace EchoProtocol.UI.MainMenu
             _headerOutput=pet ? Display(parts[0]) : parts.Length>1 ? Display(parts[1]) : EchoProtocol.Settings.GameLanguage.Choose("Mặc định","Default");
             _headerName.text=_headerOutput;
             Place(_buyRect,74,206,226,68);
-            Place(_priceRect,320,223,400,34);
+            Place(_priceRect,324,196,786,88);
             foreach(string panelName in new[]{"CharacterVariantPanel","PetVariantPanel"}) {
                 var panel=transform.Find("Window/"+panelName) as RectTransform;
                 if(panel==null)continue;

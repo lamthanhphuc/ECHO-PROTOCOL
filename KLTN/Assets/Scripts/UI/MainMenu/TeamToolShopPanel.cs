@@ -2,6 +2,7 @@ using System;
 using EchoProtocol.Api;
 using EchoProtocol.Auth;
 using EchoProtocol.Profile;
+using EchoProtocol.Settings;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -29,6 +30,7 @@ namespace EchoProtocol.UI.MainMenu
         private sealed class CatalogData
         {
             public ShopItem[] items;
+            public string refreshAtUtc;
         }
 
         [Serializable]
@@ -40,6 +42,15 @@ namespace EchoProtocol.UI.MainMenu
             public string assetReference;
             public int price;
             public int requiredLevel = 1;
+            public DailyRental dailyRental;
+        }
+
+        [Serializable]
+        private sealed class DailyRental
+        {
+            public int quantity;
+            public int remaining;
+            public string resetsAtUtc;
         }
 
         [Serializable]
@@ -47,6 +58,9 @@ namespace EchoProtocol.UI.MainMenu
         {
             public string itemId;
             public string idempotencyKey;
+            public int expectedPrice;
+            [Newtonsoft.Json.JsonProperty(DefaultValueHandling = Newtonsoft.Json.DefaultValueHandling.Ignore)]
+            public bool accepts24HourRental;
         }
 
         [Serializable]
@@ -54,6 +68,13 @@ namespace EchoProtocol.UI.MainMenu
         {
             public bool success;
             public string message;
+            public RentalPurchase data;
+        }
+
+        [Serializable]
+        private sealed class RentalPurchase
+        {
+            public string expiresAtUtc;
         }
 
 
@@ -95,6 +116,9 @@ namespace EchoProtocol.UI.MainMenu
         private bool _built;
         private bool _purchasing;
         private bool _previewMode;
+        private bool _loading;
+        private readonly ShopOfferClock _offerClock = new();
+        private float _nextRefresh;
 
         public void Open()
         {
@@ -426,8 +450,22 @@ namespace EchoProtocol.UI.MainMenu
                 category == StoreCategory.Pet);
         }
 
-        private void LoadCatalog()
+        private void OnApplicationFocus(bool focused)
         {
+            if (focused && !_previewMode && gameObject.activeInHierarchy) LoadCatalog();
+        }
+
+        private void Update()
+        {
+            if (_previewMode || _selected == null || Time.unscaledTime < _nextRefresh) return;
+            _nextRefresh = Time.unscaledTime + 1f;
+            if (!_loading && !_purchasing && _offerClock.TakeRefresh()) LoadCatalog();
+            SetBuyState();
+        }
+
+        private void LoadCatalog(string message = null)
+        {
+            if (_loading) return;
             if (_previewMode)
             {
                 _catalog =
@@ -452,8 +490,8 @@ namespace EchoProtocol.UI.MainMenu
                 return;
             }
 
-            _status.text =
-                "LOADING TEAM TOOLS...";
+            _loading = true;
+            _status.text = message ?? "LOADING TEAM TOOLS...";
 
             runtime.PlayerProfileService.GetCurrentProfile(_ =>
             {
@@ -470,6 +508,7 @@ namespace EchoProtocol.UI.MainMenu
                     if (this == null)
                         return;
 
+                    _loading = false;
                     if (!result.IsSuccess
                         || result.Data == null
                         || !result.Data.success
@@ -486,6 +525,7 @@ namespace EchoProtocol.UI.MainMenu
                         return;
                     }
 
+                    _offerClock.Set(result.Data.data.refreshAtUtc, watchForEarlyClose: true);
                     _catalog =
                         result.Data.data.items
                         ?? Array.Empty<ShopItem>();
@@ -499,9 +539,9 @@ namespace EchoProtocol.UI.MainMenu
                             ShowItems(_catalog);
 
                             _status.text =
-                                success
+                                message ?? (success
                                     ? "SELECT A TEAM TOOL."
-                                    : "INVENTORY STATUS UNAVAILABLE.";
+                                    : "INVENTORY STATUS UNAVAILABLE.");
                         });
                 });
         }
@@ -540,10 +580,7 @@ namespace EchoProtocol.UI.MainMenu
                     item);
             }
 
-            if (first != null)
-                SelectItem(first);
-            else
-                SelectItem(null);
+            SelectItem(FindItem(items, _selected?.itemId) ?? first);
         }
 
         private void CreateItemCard(
@@ -717,7 +754,30 @@ namespace EchoProtocol.UI.MainMenu
                     .OwnsItem(
                         _selected.itemId);
 
-            _selectedPrice.text=owned ? string.Empty : $"{_selected.price:N0} CR";
+
+            var rental = _selected.dailyRental;
+            var expires = TeamToolOwnershipSession.GetExpiry(_selected.itemId);
+            if (owned)
+            {
+                _selectedPrice.text = expires.HasValue
+                    ? TeamToolOwnershipSession.FormatRemaining(expires.Value - DateTimeOffset.UtcNow)
+                        + GameLanguage.Choose($" · Đến {expires.Value.LocalDateTime:g}", $" · Until {expires.Value.LocalDateTime:g}")
+                    : (rental != null ? GameLanguage.Choose("Sở hữu vĩnh viễn", "Permanently owned") : string.Empty);
+            }
+            else
+            {
+                _selectedPrice.text = $"{_selected.price:N0} CR";
+                if (rental != null) _selectedPrice.text += GameLanguage.Choose(" / 24 giờ", " / 24 h");
+                if (expires.HasValue && expires.Value != DateTimeOffset.MinValue)
+                    _selectedPrice.text += GameLanguage.Choose(" · Gói trước đã hết hạn", " · Previous rental expired");
+                if (rental != null)
+                {
+                    var remaining = GameLanguage.Choose($"Còn {rental.remaining}/{rental.quantity} suất",
+                        $"{rental.remaining}/{rental.quantity} left");
+                    var reset = ShopOfferClock.Countdown(rental.resetsAtUtc, "Suất mới sau", "Restocks in");
+                    _selectedPrice.text += ShopPromotionOffer.DetailLine(reset == null ? remaining : $"{remaining} · {reset}");
+                }
+            }
             if (_previewMode)
             {
                 _buyButton.interactable =
@@ -737,6 +797,13 @@ namespace EchoProtocol.UI.MainMenu
                 return;
             }
 
+            if (!owned && rental is { remaining: <= 0 })
+            {
+                _buyButton.interactable = false;
+                if (caption != null) caption.text = GameLanguage.Choose("Hết suất hôm nay", "Sold out today");
+                return;
+            }
+
             _buyButton.interactable =
                 !owned
                 && !_purchasing;
@@ -748,11 +815,69 @@ namespace EchoProtocol.UI.MainMenu
                         ? EchoProtocol.Settings.GameLanguage.Choose("Đã sở hữu", "Owned")
                         : _purchasing
                             ? EchoProtocol.Settings.GameLanguage.Choose("Đang mua…", "Purchasing…")
-                            : EchoProtocol.Settings.GameLanguage.Choose("Mua ngay", "Buy Now");
+                            : (rental != null ? GameLanguage.Choose("Thuê 24 giờ", "Rent for 24 hours") : GameLanguage.Choose("Mua ngay", "Buy Now"));
             }
         }
 
-        private void PurchaseSelected()
+        private async void PurchaseSelected()
+        {
+            var item = _selected;
+            if (_previewMode) { SubmitPurchase(); return; }
+            if (item == null || _purchasing || item.dailyRental is { remaining: <= 0 }
+                || TeamToolOwnershipSession.OwnsItem(item.itemId)) return;
+
+            var account = AuthSession.CurrentUserId;
+            _purchasing = true;
+            SetBuyState();
+            bool current = await ShopOfferClock.MatchesAsync(item.itemId, item.price, null, null, item.dailyRental?.remaining, item.dailyRental?.resetsAtUtc);
+            if (this == null) return;
+            _purchasing = false;
+            SetBuyState();
+            if (!isActiveAndEnabled || account != AuthSession.CurrentUserId || !IsSelectedItem(item)) return;
+            if (!current || !HasSameOffer(item))
+            {
+                ReviewChangedOffer();
+                return;
+            }
+            if (item.dailyRental == null) { SubmitPurchase(); return; }
+
+            var expiry = DateTimeOffset.Now.AddHours(24).ToString("g");
+            var name = TeamToolShopAssets.TryGetByItemId(item.itemId, out var tool)
+                ? GameLanguage.TeamToolName(tool.ToolId)
+                : GameLanguage.Translate(item.name);
+            GameUIFeedback.Instance.Confirm(GameLanguage.Choose("Thuê dụng cụ 24 giờ", "Rent tool for 24 hours"),
+                () => GameLanguage.Choose(
+                    $"{name}\nGiá {item.price:N0} Credits · Còn {item.dailyRental.remaining} suất hôm nay\nDự kiến hết hạn {expiry}",
+                    $"{name}\n{item.price:N0} Credits · {item.dailyRental.remaining} left today\nEstimated expiry {expiry}"),
+                () =>
+                {
+                    if (this == null || !isActiveAndEnabled || account != AuthSession.CurrentUserId || !IsSelectedItem(item)) return;
+                    if (!HasSameOffer(item) || ShopOfferClock.HasElapsed(item.dailyRental.resetsAtUtc))
+                    {
+                        ReviewChangedOffer();
+                        return;
+                    }
+                    SubmitPurchase();
+                }, GameLanguage.Choose("Thuê", "Rent"));
+        }
+
+        private bool IsSelectedItem(ShopItem item) =>
+            _selected != null && string.Equals(_selected.itemId, item.itemId, StringComparison.OrdinalIgnoreCase);
+
+        private bool HasSameOffer(ShopItem item) =>
+            _selected.price == item.price
+            && _selected.dailyRental?.remaining == item.dailyRental?.remaining
+            && _selected.dailyRental?.resetsAtUtc == item.dailyRental?.resetsAtUtc;
+
+        private void ReviewChangedOffer()
+        {
+            LoadCatalog();
+            GameUIFeedback.Instance.Toast(GameLanguage.Choose(
+                "Giá hoặc số suất vừa thay đổi, hoặc chưa xác minh được. Hãy xem lại trước khi mua.",
+                "Price or stock changed, or could not be verified. Review the offer before buying."));
+        }
+
+        private void SubmitPurchase()
         {
             if (_previewMode)
             {
@@ -763,6 +888,7 @@ namespace EchoProtocol.UI.MainMenu
 
             if (_selected == null
                 || _purchasing
+                || _selected.dailyRental is { remaining: <= 0 }
                 || TeamToolOwnershipSession
                     .OwnsItem(_selected.itemId))
             {
@@ -794,32 +920,42 @@ namespace EchoProtocol.UI.MainMenu
 
             SetBuyState();
 
-            runtime.Client.PostJson<
-                PurchaseRequest,
-                PurchaseResponse>(
+            var purchasingAccount = AuthSession.CurrentUserId;
+            runtime.Client.PostRawJson<PurchaseResponse>(
                 ApiEndpoints.ShopPurchase,
-                new PurchaseRequest
+                Newtonsoft.Json.JsonConvert.SerializeObject(new PurchaseRequest
                 {
                     itemId =
                         purchasingItem.itemId,
 
-                    idempotencyKey =
-                        Guid.NewGuid()
-                            .ToString("N")
-                },
+                    expectedPrice = purchasingItem.price,
+                    accepts24HourRental = purchasingItem.dailyRental != null,
+                    idempotencyKey = TeamToolOwnershipSession.GetPurchaseKey(purchasingItem.itemId, purchasingItem.price)
+                }),
                 true,
                 result =>
                 {
                     if (this == null)
                         return;
 
-                    _purchasing =
-                        false;
+                    _purchasing = false;
+                    if (purchasingAccount != AuthSession.CurrentUserId) return;
 
                     if (!result.IsSuccess
                         || result.Data == null
                         || !result.Data.success)
                     {
+                        var rentalError = ShopSaleAvailability.PurchaseError(result.ErrorCode);
+                        if (rentalError != null || result.ErrorCode == "SHOP_PRICE_CHANGED" || result.ErrorCode == "SHOP_ITEM_INACTIVE")
+                            LoadCatalog(rentalError);
+                        if (rentalError != null)
+                        {
+                            _status.text = rentalError;
+                            SetBuyState();
+                            return;
+                        }
+                        if (result.ErrorCode == "SHOP_ITEM_ALREADY_OWNED")
+                            TeamToolOwnershipSession.Refresh();
                         _status.text =
                             string.IsNullOrWhiteSpace(
                                 result.Message)
@@ -831,16 +967,16 @@ namespace EchoProtocol.UI.MainMenu
                         return;
                     }
 
-                    TeamToolOwnershipSession.MarkOwned(
-                        purchasingItem.itemId);
+                    TeamToolOwnershipSession.CompletePurchase(purchasingItem.itemId);
 
-                    _status.text =
-                        purchasingItem.name
-                            .ToUpperInvariant() +
-                        " PURCHASED.";
+                    var expiry = TeamToolOwnershipSession.ParseExpiry(result.Data.data?.expiresAtUtc);
+                    if (purchasingItem.dailyRental == null || expiry.HasValue)
+                        TeamToolOwnershipSession.MarkOwned(purchasingItem.itemId, expiry);
 
-                    ShowItems(
-                        _catalog);
+                    var purchasedMessage = GameLanguage.Choose("Đã mua dụng cụ.", "Tool purchased.");
+                    _status.text = purchasedMessage;
+                    SetBuyState();
+                    LoadCatalog(purchasedMessage);
 
                     runtime.PlayerProfileService
                         .GetCurrentProfile(

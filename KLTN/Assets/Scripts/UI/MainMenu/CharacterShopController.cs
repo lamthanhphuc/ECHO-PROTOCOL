@@ -23,6 +23,7 @@ namespace EchoProtocol.UI.MainMenu
         private sealed class CatalogData
         {
             public ShopItem[] items;
+            public string refreshAtUtc;
         }
 
         [Serializable]
@@ -34,6 +35,8 @@ namespace EchoProtocol.UI.MainMenu
             public string assetReference;
             public int price;
             public int requiredLevel = 1;
+            public ShopSaleAvailability saleBatch;
+            public ShopPromotionOffer promotion;
         }
 
         [Serializable]
@@ -41,6 +44,10 @@ namespace EchoProtocol.UI.MainMenu
         {
             public string itemId;
             public string idempotencyKey;
+            public int expectedPrice;
+            public string expectedSaleBatchId;
+            [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Include)]
+            public string expectedPromotionId;
         }
 
         [Serializable]
@@ -138,22 +145,22 @@ namespace EchoProtocol.UI.MainMenu
                 return false;
             }
 
-            StoreLivePreviewRenderer livePreview =
-                ResolveLivePreviewRenderer();
-
-            if (livePreview == null
-                || !livePreview.ApplyCharacterOutfit(
-                    definition.CharacterId,
-                    outfitId))
-            {
-                return false;
-            }
-
             _selectedOutfitId =
                 outfitId;
 
             ApplyOutfitPurchaseContext(
                 definition);
+
+            var livePreview = ResolveLivePreviewRenderer();
+            if (!livePreview.Show(definition.LivePreviewResource, _preview)
+                || !livePreview.ApplyCharacterOutfit(definition.CharacterId, outfitId))
+            {
+                livePreview.Clear(_preview);
+                _preview.texture = Resources.Load<Texture2D>(CharacterOutfitShopAssets.ThumbnailResource(definition.CharacterId, outfitId));
+                if (_preview.texture == null)
+                    _preview.texture = Resources.Load<Texture2D>(definition.ThumbnailResource);
+                _preview.color = _preview.texture != null ? Color.white : Color.clear;
+            }
 
             SetBuyState();
 
@@ -184,6 +191,7 @@ namespace EchoProtocol.UI.MainMenu
 
         private bool _built;
         private bool _loading;
+        private readonly ShopOfferClock _offerClock = new();
         private bool _purchasing;
         private bool _previewMode;
 
@@ -382,6 +390,20 @@ namespace EchoProtocol.UI.MainMenu
         }
 
 
+        private void Update()
+        {
+            if (_previewMode || _root == null || !_root.gameObject.activeInHierarchy) return;
+            if (!_loading && !_purchasing && _offerClock.TakeRefresh()) LoadCatalog();
+            if ((_selectedOutfitItem?.saleBatch != null || _selectedOutfitItem?.promotion != null)
+                && _offerClock.TakeDisplayTick()) SetBuyState();
+        }
+
+        private void OnApplicationFocus(bool focused)
+        {
+            if (focused && !_purchasing && !_previewMode && _root != null && _root.gameObject.activeInHierarchy)
+                LoadCatalog();
+        }
+
         private void LoadCatalog()
         {
             if (_loading)
@@ -456,6 +478,7 @@ namespace EchoProtocol.UI.MainMenu
                             if (this == null)
                                 return;
 
+                            _offerClock.Set(outfitResult.Data?.data?.refreshAtUtc, watchForEarlyClose: true);
                             bool outfitCatalogAvailable =
                                 outfitResult.IsSuccess
                                 && outfitResult.Data != null
@@ -500,6 +523,8 @@ namespace EchoProtocol.UI.MainMenu
             if (_grid == null)
                 return;
 
+            int preferredOutfit = _selectedCharacterId == preferredCharacterId && _purchaseTarget == PurchaseTarget.Outfit
+                ? _selectedOutfitId : 0;
             ClearChildren(
                 _grid);
 
@@ -552,6 +577,9 @@ namespace EchoProtocol.UI.MainMenu
                     SelectCharacter(
                         definition,
                         item);
+
+                    if (preferredOutfit > 0)
+                        TrySelectOutfitFromVariant(preferredOutfit);
 
                     selectedPreferred =
                         true;
@@ -798,7 +826,7 @@ namespace EchoProtocol.UI.MainMenu
                                 : outfit.PreviewPrice;
 
                         _selectedPrice.text =
-                            $"{lockedOutfitPrice:N0} CR";
+                            ShopPromotionOffer.FormatPrice(lockedOutfitPrice, _selectedOutfitItem?.promotion);
                     }
 
                     _buyButton.interactable = false;
@@ -839,7 +867,18 @@ namespace EchoProtocol.UI.MainMenu
                         : outfit.PreviewPrice;
 
                 _selectedPrice.text =
-                    $"{outfitPrice:N0} CR";
+                    ShopPromotionOffer.FormatPrice(outfitPrice, _selectedOutfitItem?.promotion, _selectedOutfitItem?.saleBatch);
+
+                var sale = _selectedOutfitItem?.saleBatch;
+                if (!_previewMode && sale != null)
+                {
+                    if (!sale.CanBuy)
+                    {
+                        _buyButton.interactable = false;
+                        if (caption != null) caption.text = sale.AvailabilityLabel;
+                        return;
+                    }
+                }
 
                 if (_previewMode)
                 {
@@ -960,7 +999,7 @@ namespace EchoProtocol.UI.MainMenu
             }
         }
 
-        private void PurchaseSelected()
+        private async void PurchaseSelected()
         {
             if(StoreLobbyEquipment.Equip(transform,false,_selectedCharacterId,(_purchaseTarget == PurchaseTarget.Outfit ? _selectedOutfitId : 0),(_purchaseTarget == PurchaseTarget.Outfit ? CharacterOutfitShopAssets.IsOwned(_selectedCharacterId,_selectedOutfitId) && CharacterShopAssets.IsOwned(_selectedCharacterId) : CharacterShopAssets.IsOwned(_selectedCharacterId))))return;
 
@@ -1055,8 +1094,24 @@ namespace EchoProtocol.UI.MainMenu
                 return;
             }
 
-            _purchasing =
-                true;
+            _purchasing = true;
+            SetBuyState();
+            var account = AuthSession.CurrentUserId;
+            bool current = await ShopOfferClock.MatchesAsync(purchasingItem.itemId, purchasingItem.price, purchasingItem.saleBatch, purchasingItem.promotion);
+            if (this == null) return;
+            _purchasing = false;
+            SetBuyState();
+            if (!isActiveAndEnabled || account != AuthSession.CurrentUserId || (purchasingOutfit ? _selectedOutfitItem : _selectedItem) != purchasingItem) return;
+            if (!current)
+            {
+                LoadCatalog();
+                GameUIFeedback.Instance.Toast(EchoProtocol.Settings.GameLanguage.Choose(
+                    "Giá hoặc số suất vừa thay đổi, hoặc chưa xác minh được. Hãy xem lại trước khi mua.",
+                    "Price or stock changed, or could not be verified. Review the offer before buying."));
+                return;
+            }
+
+            _purchasing = true;
 
             SetStatus(
                 "PURCHASING "
@@ -1065,43 +1120,47 @@ namespace EchoProtocol.UI.MainMenu
 
             SetBuyState();
 
-            runtime.Client.PostJson<
-                PurchaseRequest,
-                PurchaseResponse>(
+            var purchasingAccount = account;
+            runtime.Client.PostRawJson<PurchaseResponse>(
                 ApiEndpoints.ShopPurchase,
-                new PurchaseRequest
+                Newtonsoft.Json.JsonConvert.SerializeObject(new PurchaseRequest
                 {
                     itemId =
                         purchasingItem.itemId,
 
-                    idempotencyKey =
-                        Guid.NewGuid()
-                            .ToString("N")
-                },
+                    expectedPrice = purchasingItem.price,
+                    expectedSaleBatchId = purchasingItem.saleBatch?.id,
+                    expectedPromotionId = purchasingItem.promotion?.id,
+                    idempotencyKey = TeamToolOwnershipSession.GetPurchaseKey(purchasingItem.itemId, purchasingItem.price)
+                }),
                 true,
                 result =>
                 {
                     if (this == null)
                         return;
 
-                    _purchasing =
-                        false;
+                    _purchasing = false;
+                    if (purchasingAccount != AuthSession.CurrentUserId) return;
 
                     if (!result.IsSuccess
                         || result.Data == null
                         || !result.Data.success)
                     {
+                        var saleError = ShopSaleAvailability.PurchaseError(result.ErrorCode);
+                        if (saleError != null || result.ErrorCode == "SHOP_PRICE_CHANGED" || result.ErrorCode == "SHOP_ITEM_INACTIVE")
+                            LoadCatalog();
+                        if (result.ErrorCode == "SHOP_ITEM_ALREADY_OWNED")
+                            TeamToolOwnershipSession.Refresh();
                         SetStatus(
-                            string.IsNullOrWhiteSpace(
-                                result.Message)
+                            saleError ?? (string.IsNullOrWhiteSpace(result.Message)
                                 ? "PURCHASE FAILED."
-                                : result.Message
-                                    .ToUpperInvariant());
+                                : result.Message.ToUpperInvariant()));
 
                         SetBuyState();
                         return;
                     }
 
+                    TeamToolOwnershipSession.CompletePurchase(purchasingItem.itemId);
                     TeamToolOwnershipSession.MarkOwned(
                         purchasingItem.itemId);
                     StoreLobbyEquipment.Equip(transform,false,purchasingCharacterId,purchasingOutfit ? purchasingOutfitId : 0,true);
@@ -1128,6 +1187,9 @@ namespace EchoProtocol.UI.MainMenu
                         ShowCharacters(
                             purchasingCharacterId);
                     }
+
+                    if (purchasingItem.saleBatch != null)
+                        LoadCatalog();
 
                     runtime.PlayerProfileService
                         .GetCurrentProfile(

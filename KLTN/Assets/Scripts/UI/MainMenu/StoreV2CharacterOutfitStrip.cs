@@ -143,11 +143,7 @@ namespace EchoProtocol.UI.MainMenu
                  outfitId++)
             {
                 string resource =
-                    "Shop/LobbyVariants/Characters/"
-                    + "character-"
-                    + characterId
-                    + "-outfit-"
-                    + outfitId;
+                    CharacterOutfitShopAssets.ThumbnailResource(characterId, outfitId);
 
                 Texture2D texture =
                     Resources.Load<Texture2D>(

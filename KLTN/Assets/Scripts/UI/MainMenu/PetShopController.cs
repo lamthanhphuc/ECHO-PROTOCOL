@@ -40,6 +40,7 @@ namespace EchoProtocol.UI.MainMenu
         private sealed class CatalogData
         {
             public ShopItem[] items;
+            public string refreshAtUtc;
         }
 
         [Serializable]
@@ -51,6 +52,8 @@ namespace EchoProtocol.UI.MainMenu
             public string assetReference;
             public int price;
             public int requiredLevel = 1;
+            public ShopSaleAvailability saleBatch;
+            public ShopPromotionOffer promotion;
         }
 
         [Serializable]
@@ -58,6 +61,10 @@ namespace EchoProtocol.UI.MainMenu
         {
             public string itemId;
             public string idempotencyKey;
+            public int expectedPrice;
+            public string expectedSaleBatchId;
+            [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Include)]
+            public string expectedPromotionId;
         }
 
         [Serializable]
@@ -106,6 +113,7 @@ namespace EchoProtocol.UI.MainMenu
 
         private bool _built;
         private bool _loading;
+        private readonly ShopOfferClock _offerClock = new();
         private bool _purchasing;
         private bool _previewMode;
 
@@ -231,8 +239,7 @@ namespace EchoProtocol.UI.MainMenu
                 return;
             }
 
-            if (!_loading
-                && _petCatalog.Length == 0)
+            if (!_loading)
             {
                 LoadCatalog();
                 return;
@@ -247,6 +254,20 @@ namespace EchoProtocol.UI.MainMenu
                     : "LOADING INVENTORY...");
         }
 
+
+        private void Update()
+        {
+            if (_previewMode || _root == null || !_root.gameObject.activeInHierarchy) return;
+            if (!_loading && !_purchasing && _offerClock.TakeRefresh()) LoadCatalog();
+            if ((_selectedSkinItem?.saleBatch != null || _selectedSkinItem?.promotion != null)
+                && _offerClock.TakeDisplayTick()) SetBuyState();
+        }
+
+        private void OnApplicationFocus(bool focused)
+        {
+            if (focused && !_purchasing && !_previewMode && _root != null && _root.gameObject.activeInHierarchy)
+                LoadCatalog();
+        }
 
         private void LoadCatalog()
         {
@@ -314,6 +335,7 @@ namespace EchoProtocol.UI.MainMenu
                             if (this == null)
                                 return;
 
+                            _offerClock.Set(skinResult.Data?.data?.refreshAtUtc, watchForEarlyClose: true);
                             bool skinAvailable =
                                 skinResult.IsSuccess
                                 && skinResult.Data != null
@@ -732,7 +754,7 @@ namespace EchoProtocol.UI.MainMenu
                             : _selectedSkin.PreviewPrice;
 
                     _selectedPrice.text =
-                        $"{lockedSkinPrice:N0} CR";
+                        ShopPromotionOffer.FormatPrice(lockedSkinPrice, _selectedSkinItem?.promotion);
                 }
 
                 _buyButton.interactable =
@@ -781,7 +803,18 @@ namespace EchoProtocol.UI.MainMenu
                     : _selectedSkin.PreviewPrice;
 
             _selectedPrice.text =
-                $"{skinPrice:N0} CR";
+                ShopPromotionOffer.FormatPrice(skinPrice, _selectedSkinItem?.promotion, _selectedSkinItem?.saleBatch);
+
+            var sale = _selectedSkinItem?.saleBatch;
+            if (!_previewMode && sale != null)
+            {
+                if (!sale.CanBuy)
+                {
+                    _buyButton.interactable = false;
+                    if (caption != null) caption.text = sale.AvailabilityLabel;
+                    return;
+                }
+            }
 
             if (_previewMode)
             {
@@ -838,7 +871,7 @@ namespace EchoProtocol.UI.MainMenu
             }
         }
 
-        private void PurchaseSelected()
+        private async void PurchaseSelected()
         {
             if(StoreLobbyEquipment.Equip(transform,true,_selectedPetId,(_purchaseTarget == PurchaseTarget.Skin ? _selectedSkinId : 0),(_purchaseTarget == PurchaseTarget.Skin ? PetShopAssets.IsSkinOwned(_selectedPetId,_selectedSkinId) && PetShopAssets.IsPetOwned(_selectedPetId) : PetShopAssets.IsPetOwned(_selectedPetId))))return;
 
@@ -916,6 +949,23 @@ namespace EchoProtocol.UI.MainMenu
             }
 
             _purchasing = true;
+            SetBuyState();
+            var account = AuthSession.CurrentUserId;
+            bool current = await ShopOfferClock.MatchesAsync(item.itemId, item.price, item.saleBatch, item.promotion);
+            if (this == null) return;
+            _purchasing = false;
+            SetBuyState();
+            if (!isActiveAndEnabled || account != AuthSession.CurrentUserId || (purchasingSkin ? _selectedSkinItem : _selectedPetItem) != item) return;
+            if (!current)
+            {
+                LoadCatalog();
+                GameUIFeedback.Instance.Toast(EchoProtocol.Settings.GameLanguage.Choose(
+                    "Giá hoặc số suất vừa thay đổi, hoặc chưa xác minh được. Hãy xem lại trước khi mua.",
+                    "Price or stock changed, or could not be verified. Review the offer before buying."));
+                return;
+            }
+
+            _purchasing = true;
 
             SetStatus(
                 "PURCHASING " +
@@ -924,44 +974,48 @@ namespace EchoProtocol.UI.MainMenu
 
             SetBuyState();
 
-            runtime.Client.PostJson<
-                PurchaseRequest,
-                PurchaseResponse>(
+            var purchasingAccount = account;
+            runtime.Client.PostRawJson<PurchaseResponse>(
                 ApiEndpoints.ShopPurchase,
-                new PurchaseRequest
+                Newtonsoft.Json.JsonConvert.SerializeObject(new PurchaseRequest
                 {
                     itemId =
                         item.itemId,
 
-                    idempotencyKey =
-                        Guid.NewGuid()
-                            .ToString("N")
-                },
+                    expectedPrice = item.price,
+                    expectedSaleBatchId = item.saleBatch?.id,
+                    expectedPromotionId = item.promotion?.id,
+                    idempotencyKey = TeamToolOwnershipSession.GetPurchaseKey(item.itemId, item.price)
+                }),
                 true,
                 result =>
                 {
                     if (this == null)
                         return;
 
-                    _purchasing =
-                        false;
+                    _purchasing = false;
+                    if (purchasingAccount != AuthSession.CurrentUserId) return;
 
                     if (!result.IsSuccess
                         || result.Data == null
                         || !result.Data.success)
                     {
+                        var saleError = ShopSaleAvailability.PurchaseError(result.ErrorCode);
+                        if (saleError != null || result.ErrorCode == "SHOP_PRICE_CHANGED" || result.ErrorCode == "SHOP_ITEM_INACTIVE")
+                            LoadCatalog();
+                        if (result.ErrorCode == "SHOP_ITEM_ALREADY_OWNED")
+                            TeamToolOwnershipSession.Refresh();
                         SetStatus(
-                            string.IsNullOrWhiteSpace(
-                                result.Message)
+                            saleError ?? (string.IsNullOrWhiteSpace(result.Message)
                                 ? "PURCHASE FAILED."
-                                : result.Message
-                                    .ToUpperInvariant());
+                                : result.Message.ToUpperInvariant()));
 
                         SetBuyState();
 
                         return;
                     }
 
+                    TeamToolOwnershipSession.CompletePurchase(item.itemId);
                     TeamToolOwnershipSession.MarkOwned(
                         item.itemId);
                     StoreLobbyEquipment.Equip(transform,true,purchasingPetId,purchasingSkin ? purchasingSkinId : 0,true);
@@ -985,6 +1039,9 @@ namespace EchoProtocol.UI.MainMenu
                                 _skinCatalog,
                                 purchasedSkin.ItemId));
                     }
+
+                    if (item.saleBatch != null)
+                        LoadCatalog();
 
                     runtime.PlayerProfileService
                         .GetCurrentProfile(

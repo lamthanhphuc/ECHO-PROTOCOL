@@ -111,11 +111,13 @@ namespace EchoProtocol.UI.MainMenu
             string resourcePath,
             RawImage target)
         {
+            if (target == null || !target.isActiveAndEnabled)
+                return false;
+
             if(StoreReferencePresentation.IsAwaitingSelection(transform)) { if(target!=null){target.texture=null;target.color=Color.clear;} return false; }
             EnsureInitialized();
 
-            if (target == null
-                || string.IsNullOrWhiteSpace(resourcePath))
+            if (string.IsNullOrWhiteSpace(resourcePath))
             {
                 return false;
             }
@@ -603,14 +605,12 @@ namespace EchoProtocol.UI.MainMenu
 
                 target.color =
                     Color.clear;
+
+                if (_target != target)
+                    return;
             }
 
-            if (_target == target
-                || target == null)
-            {
-                _target =
-                    null;
-            }
+            _target = null;
 
             DestroyCurrentModel();
 

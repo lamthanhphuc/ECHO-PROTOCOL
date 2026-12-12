@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Text;
 using EchoProtocol.Auth;
+using Newtonsoft.Json;
 using UnityEngine;
 using UnityEngine.Networking;
 
@@ -17,11 +18,12 @@ namespace EchoProtocol.Api
     public const string AuthMe = "/api/auth/me";
     public const string PlayerMe = "/api/player/me";
     public const string PaymentsCatalog = "/api/payments/catalog";
-    public const string ShopCharacters = "/api/shop/items?category=CHARACTER&pageSize=100";
-    public const string ShopTeamTools = "/api/shop/items?category=TEAM_TOOL&pageSize=100";
-    public const string ShopPets = "/api/shop/items?category=PET&pageSize=100";
-    public const string ShopPetSkins = "/api/shop/items?category=PET_SKIN&pageSize=100";
-    public const string ShopCharacterOutfits = "/api/shop/items?category=CHARACTER_OUTFIT&pageSize=100";
+    public const string ShopItems = "/api/shop/items";
+    public const string ShopCharacters = ShopItems + "?category=CHARACTER&pageSize=100";
+    public const string ShopTeamTools = ShopItems + "?category=TEAM_TOOL&pageSize=100";
+    public const string ShopPets = ShopItems + "?category=PET&pageSize=100";
+    public const string ShopPetSkins = ShopItems + "?category=PET_SKIN&pageSize=100";
+    public const string ShopCharacterOutfits = ShopItems + "?category=CHARACTER_OUTFIT&pageSize=100";
     public const string ShopPurchase = "/api/shop/purchase";
     public const string InventoryMe = "/api/inventory/me";
     public const string TelemetryBatch = "/api/telemetry/batch";
@@ -41,6 +43,15 @@ namespace EchoProtocol.Api
     public void Initialize(ApiConfiguration configuration)
     {
       _configuration = configuration;
+    }
+
+    internal static TResponse DeserializeResponse<TResponse>(string endpoint, string body)
+    {
+      // The catalog uses JSON null to indicate that an offer or rental does not exist.
+      if (endpoint == ApiEndpoints.ShopItems || endpoint?.StartsWith(ApiEndpoints.ShopItems + "?", StringComparison.Ordinal) == true)
+        return JsonConvert.DeserializeObject<TResponse>(body);
+
+      return JsonUtility.FromJson<TResponse>(body);
     }
 
     public void GetJson<TResponse>(
@@ -432,7 +443,7 @@ namespace EchoProtocol.Api
       {
         if (statusCode >= 200 && statusCode < 300)
         {
-          var parsed = JsonUtility.FromJson<TResponse>(rawBody);
+          var parsed = DeserializeResponse<TResponse>(endpoint, rawBody);
           result.IsSuccess = true;
           result.Data = parsed;
           result.FailureKind = ApiFailureKind.None;
