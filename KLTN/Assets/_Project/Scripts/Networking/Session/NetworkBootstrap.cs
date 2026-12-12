@@ -653,6 +653,8 @@ namespace EchoProtocol.Networking
             if (voluntaryMatchExit && sceneRunner != null && sceneRunner.IsRunning && _matchAuthority != null)
                 _ = _matchAuthority.ReportConnectionAsync(activeMatchId, "PlayerLeft");
 
+            // A previous load attempt can remain visible after the runner is gone.
+            MatchLoadingCoordinator.Instance?.Dismiss();
             ResultSession.Clear();
             EchoProtocol.UI.LobbySelectionMemory.SaveBeforeLeaving();
             bool salvageSettlement=!gracefulHostMigration&&!abortFailedLoading&&EchoProtocol.Salvage.SalvageSite.IsActive
@@ -784,6 +786,21 @@ namespace EchoProtocol.Networking
 
                     try
                     {
+                        if (runner.TryGetPlayerObject(runner.LocalPlayer, out var hostObject)
+                            && hostObject.TryGetComponent<LobbyPlayerState>(out var hostState))
+                        {
+                            // Fusion sends deltas. After the reconnect checkpoint the world may
+                            // be unchanged, so give the requested handoff its own network change.
+                            var requestedAtTick = runner.Tick;
+                            hostState.MarkHandoffSnapshotAuthoritative();
+                            while (runner.Tick == requestedAtTick
+                                && IsSnapshotWorldReady(runner, allowShuttingDown: true))
+                                await Task.Delay(20, cancellationToken);
+
+                            if (!IsSnapshotWorldReady(runner, allowShuttingDown: true))
+                                return false;
+                        }
+
                         RuntimeLog.Log(RuntimeLogCategory.NetworkSession,
                             $"HM_SNAPSHOT_PUSH_BEGIN|kind=leave|attempt={attempt}|{SnapshotDiagnostic(runner)}");
                         bool pushed = await runner.PushHostMigrationSnapshot();
@@ -1021,26 +1038,7 @@ namespace EchoProtocol.Networking
                     StartGameCancellationToken = IsReconnecting && _reconnectCancellation != null
                         ? _reconnectCancellation.Token : CancellationToken.None,
                 };
-                var tokenKey = $"EchoProtocol.ConnectionToken.{userId:D}";
-                string savedToken;
-#if AED_V02_PILOT_HARNESS
-                savedToken = AEDPilotTokenPrefs.GetString(tokenKey, string.Empty);
-#else
-                savedToken = PlayerPrefs.GetString(tokenKey);
-#endif
-                if (!Guid.TryParse(savedToken, out var connectionId))
-                {
-                    connectionId = Guid.NewGuid();
-#if AED_V02_PILOT_HARNESS
-                    AEDPilotTokenPrefs.SetString(tokenKey, connectionId.ToString("D"));
-                    AEDPilotTokenPrefs.Save();
-#else
-                    PlayerPrefs.SetString(tokenKey, connectionId.ToString("D"));
-                    PlayerPrefs.Save();
-#endif
-                }
-                args.ConnectionToken = connectionId.ToByteArray();
-                args.PlayerUniqueId = Math.Max(1L, BitConverter.ToInt64(args.ConnectionToken, 0) & long.MaxValue);
+                ApplyLocalConnectionIdentity(ref args, userId);
                 if (playerCount.HasValue) args.PlayerCount = playerCount.Value;
                 if (gameMode == GameMode.Host)
                 {
@@ -1134,6 +1132,29 @@ namespace EchoProtocol.Networking
                 if (measureRoomConnection) AuthRuntime.Instance?.ObserveRoomConnection(gameMode == GameMode.Host, enteredRoom);
                 _sessionOperationInProgress = false;
             }
+        }
+
+        private static void ApplyLocalConnectionIdentity(ref StartGameArgs args, Guid userId)
+        {
+            var tokenKey = $"EchoProtocol.ConnectionToken.{userId:D}";
+#if AED_V02_PILOT_HARNESS
+            var savedToken = AEDPilotTokenPrefs.GetString(tokenKey, string.Empty);
+#else
+            var savedToken = PlayerPrefs.GetString(tokenKey);
+#endif
+            if (!Guid.TryParse(savedToken, out var connectionId))
+            {
+                connectionId = Guid.NewGuid();
+#if AED_V02_PILOT_HARNESS
+                AEDPilotTokenPrefs.SetString(tokenKey, connectionId.ToString("D"));
+                AEDPilotTokenPrefs.Save();
+#else
+                PlayerPrefs.SetString(tokenKey, connectionId.ToString("D"));
+                PlayerPrefs.Save();
+#endif
+            }
+            args.ConnectionToken = connectionId.ToByteArray();
+            args.PlayerUniqueId = Math.Max(1L, BitConverter.ToInt64(args.ConnectionToken, 0) & long.MaxValue);
         }
 
         private async Task HandleStartFailureAsync(string message)
@@ -1586,6 +1607,12 @@ namespace EchoProtocol.Networking
             }
 
             _hostMigrationDisconnectPending = true;
+            var wasClient = runner.IsClient;
+            if (wasClient && !_completedMatchObserved
+                && (State == NetworkSessionState.InMatch || forceReconnect))
+            {
+                BeginReconnectTiming();
+            }
 
             Debug.LogWarning(
                 $"[NetworkSession] Waiting for Host Migration token. " +
@@ -1595,13 +1622,15 @@ namespace EchoProtocol.Networking
                 WaitForHostMigrationOrCleanupAsync(
                     runner,
                     trigger,
-                    forceReconnect);
+                    forceReconnect,
+                    wasClient);
         }
 
         private async Task WaitForHostMigrationOrCleanupAsync(
             NetworkRunner disconnectedRunner,
             string trigger,
-            bool forceReconnect = false)
+            bool forceReconnect,
+            bool wasClient)
         {
             await Task.Delay(
                 HostMigrationDisconnectGraceMs);
@@ -1639,7 +1668,8 @@ namespace EchoProtocol.Networking
             CleanupUnexpectedTermination(
                 disconnectedRunner,
                 LastError,
-                forceReconnect: forceReconnect);
+                forceReconnect: forceReconnect,
+                wasClient: wasClient);
         }
 
         private async Task FinishSceneTransitionDisconnectAsync(
@@ -1955,11 +1985,14 @@ namespace EchoProtocol.Networking
             NetworkRunner runner,
             string message,
             bool allowReconnect = true,
-            bool forceReconnect = false)
+            bool forceReconnect = false,
+            bool wasClient = false)
         {
             if (Runner != runner) return;
 
-            if (runner.IsClient)
+            // Fusion can clear the role while the shutdown waits for a migration token.
+            var reconnectingClient = runner.IsClient || wasClient;
+            if (reconnectingClient)
                 _ = CheckForVerifiedAdminKickAsync();
 
             _hostMigrationDisconnectPending = false;
@@ -1971,7 +2004,7 @@ namespace EchoProtocol.Networking
             if (matchFinished) message = "Match finished. Create or join a new room.";
             var reconnect =
                 allowReconnect
-                && runner.IsClient
+                && reconnectingClient
                 && (forceReconnect
                     || State == NetworkSessionState.InLobby
                     || State == NetworkSessionState.InMatch)
@@ -2352,8 +2385,6 @@ namespace EchoProtocol.Networking
                 {
                     GameMode = hostMigrationToken.GameMode,
                     HostMigrationToken = hostMigrationToken,
-                    HostMigrationResume =
-                        ResumeHostMigrationTracked,
                     Scene = migrationSceneInfo,
                     SceneManager =
                         migrationRunner.GetComponent<INetworkSceneManager>(),
@@ -2362,38 +2393,11 @@ namespace EchoProtocol.Networking
                     RealtimeClient = _realtimeClient
                 };
 
-                if (Guid.TryParse(
-                        AuthSession.CurrentUserId,
-                        out var userId))
-                {
-                    var tokenKey =
-                        $"EchoProtocol.ConnectionToken.{userId:D}";
+                if (Guid.TryParse(AuthSession.CurrentUserId, out var userId))
+                    ApplyLocalConnectionIdentity(ref args, userId);
 
-                    if (!Guid.TryParse(
-                            PlayerPrefs.GetString(tokenKey),
-                            out var connectionId))
-                    {
-                        connectionId = Guid.NewGuid();
-
-                        PlayerPrefs.SetString(
-                            tokenKey,
-                            connectionId.ToString(
-                                "D"));
-
-                        PlayerPrefs.Save();
-                    }
-
-                    args.ConnectionToken =
-                        connectionId.ToByteArray();
-
-                    args.PlayerUniqueId =
-                        Math.Max(
-                            1L,
-                            BitConverter.ToInt64(
-                                args.ConnectionToken,
-                                0)
-                            & long.MaxValue);
-                }
+                var localConnectionToken = args.ConnectionToken;
+                args.HostMigrationResume = runner => ResumeHostMigrationTracked(runner, localConnectionToken);
 
                 // Spawned() callbacks can run while StartGame restores the
                 // Host Migration snapshot. Keep new-match initialization
@@ -2775,7 +2779,7 @@ namespace EchoProtocol.Networking
             return true;
         }
 
-        private void ResumeHostMigrationTracked(NetworkRunner migrationRunner)
+        private void ResumeHostMigrationTracked(NetworkRunner migrationRunner, byte[] localConnectionToken)
         {
             var completion = _hostMigrationResumeCompletion;
             if (completion == null || migrationRunner != _hostMigrationExpectedResumeRunner)
@@ -2794,7 +2798,7 @@ namespace EchoProtocol.Networking
 
             try
             {
-                ResumeHostMigration(migrationRunner);
+                ResumeHostMigration(migrationRunner, localConnectionToken);
                 completion.TrySetResult(true);
                 RuntimeLog.Log(RuntimeLogCategory.NetworkSession,
                     "HM_RESUME_CALLBACK_COMPLETE|restore_and_adoption_succeeded");
@@ -2809,7 +2813,8 @@ namespace EchoProtocol.Networking
         }
 
         private void ResumeHostMigration(
-            NetworkRunner migrationRunner)
+            NetworkRunner migrationRunner,
+            byte[] localConnectionToken)
         {
             // Fusion exposes resume-snapshot access only to the peer that
             // became the authoritative Host. Clients reconnect normally and
@@ -3053,9 +3058,8 @@ namespace EchoProtocol.Networking
             foreach (var activePlayer in
                      activePlayers)
             {
-                var connectionToken =
-                    migrationRunner.GetPlayerConnectionToken(
-                        activePlayer);
+                var connectionToken = FusionPlayerLifecycle.GetMigrationConnectionToken(
+                    migrationRunner, activePlayer, localConnectionToken);
 
                 if (connectionToken == null
                     || connectionToken.Length == 0)
@@ -3141,8 +3145,8 @@ namespace EchoProtocol.Networking
                 // PlayerRef is transport-scoped and may point to a different
                 // person after multiple Host migrations. Never reassign a
                 // snapshot identity when the new connection token disagrees.
-                var currentConnectionToken =
-                    migrationRunner.GetPlayerConnectionToken(pair.Key);
+                var currentConnectionToken = FusionPlayerLifecycle.GetMigrationConnectionToken(
+                    migrationRunner, pair.Key, localConnectionToken);
 
                 // PlayerRef is never proof of identity, especially on the
                 // second/third Host migration. Missing token/hash must not
@@ -3195,7 +3199,8 @@ namespace EchoProtocol.Networking
                         || !Guid.TryParse(
                             candidateState.BackendUserId.ToString(),
                             out var candidateBackendUserId)
-                        || candidateBackendUserId != localBackendUserId)
+                        || candidateBackendUserId != localBackendUserId
+                        || !FusionPlayerLifecycle.ReconnectTokenMatches(candidateState, localConnectionToken))
                     {
                         continue;
                     }
@@ -3360,7 +3365,8 @@ namespace EchoProtocol.Networking
             if (lifecycle == null
                 || !lifecycle.RebuildAfterHostMigration(
                     migrationRunner,
-                    lifecyclePlayerObjects))
+                    lifecyclePlayerObjects,
+                    localConnectionToken))
             {
                 throw new InvalidOperationException(
                     "Failed to rebuild migrated player identity registries.");

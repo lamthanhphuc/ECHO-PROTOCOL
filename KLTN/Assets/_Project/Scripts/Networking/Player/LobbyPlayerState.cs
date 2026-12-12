@@ -207,6 +207,13 @@ namespace EchoProtocol.Networking
         [Networked] public NetworkBool HasObjectiveContribution { get; set; }
         [Networked] public int ObjectiveActions { get; set; }
         [Networked] public long DisconnectExpiresAtUtc { get; private set; }
+        [Networked] private int HandoffSnapshotRevision { get; set; }
+
+        internal void MarkHandoffSnapshotAuthoritative()
+        {
+            if (Object != null && Object.IsValid && Object.HasStateAuthority)
+                HandoffSnapshotRevision++;
+        }
 
         public void SetDisconnectedAuthoritative(bool disconnected)
         {

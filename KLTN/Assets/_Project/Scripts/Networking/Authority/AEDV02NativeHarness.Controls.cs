@@ -89,7 +89,7 @@ namespace EchoProtocol.Networking.Authority
                         throw new InvalidOperationException("Transport-loss requires an active remote Client.");
                     _pendingLifecycle = command; _lifecycleCommand = runner.Shutdown(false, ShutdownReason.Error); return;
                 case "shutdown": _pendingLifecycle = command; _lifecycleCommand = bootstrap.Shutdown(); return;
-                case "leave": _pendingLifecycle = command; _lifecycleCommand = bootstrap.LeaveToMainMenuAsync(); return;
+                case "leave": _pendingLifecycle = command; _lifecycleCommand = bootstrap.LeaveToMainMenuAsync(voluntaryMatchExit: true); return;
                 case "join":
                     if (_config.role != "Client" || bootstrap.IsBusy || runner != null && runner.IsRunning) throw new InvalidOperationException("Client already connected.");
                     _pendingLifecycle = command; _lifecycleCommand = bootstrap.JoinRoomAsync(_config.session); return;

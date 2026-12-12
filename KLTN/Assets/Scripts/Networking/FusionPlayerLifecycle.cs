@@ -444,7 +444,8 @@ namespace EchoProtocol.Networking
 
         public bool RebuildAfterHostMigration(
             NetworkRunner runner,
-            IReadOnlyDictionary<PlayerRef, NetworkObject> restoredPlayerObjects)
+            IReadOnlyDictionary<PlayerRef, NetworkObject> restoredPlayerObjects,
+            byte[] localConnectionToken)
         {
             if (!CanMutateLifecycle(runner))
             {
@@ -569,7 +570,7 @@ namespace EchoProtocol.Networking
 
                 if (isActive)
                 {
-                    var validatedToken = runner.GetPlayerConnectionToken(player);
+                    var validatedToken = GetMigrationConnectionToken(runner, player, localConnectionToken);
                     if (validatedToken == null || validatedToken.Length == 0
                         || !ReconnectTokenMatches(lobbyState, validatedToken))
                     {
@@ -1036,6 +1037,10 @@ namespace EchoProtocol.Networking
                     : "MatchedDuringAdmissionRace";
             return $"reason={reason}|retained={retained}|matched={matched}|graceSeconds={ReconnectGraceSeconds:0}";
         }
+
+        // The new Host supplied its token in StartGameArgs and has no remote connection to read it from.
+        internal static byte[] GetMigrationConnectionToken(NetworkRunner runner, PlayerRef player, byte[] localConnectionToken) =>
+            player == runner.LocalPlayer ? localConnectionToken : runner.GetPlayerConnectionToken(player);
 
         internal static bool ReconnectTokenMatches(
             LobbyPlayerState state,
