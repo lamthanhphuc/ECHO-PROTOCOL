@@ -244,14 +244,45 @@ test("reward editor keeps fixed V3 fields and applies only confirmed valid chang
   await expect(page.getByText("Cấu hình mặc định", { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   const save = page.getByRole("button", { name: "Lưu mức thưởng" });
+  const changePolicy = page.getByRole("button", { name: "Đổi cách tính thưởng", exact: true });
+  const policyPicker = page.getByRole("dialog", { name: "Đổi cách tính thưởng" });
+  const caps = page.getByRole("region", { name: "Mức thưởng tối đa" });
+  const mapFactors = page.getByText("Hệ số bản đồ và độ khó", { exact: true });
+  await expect(caps).toContainText("320 Credits");
+  await expect(caps).toContainText("368 Credits");
   await expect(save).toBeDisabled();
   await expect(page.getByRole("table", { name: "Các khoản thưởng" }).getByRole("spinbutton")).toHaveCount(0);
-  await page.getByLabel("Cách tính thưởng").selectOption("REWARD_V2");
-  await page.getByText("Thông số nâng cao", { exact: true }).click();
-  await page.getByLabel("Đội có 1 hành động (%)", { exact: true }).fill("90");
-  await save.click();
-  await expect(page.getByRole("status")).toContainText("Hệ số đội phải tăng dần");
+  if (process.env.ECHO_REWARD_SCREENSHOTS)
+    await page.screenshot({ path: process.env.ECHO_REWARD_SCREENSHOTS + "/rewards-" + test.info().project.name + ".png", fullPage: true });
+  await expect(page.getByText("Thưởng cơ bản", { exact: true })).toHaveCount(0);
+  await changePolicy.focus();
+  await page.keyboard.press("Enter");
+  await expect(policyPicker.getByText("Thưởng theo đóng góp, bản đồ và độ khó", { exact: true })).toBeVisible();
+  await expect(policyPicker.getByRole("button", { name: "Thưởng theo đóng góp", exact: true })).toBeVisible();
+  if (process.env.ECHO_REWARD_SCREENSHOTS)
+    await page.screenshot({ path: process.env.ECHO_REWARD_SCREENSHOTS + "/reward-picker-" + test.info().project.name + ".png" });
+  await policyPicker.getByRole("button", { name: "Thưởng cơ bản", exact: true }).click();
+  await expect(policyPicker.getByRole("columnheader", { name: "XP", exact: true })).toHaveCount(0);
+  await expect(policyPicker.getByText(/tối đa 225 XP/)).toBeVisible();
+  await expect(policyPicker.getByLabel("Trần Credits mỗi trận")).toHaveAttribute("min", "0");
+  await page.keyboard.press("Escape");
+  await expect(policyPicker).toHaveCount(0);
+  await expect(changePolicy).toBeFocused();
+  await mapFactors.click();
+  await page.getByLabel("Vùng ngập (phút)", { exact: true }).fill("30");
+  await expect(caps).toContainText("552 Credits");
   await page.getByRole("button", { name: "Hủy thay đổi" }).click();
+  await expect(caps).toContainText("368 Credits");
+  await mapFactors.click();
+  await changePolicy.click();
+  await policyPicker.getByRole("button", { name: "Thưởng theo đóng góp", exact: true }).click();
+  await expect(policyPicker.getByLabel("Thắng trận (XP)")).toBeEditable();
+  await expect(policyPicker.getByLabel("Trần Credits mỗi trận")).toHaveAttribute("min", "1");
+  await policyPicker.getByText("Điều kiện đóng góp", { exact: true }).click();
+  await policyPicker.getByLabel("Đội có 1 hành động (%)", { exact: true }).fill("90");
+  await policyPicker.getByRole("button", { name: "Lưu mức thưởng" }).click();
+  await expect(policyPicker.getByRole("status")).toContainText("Hệ số đội phải tăng dần");
+  await policyPicker.getByRole("button", { name: "Hủy thay đổi" }).click();
   await expect(save).toBeDisabled();
   const loss = page.getByLabel("Credits tối đa/phút", { exact: true });
   await loss.fill("5");
@@ -266,6 +297,21 @@ test("reward editor keeps fixed V3 fields and applies only confirmed valid chang
   await expect(loss).toHaveValue("5");
   await expect(page.getByText(/Hiệu lực từ 09\/12\/2026 13:30/)).toBeVisible();
   await expect(save).toBeDisabled();
+
+  await changePolicy.click();
+  await policyPicker.getByRole("button", { name: "Thưởng theo đóng góp", exact: true }).click();
+  await policyPicker.getByRole("button", { name: "Lưu mức thưởng" }).click();
+  const confirmation = page.getByRole("dialog", { name: "Áp dụng mức thưởng", exact: true });
+  await confirmation.getByRole("button", { name: "Hủy", exact: true }).click();
+  await expect(policyPicker).toBeVisible();
+  await policyPicker.getByRole("button", { name: "Lưu mức thưởng" }).click();
+  const sent = page.waitForRequest(req => req.method() === "POST" && req.url().endsWith("/api/bff/admin/economy/rewards"));
+  await confirmation.getByRole("button", { name: "Xác nhận", exact: true }).click();
+  expect((await sent).postDataJSON()).toMatchObject({ policyKey: "REWARD_V2", maximum: 320, winExperience: 75 });
+  await expect(policyPicker).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Đang áp dụng · Thưởng theo đóng góp", exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Đang áp dụng · Thưởng theo đóng góp", exact: true })).toBeVisible();
 });
 
 test("reward draft survives tab changes and saves twice without reloading", async ({ page, request }) => {
@@ -273,7 +319,6 @@ test("reward draft survives tab changes and saves twice without reloading", asyn
   await page.goto("/admin/economy");
   const loss = page.getByLabel("Credits tối đa/phút", { exact: true });
   const reason = page.getByLabel("Lý do thay đổi (không bắt buộc)");
-  const policy = page.getByLabel("Cách tính thưởng");
   const save = page.getByRole("button", { name: "Lưu mức thưởng" });
   await loss.fill("5");
   await reason.fill("Giữ bản nháp khi đổi tab");
@@ -284,10 +329,15 @@ test("reward draft survives tab changes and saves twice without reloading", asyn
   await expect(loss).toHaveValue("5");
   await expect(reason).toHaveValue("Giữ bản nháp khi đổi tab");
 
-  await policy.selectOption("REWARD_V2");
-  await page.getByRole("dialog", { name: "Đổi quy tắc thưởng", exact: true }).getByRole("button", { name: "Hủy", exact: true }).click();
-  await expect(policy).toHaveValue("REWARD_V3");
+  await page.getByRole("button", { name: "Đổi cách tính thưởng", exact: true }).click();
+  const policyPicker = page.getByRole("dialog", { name: "Đổi cách tính thưởng" });
+  await policyPicker.getByRole("button", { name: "Thưởng theo đóng góp", exact: true }).click();
+  await policyPicker.getByLabel("Thắng trận (XP)", { exact: true }).fill("100");
+  await policyPicker.getByRole("button", { name: "Hủy thay đổi", exact: true }).click();
+  await expect(policyPicker).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Đang áp dụng · Thưởng theo đóng góp, bản đồ và độ khó", exact: true })).toBeVisible();
   await expect(loss).toHaveValue("5");
+  await expect(reason).toHaveValue("Giữ bản nháp khi đổi tab");
 
   await save.click();
   await page.getByRole("dialog", { name: "Áp dụng mức thưởng", exact: true }).getByRole("button", { name: "Xác nhận", exact: true }).click();
