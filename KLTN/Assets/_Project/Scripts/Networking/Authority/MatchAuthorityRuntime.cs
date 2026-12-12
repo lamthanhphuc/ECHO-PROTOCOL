@@ -1053,15 +1053,23 @@ namespace EchoProtocol.Networking.Authority
             _leaseRequestInProgress = true;
             _nextLeaseRenewal = Time.unscaledTime + LeaseRenewIntervalSeconds;
             var leaseMatchId = MatchId;
-            var result = await _api.RenewLeaseAsync(leaseMatchId);
-            if (MatchId != leaseMatchId) return;
-            _leaseRequestInProgress = false;
-            if (!IsSuccessful(result))
+            int leaseGeneration = _bindingGeneration;
+            try
             {
-                if (_bootstrap?.State == NetworkSessionState.InLobby &&
-                    result?.ErrorCode is "MATCH_LEASE_EXPIRED" or "MATCH_ALREADY_ENDED")
-                    RequireFreshLobbyBinding();
-                Debug.LogError($"[MatchAuthority] Lease renewal failed: {Describe(result)}");
+                var result = await _api.RenewLeaseAsync(leaseMatchId);
+                if (MatchId != leaseMatchId || _bindingGeneration != leaseGeneration || !IsHostBinding) return;
+                if (!IsSuccessful(result))
+                {
+                    if (_bootstrap?.State == NetworkSessionState.InLobby &&
+                        result?.ErrorCode is "MATCH_LEASE_EXPIRED" or "MATCH_ALREADY_ENDED")
+                        RequireFreshLobbyBinding();
+                    Debug.LogError($"[MatchAuthority] Lease renewal failed: {Describe(result)}");
+                }
+            }
+            catch (Exception exception) { Debug.LogWarning($"[MatchAuthority] Lease renewal failed: {exception.Message}"); }
+            finally
+            {
+                if (_bindingGeneration == leaseGeneration) _leaseRequestInProgress = false;
             }
         }
 
@@ -1688,6 +1696,10 @@ namespace EchoProtocol.Networking.Authority
             NetworkRunner runner,
             LobbyPlayerState localPlayerState)
         {
+            // The outgoing Fusion runner can still render after relinquishing the backend match.
+            if (_bootstrap?.State is NetworkSessionState.ShuttingDown or NetworkSessionState.Disconnected)
+                return false;
+
             if (runner == null
                 || !runner.IsRunning
                 || !runner.SessionInfo.IsValid
@@ -1740,7 +1752,7 @@ namespace EchoProtocol.Networking.Authority
                 ? difficulty : MatchDifficulty.Normal;
         }
 
-        public async Task<bool> RelinquishHostAuthorityAsync()
+        public async Task<bool> RelinquishHostAuthorityAsync(int timeoutMs)
         {
             if (!HasBinding)
             {
@@ -1755,6 +1767,7 @@ namespace EchoProtocol.Networking.Authority
             }
 
             var matchId = MatchId;
+            int generation = _bindingGeneration;
 
             // Stop scheduling additional renewals before relinquishing.
             IsHostBinding = false;
@@ -1762,32 +1775,34 @@ namespace EchoProtocol.Networking.Authority
             // Do not race a lease renewal already in flight. If that request
             // completed after relinquish it could otherwise extend the old
             // Host lease again and delay takeover.
-            while (_leaseRequestInProgress)
+            float deadline = Time.realtimeSinceStartup + timeoutMs / 1000f;
+            try
             {
-                await Task.Yield();
+                while (_leaseRequestInProgress && _bindingGeneration == generation &&
+                       Time.realtimeSinceStartup < deadline)
+                    await Task.Delay(50);
+                if (_bindingGeneration != generation || MatchId != matchId) return false;
+                int remainingMs = Mathf.CeilToInt((deadline - Time.realtimeSinceStartup) * 1000f);
+                if (remainingMs <= 0)
+                {
+                    Debug.LogWarning("[MatchAuthority] Timed out waiting for the last lease renewal. The host lease will expire.");
+                    return false;
+                }
+
+                var release = _api.RelinquishAsync(matchId);
+                await NetworkBootstrap.WaitForRoomExitStepAsync(release, remainingMs, "relinquishing match authority");
+                var result = await release;
+                bool success = IsSuccessful(result);
+                if (!success)
+                    Debug.LogWarning($"[MatchAuthority] Host relinquish failed: {Describe(result)}. The host lease will expire.");
+                else
+                    RuntimeLog.Log(RuntimeLogCategory.MatchAuthority, $"[MatchAuthority] Host authority relinquished. Match={matchId:D}.");
+                return success;
             }
-
-            var result =
-                await _api.RelinquishAsync(matchId);
-
-            var success =
-                IsSuccessful(result);
-
-            if (!success)
+            finally
             {
-                Debug.LogWarning(
-                    $"[MatchAuthority] Host relinquish failed: {Describe(result)}. " +
-                    "Lease renewal remains stopped so authority can still expire naturally.");
+                if (_bindingGeneration == generation && MatchId == matchId) ResetBinding();
             }
-            else
-            {
-                RuntimeLog.Log(
-                    RuntimeLogCategory.MatchAuthority,
-                    $"[MatchAuthority] Host authority relinquished. Match={matchId:D}.");
-            }
-
-            ResetBinding();
-            return success;
         }
 
         public async Task<bool> EndAsync(string reason)

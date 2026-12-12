@@ -11,6 +11,7 @@ using Fusion;
 using Fusion.Matchmaking;
 using Fusion.Sockets;
 using EchoProtocol.Networking.Authority;
+using EchoProtocol.Settings;
 using EchoProtocol.UI.Result;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -44,6 +45,7 @@ namespace EchoProtocol.Networking
         private bool _completedMatchObserved;
         private int _reconnectGeneration;
         private Task _terminationTask;
+        private Task _leaveToMainMenuTask;
         private Task<bool> _adminKickCheck;
         private Task<bool> _adminCloseCheck;
         private Task _adminExitTask;
@@ -61,6 +63,10 @@ namespace EchoProtocol.Networking
         private TaskCompletionSource<bool> _hostMigrationResumeCompletion;
         private NetworkRunner _hostMigrationExpectedResumeRunner;
         private const int HostMigrationRestoreTimeoutMs = 90000;
+        private const int RoomExitSceneTimeoutMs = 12000;
+        private const int RoomExitRequestTimeoutMs = 6000;
+        private const int RoomExitRunnerTimeoutMs = 8000;
+        private const float MainMenuLoadTimeoutSeconds = 30f;
         private bool _matchStartPending;
 
         // Disconnected PlayerObjects must survive migration while a match
@@ -536,9 +542,8 @@ namespace EchoProtocol.Networking
             bool requireHostMigration = false)
         {
             if (State == NetworkSessionState.ShuttingDown) return;
-            ResultSession.Clear();
-            EchoProtocol.UI.LobbySelectionMemory.SaveBeforeLeaving();
             var previousState = State;
+            bool leavingForMainMenu = destinationScene == EchoProtocol.Core.GameConstants.SceneMainMenu;
             SetState(NetworkSessionState.ShuttingDown, "Leaving room...");
 
             var sceneRunner =
@@ -548,7 +553,7 @@ namespace EchoProtocol.Networking
             {
                 // A failed loading attempt has no valid world snapshot to migrate. Still never
                 // tear down a runner while Fusion owns an unfinished scene operation.
-                float sceneIdleDeadline = Time.realtimeSinceStartup + 12f;
+                float sceneIdleDeadline = Time.realtimeSinceStartup + RoomExitSceneTimeoutMs / 1000f;
                 while (Runner == sceneRunner && sceneRunner != null && !sceneRunner.IsShutdown
                     && (IsSceneLoading || sceneRunner.IsSceneManagerBusy)
                     && Time.realtimeSinceStartup < sceneIdleDeadline)
@@ -561,7 +566,17 @@ namespace EchoProtocol.Networking
                 }
             }
             else
-                await WaitForRunnerSceneIdleAsync(sceneRunner, "explicit shutdown");
+            {
+                await WaitForRunnerSceneIdleAsync(sceneRunner, "explicit shutdown",
+                    leavingForMainMenu ? RoomExitSceneTimeoutMs / 1000f : 90f);
+                if (leavingForMainMenu && sceneRunner != null && !sceneRunner.IsShutdown && sceneRunner.IsSceneManagerBusy)
+                {
+                    SetState(previousState, "Leaving is waiting for Fusion's scene operation.");
+                    throw new TimeoutException(GameLanguage.Choose(
+                        "Game vẫn đang tải khu vực. Vui lòng chờ một chút rồi thử lại.",
+                        "The area is still loading. Wait a moment, then try again."));
+                }
+            }
 
             var gracefulHostMigration =
                 !abortFailedLoading
@@ -582,33 +597,33 @@ namespace EchoProtocol.Networking
             {
                 try
                 {
-                    var snapshotPushed =
-                        await PushGracefulHostMigrationSnapshotAsync(
-                            sceneRunner);
-
-                    if (!snapshotPushed)
+                    using var cancellation = new CancellationTokenSource();
+                    var snapshot = PushGracefulHostMigrationSnapshotAsync(sceneRunner, cancellation.Token);
+                    try
                     {
-                        LastError = "Host handoff aborted: fresh migration snapshot was not saved.";
-                        Debug.LogWarning($"[NetworkSession] {LastError}");
-                        SetState(previousState, LastError);
-                        return;
+                        await WaitForRoomExitStepAsync(snapshot, RoomExitSceneTimeoutMs, "uploading the host migration snapshot");
                     }
-                    else
-                    {
-                        RuntimeLog.Log(
-                            RuntimeLogCategory.NetworkSession,
-                            $"[NetworkSession] Graceful Host handoff snapshot pushed. State={previousState}, Players={CountPlayers(sceneRunner)}.");
-                    }
+                    finally { cancellation.Cancel(); }
+                    if (!await snapshot)
+                        throw new InvalidOperationException("Host handoff aborted: fresh migration snapshot was not saved.");
+                    RuntimeLog.Log(RuntimeLogCategory.NetworkSession,
+                        $"[NetworkSession] Graceful Host handoff snapshot pushed. State={previousState}, Players={CountPlayers(sceneRunner)}.");
                 }
                 catch (Exception exception)
                 {
                     LastError = $"Host handoff aborted: snapshot upload failed. {exception.Message}";
                     Debug.LogWarning($"[NetworkSession] {LastError}");
                     SetState(previousState, LastError);
+                    if (leavingForMainMenu)
+                        throw new InvalidOperationException(GameLanguage.Choose(
+                            "Chưa thể bàn giao quyền chủ phòng. Bạn vẫn ở trong phòng và có thể thử lại.",
+                            "Could not transfer host authority. You are still in the room and can try again."), exception);
                     return;
                 }
             }
 
+            ResultSession.Clear();
+            EchoProtocol.UI.LobbySelectionMemory.SaveBeforeLeaving();
             bool salvageSettlement=!gracefulHostMigration&&!abortFailedLoading&&EchoProtocol.Salvage.SalvageSite.IsActive
                 &&sceneRunner!=null&&sceneRunner.IsServer;
             if(salvageSettlement)EchoProtocol.Salvage.SalvageRunState.Instance?.PrepareSessionExit();
@@ -629,7 +644,7 @@ namespace EchoProtocol.Networking
                         await _matchAuthority.EndAsync("MATCH_LOADING_FAILED");
                     else if (!salvageSettlement
                         && !(gracefulHostMigration && IsResultScene && _matchAuthority.IsCompletingMatch))
-                        await _matchAuthority.RelinquishHostAuthorityAsync();
+                        await _matchAuthority.RelinquishHostAuthorityAsync(RoomExitRequestTimeoutMs);
                 }
             }
             catch (Exception exception)
@@ -641,7 +656,9 @@ namespace EchoProtocol.Networking
             {
                 try
                 {
-                    if (!await _matchAuthority.ReleaseRoomAsync())
+                    var release = _matchAuthority.ReleaseRoomAsync();
+                    await WaitForRoomExitStepAsync(release, RoomExitRequestTimeoutMs, "closing the backend room");
+                    if (!await release)
                         Debug.LogWarning("[NetworkSession] Backend room release was not confirmed; lease expiry will close it.");
                 }
                 catch (Exception exception)
@@ -668,10 +685,11 @@ namespace EchoProtocol.Networking
             {
                 if (!runner.IsShutdown)
                 {
-                    await runner.Shutdown(
+                    var shutdown = runner.Shutdown(
                         shutdownReason: gracefulHostMigration
                             ? ShutdownReason.HostMigration
                             : ShutdownReason.Ok);
+                    await WaitForRoomExitStepAsync(shutdown, RoomExitRunnerTimeoutMs, "shutting down Fusion");
                 }
             }
             catch (Exception exception)
@@ -691,8 +709,22 @@ namespace EchoProtocol.Networking
             }
         }
 
+        internal static async Task WaitForRoomExitStepAsync(Task operation, int timeoutMs, string step)
+        {
+            using var completed = new CancellationTokenSource();
+            if (await Task.WhenAny(operation, Task.Delay(timeoutMs, completed.Token)) != operation)
+            {
+                // Fusion and existing HTTP callbacks may outlive this local wait.
+                _ = operation.ContinueWith(failed => { _ = failed.Exception; }, CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                throw new TimeoutException($"Timed out while {step}.");
+            }
+            completed.Cancel();
+            await operation;
+        }
+
         private async Task<bool> PushGracefulHostMigrationSnapshotAsync(
-            NetworkRunner runner)
+            NetworkRunner runner, CancellationToken cancellationToken)
         {
             // A graceful Leave needs a FRESH upload, not a cached success.
             // The gate also prevents a pending mission checkpoint from
@@ -705,12 +737,13 @@ namespace EchoProtocol.Networking
                 return false;
             }
 
-            await _hostMigrationSnapshotGate.WaitAsync();
+            await _hostMigrationSnapshotGate.WaitAsync(cancellationToken);
             try
             {
                 Exception lastException = null;
                 for (var attempt = 1; attempt <= 3; attempt++)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     if (!IsSnapshotWorldReady(runner, allowShuttingDown: true))
                     {
                         RuntimeLog.Log(RuntimeLogCategory.NetworkSession,
@@ -722,7 +755,9 @@ namespace EchoProtocol.Networking
                     {
                         RuntimeLog.Log(RuntimeLogCategory.NetworkSession,
                             $"HM_SNAPSHOT_PUSH_BEGIN|kind=leave|attempt={attempt}|{SnapshotDiagnostic(runner)}");
-                        if (await runner.PushHostMigrationSnapshot())
+                        bool pushed = await runner.PushHostMigrationSnapshot();
+                        cancellationToken.ThrowIfCancellationRequested();
+                        if (pushed)
                         {
                             RuntimeLog.Log(RuntimeLogCategory.NetworkSession,
                                 $"HM_SNAPSHOT_PUSH_OK|kind=leave|attempt={attempt}");
@@ -731,7 +766,7 @@ namespace EchoProtocol.Networking
                         RuntimeLog.Log(RuntimeLogCategory.NetworkSession,
                             $"HM_SNAPSHOT_PUSH_REJECTED|kind=leave|attempt={attempt}|{SnapshotDiagnostic(runner)}");
                     }
-                    catch (Exception exception)
+                    catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
                     {
                         lastException = exception;
                         Debug.LogWarning(
@@ -741,7 +776,7 @@ namespace EchoProtocol.Networking
                     // Retry a temporary Photon upload rejection, but never
                     // treat a failed upload as permission to abandon the Host.
                     if (attempt < 3)
-                        await Task.Delay(1000);
+                        await Task.Delay(1000, cancellationToken);
                 }
 
                 if (lastException != null)
@@ -792,14 +827,26 @@ namespace EchoProtocol.Networking
             return ShutdownAsync(false, EchoProtocol.Core.GameConstants.SceneMainMenu, abortFailedLoading: true);
         }
 
-        public async Task LeaveToMainMenuAsync()
+        public Task LeaveToMainMenuAsync() =>
+            _leaveToMainMenuTask is { IsCompleted: false } ? _leaveToMainMenuTask
+                : (_leaveToMainMenuTask = LeaveToMainMenuCoreAsync());
+
+        private async Task LeaveToMainMenuCoreAsync()
         {
             // Invalidate the retry loop before awaiting an in-flight join or cleanup.
             _reconnectGeneration++;
             _reconnectSessionName = null;
             _reconnectCancellation?.Cancel();
             IsReconnecting = false;
-            if (_terminationTask != null) await _terminationTask;
+            var termination = _terminationTask;
+            if (termination != null)
+            {
+                try { await WaitForRoomExitStepAsync(termination, RoomExitSceneTimeoutMs, "finishing the previous disconnect"); }
+                finally
+                {
+                    if (termination.IsCompleted && _terminationTask == termination) _terminationTask = null;
+                }
+            }
             _reconnectCancellation?.Dispose();
             _reconnectCancellation = null;
             if (State == NetworkSessionState.ShuttingDown && !_sessionOperationInProgress)
@@ -814,7 +861,13 @@ namespace EchoProtocol.Networking
             try
             {
                 var operation = SceneManager.LoadSceneAsync(sceneName, LoadSceneMode.Single);
-                if (operation != null) while (!operation.isDone) await Task.Yield();
+                float deadline = Time.realtimeSinceStartup + MainMenuLoadTimeoutSeconds;
+                while (operation != null && !operation.isDone)
+                {
+                    if (Time.realtimeSinceStartup >= deadline)
+                        throw new TimeoutException($"Timed out loading {sceneName}.");
+                    await Task.Yield();
+                }
             }
             finally
             {
@@ -1785,12 +1838,12 @@ namespace EchoProtocol.Networking
 
         private async Task WaitForRunnerSceneIdleAsync(
             NetworkRunner runner,
-            string context)
+            string context, float timeoutSeconds = 90f)
         {
             if (runner == null) return;
 
             var waitingLogged = false;
-            var sceneIdleDeadline = Time.realtimeSinceStartup + 90f;
+            var sceneIdleDeadline = Time.realtimeSinceStartup + timeoutSeconds;
             var nextWarningAt =
                 Time.realtimeSinceStartup
                 + HostMigrationSceneFenceWarningSeconds;
@@ -1914,7 +1967,8 @@ namespace EchoProtocol.Networking
                         runner,
                         "unexpected disconnect cleanup");
 
-                    if (!runner.IsShutdown) await runner.Shutdown();
+                    if (!runner.IsShutdown)
+                        await WaitForRoomExitStepAsync(runner.Shutdown(), RoomExitRunnerTimeoutMs, "cleaning up the disconnected runner");
                 }
                 catch (Exception exception)
                 {

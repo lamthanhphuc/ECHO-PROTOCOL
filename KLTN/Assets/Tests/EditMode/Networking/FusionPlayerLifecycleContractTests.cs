@@ -6,6 +6,7 @@ using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -309,6 +310,35 @@ namespace EchoProtocol.Networking.Tests
             StringAssert.Contains(
                 "ShutdownReason.HostMigration",
                 source);
+        }
+
+        [Test]
+        public async Task RoomExitStopsWaitingWhenFusionNeverResponds()
+        {
+            var pending = new TaskCompletionSource<bool>();
+            var wait = WaitForRoomExitStep(pending.Task, 20);
+            var finished = await Task.WhenAny(wait, Task.Delay(2000));
+            Assert.That(finished, Is.SameAs(wait));
+            Assert.That(wait.Exception?.InnerException, Is.TypeOf<TimeoutException>());
+            Assert.That(pending.Task.IsCompleted, Is.False);
+            pending.SetResult(true);
+            Assert.That(wait.IsFaulted, Is.True);
+        }
+
+        [Test]
+        public async Task RoomExitObservesCompletedNetworkOperations()
+        {
+            await WaitForRoomExitStep(Task.CompletedTask, 2000);
+            var failure = new InvalidOperationException("Fusion shutdown failed");
+            Assert.That(Assert.ThrowsAsync<InvalidOperationException>(
+                () => WaitForRoomExitStep(Task.FromException(failure), 2000)), Is.SameAs(failure));
+        }
+
+        private static Task WaitForRoomExitStep(Task operation, int timeoutMs)
+        {
+            var bootstrap = Type.GetType("EchoProtocol.Networking.NetworkBootstrap, Assembly-CSharp", true);
+            var wait = bootstrap.GetMethod("WaitForRoomExitStepAsync", BindingFlags.Static | BindingFlags.NonPublic);
+            return (Task)wait.Invoke(null, new object[] { operation, timeoutMs, "testing a pending shutdown" });
         }
 
         [Test]
