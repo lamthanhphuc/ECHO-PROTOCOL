@@ -32,7 +32,7 @@ public static class FuelCellModelValidation
                     throw new Exception("Fuel Cell carry scale differs from its ground scale.");
             }
             string report="Fuel Cell single-hand target matches the right bar through yaw/pitch changes; uncarried size retained.";
-            File.WriteAllText(Path.GetFullPath("../.git/fuel-cell-grip-validation.txt"),report);Debug.Log(report);
+            File.WriteAllText(Path.GetFullPath("Library/fuel-cell-grip-validation.txt"),report);Debug.Log(report);
         } finally {UnityEngine.Object.DestroyImmediate(carrier);PrefabUtility.UnloadPrefabContents(root);}
 
         var prefab=AssetDatabase.LoadAssetAtPath<GameObject>(path);
@@ -46,7 +46,7 @@ public static class FuelCellModelValidation
             preview.lights[0].intensity=1.4f;preview.lights[0].transform.rotation=Quaternion.Euler(35,180,0);
             preview.lights[1].intensity=1f;preview.ambientColor=new Color(.22f,.22f,.22f);
             preview.BeginStaticPreview(new Rect(0,0,640,640));preview.Render(true);screenshot=preview.EndStaticPreview();
-            File.WriteAllBytes(Path.GetFullPath("../.git/fuel-cell-preview.png"),screenshot.EncodeToPNG());
+            File.WriteAllBytes(Path.GetFullPath("Library/fuel-cell-preview.png"),screenshot.EncodeToPNG());
         } finally {if(screenshot!=null)UnityEngine.Object.DestroyImmediate(screenshot);preview.Cleanup();}
     }
 }

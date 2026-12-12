@@ -74,7 +74,7 @@ public static class FuelCellModelSetup
             PrefabUtility.SaveAsPrefabAsset(root,PrefabPath);AssetDatabase.SaveAssets();
             string report=$"FuelCell model applied. Height={bounds.size.y:F3}m, width={bounds.size.x:F3}m, handles=+/-{gripX:F3}m. Prefab network identity preserved.";
             Debug.Log(report);
-            File.WriteAllText(Path.GetFullPath("../.git/fuel-cell-model-validation.txt"),report);
+            File.WriteAllText(Path.GetFullPath("Library/fuel-cell-model-validation.txt"),report);
         } finally {PrefabUtility.UnloadPrefabContents(root);}
     }
     private static Bounds BoundsOf(GameObject root)
