@@ -12,6 +12,8 @@ import { vietnamDateTimeValue, vietnamMinuteUtc } from "@/lib/utils/vietnam-time
 import { AdminDialog } from "@/components/ui/admin-dialog";
 import { Panel } from "@/components/ui/panel";
 
+const percent = new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 1 });
+
 export function SaleBatchesPanel({ items, batches }: { items: EconomyData["items"]; batches: NonNullable<EconomyData["saleBatches"]> }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -90,10 +92,17 @@ export function SaleBatchesPanel({ items, batches }: { items: EconomyData["items
       <option value="">Tất cả</option>
       {[...new Set(batches.map(batch => batch.shopItemId))].map(id => <option key={id} value={id}>{itemName(id)}</option>)}
     </select></label>}
-    {visible.length ? <RecordTable label="Đợt bán giới hạn" headings={["Vật phẩm", "Đã bán / Tổng suất", "Bắt đầu", "Kết thúc", "Trạng thái", "Thao tác"]}>
+    {visible.length ? <RecordTable label="Đợt bán giới hạn" headings={["Vật phẩm", "Đã bán / Tổng suất", "Credits đã thu", "Bắt đầu", "Kết thúc", "Trạng thái", "Thao tác"]}>
       {visible.map(batch => <tr role="row" key={batch.id}>
         <RecordCell label="Vật phẩm">{itemName(batch.shopItemId)}</RecordCell>
-        <RecordCell label="Đã bán / Tổng suất">{formatNumber(batch.soldCount)} / {formatNumber(batch.quantity)}</RecordCell>
+        <RecordCell label="Đã bán / Tổng suất">
+          <span className="tabular-nums">{formatNumber(batch.soldCount)} / {formatNumber(batch.quantity)}</span>
+          <small className="muted block">{percent.format(batch.soldCount / batch.quantity)} đã bán</small>
+        </RecordCell>
+        <RecordCell label="Credits đã thu">
+          <span className="tabular-nums">{formatNumber(batch.creditsCollected)}</span>
+          {batch.purchases != null && <small className="muted block">{formatNumber(batch.purchases)} giao dịch</small>}
+        </RecordCell>
         <RecordCell label="Bắt đầu">{formatAdminDate(batch.startsAtUtc)}</RecordCell>
         <RecordCell label="Kết thúc">{formatAdminDate(batch.endedEarlyAtUtc ?? batch.endsAtUtc)}
           {batch.endedEarlyAtUtc && <small className="block muted">Kết thúc sớm</small>}</RecordCell>

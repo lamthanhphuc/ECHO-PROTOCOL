@@ -87,7 +87,7 @@ export function TimedOfferEditor({ route, title, createLabel, entry, close, save
     <form aria-label={title} onSubmit={submit} className="grid gap-4">
       <fieldset disabled={busy} className="grid min-w-0 gap-3 sm:grid-cols-2">{children}</fieldset>
       <fieldset disabled={busy}>
-        <legend className="mb-2 text-sm font-semibold">Lịch áp dụng · Giờ Việt Nam</legend>
+        <legend className="mb-2 text-sm font-semibold">{route === "announcements" ? "Lịch áp dụng · Giờ Việt Nam" : "Lịch áp dụng"}</legend>
         <div className="grid gap-3 sm:grid-cols-2">
           <VietnamDateTimeFields name="starts" label="Bắt đầu" value={vietnamDateTimeInput(entry?.startsAtUtc)} error={scheduleErrors.starts} required />
           <VietnamDateTimeFields name="ends" label="Kết thúc" value={vietnamDateTimeInput(entry?.endsAtUtc)} error={scheduleErrors.ends} required />

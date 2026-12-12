@@ -1,20 +1,25 @@
 "use client";
 
-import { useState } from "react";
+import { useOptimistic, useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Panel } from "@/components/ui/panel";
 import { RecordCell } from "@/components/ui/record-table";
 import { StatusBadge } from "@/components/ui/status-badge";
-import type { EventGift } from "@/lib/types/commerce";
+import type { AdminEventGiftReport, EventGift } from "@/lib/types/commerce";
 import { formatAdminDate, formatNumber } from "@/lib/utils/format";
 import { DashboardRefresh } from "./dashboard-refresh";
+import { financePeriods } from "./finance-copy";
 import { TimedOfferEditor } from "./timed-offer-editor";
 import { TimedOfferList } from "./timed-offer-list";
 
 const createLabel = "Tạo đợt phát quà";
 const states = { OPEN: "Đang diễn ra", UPCOMING: "Sắp diễn ra", SOLD_OUT: "Hết suất", ENDED: "Đã kết thúc" };
 
-export function EventGiftsPanel({ gifts }: { gifts: EventGift[] }) {
+export function EventGiftsPanel({ gifts, report, days }: { gifts: EventGift[]; report: AdminEventGiftReport | null; days: number }) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [activePeriod, setActivePeriod] = useOptimistic(days);
   const [editor, setEditor] = useState<EventGift | "new">();
   const [message, setMessage] = useState("");
   function open(value: EventGift | "new") {
@@ -30,23 +35,54 @@ export function EventGiftsPanel({ gifts }: { gifts: EventGift[] }) {
         <button type="button" className="button" onClick={() => open("new")}>{createLabel}</button>
       </div>
     </div>
+    <div className="mb-4 flex flex-wrap items-end justify-between gap-3 border-b border-[var(--line)] pb-3">
+      {report ? <dl>
+        <dt className="muted text-sm">Người nhận quà trong kỳ</dt>
+        <dd className="mt-1 text-xl font-semibold tabular-nums">{formatNumber(report.accountsInPeriod)}</dd>
+      </dl> : <p className="muted text-sm" role="status">Chưa tải được số liệu nhận quà.</p>}
+      <label className="admin-field">
+        Kỳ nhận quà
+        <select className="input" value={activePeriod} aria-busy={pending} onChange={event => {
+          const next = Number(event.target.value);
+          startTransition(() => {
+            setActivePeriod(next);
+            router.push("/admin/event-gifts?days=" + next, { scroll: false });
+          });
+        }}>
+          {financePeriods.map(period => <option key={period} value={period}>
+            {period === 1 ? "Hôm nay" : period + " ngày gần nhất"}
+          </option>)}
+        </select>
+      </label>
+    </div>
     {message && <p role="status" className="mb-3 text-sm">{message}</p>}
     <TimedOfferList rows={gifts} title="Danh sách phát quà" empty="Chưa có đợt phát quà." nameLabel="Tên đợt"
-      columns={["Credits mỗi suất", "Đã nhận / Tổng suất"]} labels={states} name={gift => gift.titleVi}
-      render={gift => <tr key={gift.id} role="row">
-        <RecordCell label="Tên đợt"><span className="font-semibold break-words">{gift.titleVi}</span></RecordCell>
-        <RecordCell label="Credits mỗi suất">{formatNumber(gift.credits)} Credits</RecordCell>
-        <RecordCell label="Đã nhận / Tổng suất"><span className="tabular-nums">{formatNumber(gift.claimedCount)} / {formatNumber(gift.quantity)}</span>
-          <small className="muted block">Còn {formatNumber(gift.remaining)} suất</small>
-        </RecordCell>
-        <RecordCell label="Thời gian"><span className="block">{formatAdminDate(gift.startsAtUtc)}</span>
-          <span className="muted text-sm">Đến {formatAdminDate(gift.endsAtUtc)}</span></RecordCell>
-        <RecordCell label="Trạng thái"><StatusBadge status={gift.state} label={states[gift.state]} /></RecordCell>
-        <RecordCell label="Thao tác"><div className="flex flex-wrap gap-2">
-          <button type="button" className="admin-link" onClick={() => open(gift)}>Chỉnh sửa</button>
-          <Link className="admin-link" href={`/admin/wallet-transactions?type=EVENT_GIFT&reference=${gift.id}`}>Xem lượt nhận</Link>
-        </div></RecordCell>
-      </tr>} />
+      columns={["Credits mỗi suất", "Đã nhận / Tổng suất", ...(report ? ["Người nhận trong kỳ", "Credits đã phát"] : [])]}
+      labels={states} name={gift => gift.titleVi}
+      render={gift => {
+        const totals = report?.campaigns[gift.id];
+        return <tr key={gift.id} role="row">
+          <RecordCell label="Tên đợt"><span className="font-semibold break-words">{gift.titleVi}</span></RecordCell>
+          <RecordCell label="Credits mỗi suất">{formatNumber(gift.credits)} Credits</RecordCell>
+          <RecordCell label="Đã nhận / Tổng suất"><span className="tabular-nums">{formatNumber(gift.claimedCount)} / {formatNumber(gift.quantity)}</span>
+            <small className="muted block">Còn {formatNumber(gift.remaining)} suất</small>
+          </RecordCell>
+          {report && <>
+            <RecordCell label="Người nhận trong kỳ"><span className="tabular-nums">{formatNumber(totals?.accountsInPeriod ?? 0)}</span></RecordCell>
+            <RecordCell label="Credits đã phát">
+              <span className="tabular-nums">{formatNumber(totals?.creditsIssued ?? 0)} Credits</span>
+              <small className="muted block">Trong kỳ {formatNumber(totals?.creditsInPeriod ?? 0)} Credits</small>
+            </RecordCell>
+          </>}
+          <RecordCell label="Thời gian"><span className="block">{formatAdminDate(gift.startsAtUtc)}</span>
+            <span className="muted text-sm">Đến {formatAdminDate(gift.endsAtUtc)}</span></RecordCell>
+          <RecordCell label="Trạng thái"><StatusBadge status={gift.state} label={states[gift.state]} /></RecordCell>
+          <RecordCell label="Thao tác"><div className="flex flex-wrap gap-2">
+            <button type="button" className="admin-link whitespace-nowrap" onClick={() => open(gift)}>Chỉnh sửa</button>
+            <Link className="admin-link whitespace-nowrap" href={`/admin/wallet-transactions?type=EVENT_GIFT&reference=${gift.id}`}>Xem lượt nhận</Link>
+          </div></RecordCell>
+        </tr>;
+      }} />
     {editor && <GiftEditor key={editor === "new" ? editor : editor.id}
       gift={editor === "new" ? undefined : editor} close={() => setEditor(undefined)} saved={() => {
         setMessage(editor === "new" ? "Đã tạo đợt phát quà." : "Đã cập nhật đợt phát quà.");

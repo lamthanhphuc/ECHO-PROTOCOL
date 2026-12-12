@@ -2,48 +2,83 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { RoomStatus } from "@/components/admin/connection-evidence";
 import { DashboardRefresh } from "@/components/admin/dashboard-refresh";
+import { financeCopy, financeOptions, type FinanceLanguage } from "@/components/admin/finance-copy";
+import { FinancePeriod } from "@/components/admin/finance-period";
 import { FinanceSummaryCards } from "@/components/admin/finance-totals";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader, Panel } from "@/components/ui/panel";
-import { StatusBadge } from "@/components/ui/status-badge";
 import { adminApi } from "@/lib/api/server-api";
 import { BackendApiError } from "@/lib/errors";
-import { formatAdminDate, formatMoney, formatNumber, paymentProductLabel } from "@/lib/utils/format";
-
-const financeDays = 30;
+import type { AdminDashboard as DashboardData } from "@/lib/types/admin";
+import type { SearchParams } from "@/lib/types/common";
+import { formatAdminDate, formatNumber, queryString } from "@/lib/utils/format";
+import { vietnamDateTimeInput } from "@/lib/utils/vietnam-time";
 
 function localFailure(error: unknown) {
   if (error instanceof BackendApiError && error.status !== 403) return null;
   throw error;
 }
 
-async function DashboardFinance() {
-  const report = await adminApi.finance(`?days=${financeDays}`).catch(localFailure);
-  return report ? <FinanceSummaryCards report={report} dashboardDays={financeDays} />
-    : <Panel><p role="status">Chưa tải được số liệu nạp và chi tiêu.</p></Panel>;
+async function DashboardFinance({ days, lang }: { days: number; lang: FinanceLanguage }) {
+  const report = await adminApi.finance(queryString({ days })).catch(localFailure);
+  return report ? <FinanceSummaryCards report={report} lang={lang} />
+    : <Panel><p role="status">{financeCopy(lang).unavailable}</p></Panel>;
 }
 
-async function DashboardActivity() {
-  const dashboard = await adminApi.dashboard().catch(localFailure);
+async function DashboardActivity({ data }: { data: Promise<DashboardData | null> }) {
+  const dashboard = await data;
   if (!dashboard) return <Panel><p role="status">Chưa tải được số liệu phòng, trận và người chơi.</p></Panel>;
-  const metrics = [
+  const live = [
     { label: "Phòng đang mở", value: dashboard.activeRooms, href: "/admin/matches?tab=rooms&activeOnly=true" },
     { label: "Trận đang diễn ra", value: dashboard.activeMatches, href: "/admin/matches?tab=matches&status=InMatch&liveOnly=true" },
     { label: "Người chơi có hoạt động gần đây", value: dashboard.onlinePlayersEstimate, href: "/admin/users?onlineEstimateOnly=true" },
   ];
-  return <>
-    <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-      <h2 className="admin-section-title">Hoạt động game</h2>
-      <p className="muted text-sm">Cập nhật lúc {formatAdminDate(dashboard.observedAtUtc)}</p>
-    </div>
-    <div className="grid gap-3 sm:grid-cols-3">
-      {metrics.map(metric => <Link key={metric.href} href={metric.href} className="panel group block rounded-lg p-4 hover:border-[#cf7774] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffb5ab]">
-        <p className="text-sm font-semibold group-hover:underline">{metric.label}</p>
-        <p className="mt-2 text-2xl font-semibold tabular-nums text-white">{formatNumber(metric.value)}</p>
-      </Link>)}
-    </div>
+  const activity = dashboard.activity;
+  const scope = { tab: "matches", startedFrom: vietnamDateTimeInput(activity?.fromUtc).slice(0, 10),
+    startedTo: vietnamDateTimeInput(dashboard.observedAtUtc).slice(0, 10) };
+  return <div className="space-y-4">
+    {activity && <section aria-labelledby="activity-title">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="activity-title" className="admin-section-title">Hoạt động trong game</h2>
+        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
+          <p className="muted">Cập nhật {formatAdminDate(dashboard.observedAtUtc)}</p>
+          <Link href="/admin/activity" className="admin-link">Xem hoạt động người chơi</Link>
+        </div>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div className="panel operation-metric">
+          <p>Người chơi đã vào trận</p>
+          <strong>{formatNumber(activity.players)}</strong>
+          <span className="muted text-xs">Tính mỗi người một lần</span>
+        </div>
+        <Link className="panel operation-metric" href={"/admin/matches" + queryString(scope)}>
+          <p>Trận đã bắt đầu</p><strong>{formatNumber(activity.started)}</strong>
+        </Link>
+        <Link className="panel operation-metric" href={"/admin/matches" + queryString({ ...scope, outcomes: "WIN,LOSE" })}>
+          <p>Trận có kết quả</p><strong>{formatNumber(activity.withResult)}</strong>
+        </Link>
+      </div>
+      {activity.missingResult > 0 && <Link className="panel operation-attention mt-3"
+        href={"/admin/matches" + queryString({ ...scope, missingResultOnly: "true" })}>
+        <span><strong>Trận cần xem</strong><span className="muted mt-1 block text-sm">Đã kết thúc, chưa có kết quả</span></span>
+        <span className="operation-warning">{formatNumber(activity.missingResult)} trận <span aria-hidden="true">›</span></span>
+      </Link>}
+    </section>}
+    <Panel className="operation-live">
+      <h2 className="admin-section-title mb-3">Đang hoạt động</h2>
+      <div className="grid gap-3 sm:grid-cols-3">
+        {live.map(metric => <Link key={metric.href} href={metric.href} className="operation-live-link">
+          <span>{metric.label}</span><strong className="tabular-nums">{formatNumber(metric.value)}</strong>
+        </Link>)}
+      </div>
+    </Panel>
+  </div>;
+}
 
-    <Panel className="mt-5">
+async function RecentRooms({ data }: { data: Promise<DashboardData | null> }) {
+  const dashboard = await data;
+  if (!dashboard) return null;
+  return <Panel className="mt-5">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <h2 className="admin-section-title">Phòng gần đây</h2>
         <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
@@ -61,68 +96,35 @@ async function DashboardActivity() {
             <div className="justify-self-end"><RoomStatus room={room} observedAtUtc={dashboard.observedAtUtc} /></div>
           </li>)}
         </ul>}
-    </Panel>
-
-  </>;
+  </Panel>;
 }
 
-async function RecentPayment() {
-  const result = await adminApi.payments("?page=1&pageSize=1").catch(localFailure);
-  const payment = result?.items[0];
-  if (!payment) return <p className="muted mt-1 text-sm">{result ? "Chưa có thanh toán" : "Chưa tải được thanh toán gần đây."}</p>;
-  return <div className="mt-2 space-y-1 text-sm">
-    <Link className="admin-link break-words" href={"/admin/payments/" + payment.paymentOrderId}>
-      {paymentProductLabel(payment.productReference, payment.walletCreditAmount ?? payment.creditsCredited)}
-    </Link>
-    <p className="muted">{formatMoney(payment.amount, payment.currency)} · {formatAdminDate(payment.createdAtUtc)}</p>
-    <StatusBadge status={payment.status} />
-  </div>;
-}
-
-async function RecentPurchase() {
-  const result = await adminApi.purchases("?page=1&pageSize=1").catch(localFailure);
-  const purchase = result?.items[0];
-  if (!purchase) return <p className="muted mt-1 text-sm">{result ? "Chưa có giao dịch mua" : "Chưa tải được giao dịch mua gần đây."}</p>;
-  return <div className="mt-2 space-y-1 text-sm">
-    <p className="break-words">{purchase.shopItemName}</p>
-    <p className="muted">{formatNumber(purchase.priceAtPurchase)} Credits · {formatAdminDate(purchase.createdAtUtc)}</p>
-    <StatusBadge status={purchase.status} />
-  </div>;
-}
-
-export default function AdminDashboard() {
+export default async function AdminDashboard({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const { days, lang } = financeOptions(await searchParams);
+  const copy = financeCopy(lang);
+  const dashboard = adminApi.dashboard(queryString({ days })).catch(localFailure);
   return <>
     <div className="flex flex-wrap items-start justify-between gap-3">
       <PageHeader title="Tổng quan vận hành" />
-      <DashboardRefresh label="Làm mới" />
-    </div>
-    <section aria-labelledby="dashboard-finance-title" className="mb-5">
-      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h2 id="dashboard-finance-title" className="admin-section-title">Nạp và chi tiêu</h2>
-          <span className="muted text-sm">{financeDays} ngày gần nhất</span>
-        </div>
-        <Link className="admin-link text-sm" href="/admin/finance" aria-label="Xem chi tiết nạp và chi tiêu">Xem chi tiết</Link>
+      <div className="flex flex-wrap items-center gap-2">
+        <FinancePeriod path="/admin" days={days} lang={lang} />
+        <DashboardRefresh label="Làm mới" />
       </div>
-      <Suspense fallback={<Panel><p role="status">Đang tải số liệu nạp và chi tiêu…</p></Panel>}>
-        <DashboardFinance />
+    </div>
+    <Suspense fallback={<Panel><p role="status">Đang tải số liệu phòng, trận và người chơi…</p></Panel>}>
+      <DashboardActivity data={dashboard} />
+    </Suspense>
+    <section aria-labelledby="dashboard-finance-title" lang={lang} className="mt-5">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <h2 id="dashboard-finance-title" className="admin-section-title">{copy.overview}</h2>
+        <Link className="admin-link text-sm" href={"/admin/finance" + queryString({ days, lang: lang === "en" ? lang : undefined })}>{copy.reportLink}</Link>
+      </div>
+      <Suspense key={days} fallback={<Panel><p role="status">{copy.loading}</p></Panel>}>
+        <DashboardFinance days={days} lang={lang} />
       </Suspense>
     </section>
-    <Suspense fallback={<Panel><p role="status">Đang tải số liệu phòng, trận và người chơi…</p></Panel>}>
-      <DashboardActivity />
+    <Suspense fallback={null}>
+      <RecentRooms data={dashboard} />
     </Suspense>
-    <Panel className="mt-5">
-      <h2 className="admin-section-title mb-3">Giao dịch gần đây</h2>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <section>
-          <Link className="admin-link font-semibold" href="/admin/payments">Thanh toán</Link>
-          <Suspense fallback={<p className="muted mt-1 text-sm">Đang tải thanh toán…</p>}><RecentPayment /></Suspense>
-        </section>
-        <section>
-          <Link className="admin-link font-semibold" href="/admin/purchases">Mua vật phẩm</Link>
-          <Suspense fallback={<p className="muted mt-1 text-sm">Đang tải giao dịch mua…</p>}><RecentPurchase /></Suspense>
-        </section>
-      </div>
-    </Panel>
   </>;
 }

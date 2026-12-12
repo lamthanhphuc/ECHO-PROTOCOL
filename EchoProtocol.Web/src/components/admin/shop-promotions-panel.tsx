@@ -38,10 +38,16 @@ export function PromotionsPanel({ data }: { data: ShopPromotionsData }) {
     </div>
     {!eligible.length && <p className="muted mb-3 text-sm">Chưa có trang phục hoặc ngoại hình thú cưng có giá phù hợp để tạo ưu đãi.</p>}
     {message && <p role="status" className="mb-3 text-sm">{message}</p>}
+    {data.promotions.some(promotion => promotion.purchasesDuring != null) &&
+      <p className="muted mb-3 text-sm">Lượt mua trước và trong ưu đãi được tính trên hai khoảng thời gian bằng nhau. Ưu đãi đang diễn ra chỉ tính đến hiện tại.</p>}
     <TimedOfferList rows={data.promotions} title="Danh sách ưu đãi" empty="Chưa có ưu đãi nào." nameLabel="Vật phẩm"
-      columns={["Giá và mức giảm"]} labels={states} name={promotion => promotion.itemName}
+      columns={["Giá và mức giảm", "Đã dùng ưu đãi", "Lượt mua trước / trong"]} labels={states} name={promotion => promotion.itemName}
       render={promotion => {
         const discount = discountLabel(promotion.originalPrice, promotion.price);
+        const { purchasesWithOffer, creditsPaid, creditsDiscounted, purchasesBefore, purchasesDuring } = promotion;
+        const change = purchasesBefore && purchasesDuring != null
+          ? (purchasesDuring - purchasesBefore) / purchasesBefore
+          : null;
         return <tr key={promotion.id} role="row">
           <RecordCell label="Vật phẩm"><div className="flex items-center gap-2">
             <ShopItemImage itemId={promotion.shopItemId} name={promotion.itemName} />
@@ -50,6 +56,15 @@ export function PromotionsPanel({ data }: { data: ShopPromotionsData }) {
           <RecordCell label="Giá và mức giảm">
             <small className="muted block">Giá thường hiện tại {formatNumber(promotion.originalPrice)} Credits</small>
             <span className="tabular-nums">{formatNumber(promotion.price)} Credits{discount !== "—" && " · Giảm " + discount}</span>
+          </RecordCell>
+          <RecordCell label="Đã dùng ưu đãi">
+            <span className="font-semibold tabular-nums">{purchasesWithOffer == null ? "—" : formatNumber(purchasesWithOffer) + " lượt mua"}</span>
+            {creditsPaid != null && <small className="muted block">Đã trả {formatNumber(creditsPaid)} Credits</small>}
+            {creditsDiscounted != null && <small className="muted block">Giảm {formatNumber(creditsDiscounted)} Credits</small>}
+          </RecordCell>
+          <RecordCell label="Lượt mua trước / trong">
+            <span className="font-semibold tabular-nums">{purchasesDuring == null ? "—" : formatNumber(purchasesBefore) + " → " + formatNumber(purchasesDuring)}</span>
+            {change != null && <small className="muted block">{change === 0 ? "Bằng nhau" : (change > 0 ? "Tăng " : "Giảm ") + percent.format(Math.abs(change))}</small>}
           </RecordCell>
           <RecordCell label="Thời gian"><span className="block">{formatAdminDate(promotion.startsAtUtc)}</span>
             <span className="muted text-sm">Đến {formatAdminDate(promotion.endsAtUtc)}</span></RecordCell>

@@ -35,12 +35,114 @@ export interface AdminUserProgression {
   grants: AdminExperienceReceipt[];
 }
 
+export interface AdminMapReplay {
+  mapId: string | null; observed: number; playedAgain: number; knownNextMap: number; sameMap: number;
+  knownNextMode?: number; sameMode?: number; medianSecondsToNext?: number | null; averageSecondsToNext?: number | null;
+}
+export interface AdminMapDeparture {
+  mapId: string | null; voluntary: number; notReconnected: number; removed: number; unclear: number;
+  pendingRemoval?: number; afterFailedReconnect?: number;
+}
+export type AdminDepartureBreakdown = Omit<AdminMapDeparture, "mapId"> & { key: string | null };
+export interface AdminSevenDayReturn { observedPlayers: number; playersWithoutReturn: number; }
+export interface AdminDepartureRate {
+  classifiedParticipations: number; confirmedDepartures: number; confirmedPlayers: number; unclearWithResult: number;
+}
+export interface AdminHostHandoffEvidence { confirmedOnly: number; reportedErrorOnly: number; confirmedAndReportedError: number; }
+
+export interface AdminReplayAfterMatch {
+  outcome: "WIN" | "LOSE" | "LEFT" | "DISCONNECTED"; observed: number; playedAgain: number;
+  observedPlayers?: number; returningPlayers?: number;
+}
+
+export interface AdminReconnectBreakdown {
+  mapId: string | null; difficulty: string | null; succeeded: number; failed: number; cancelled: number;
+  pending: number; durationSamples: number; p50Milliseconds: number | null; p95Milliseconds: number | null;
+}
+
+export interface AdminDepartureTiming {
+  voluntary: number; firstFiveMinutes: number; afterTeammate: number; medianSeconds: number | null;
+}
+
+export interface AdminMatchAnalytics {
+  replayAfterMatch?: AdminReplayAfterMatch[];
+  departureTiming?: AdminDepartureTiming;
+  activity?: { allMapStarts: number; players: number; singleStartPlayers?: number; secondMatchPlayers?: number;
+    maps: { mapId: string | null; started: number; players: number; ended: number; withResult: number }[];
+    startsByModeAndDifficulty?: { mode: string | null; difficulty: string | null; started: number }[];
+    startsByDay?: { day: string; started: number }[];
+    startsByMapAndDifficulty?: { mapId: string; difficulty: string; started: number; difficultyTotal: number }[];
+  };
+  replayByMap?: AdminMapReplay[];
+  departuresByMap?: AdminMapDeparture[];
+  departuresByMode?: AdminDepartureBreakdown[];
+  departuresByDifficulty?: AdminDepartureBreakdown[];
+  afterLeaving?: AdminSevenDayReturn;
+  departureRate?: AdminDepartureRate;
+  hostHandoff?: AdminHostHandoffEvidence;
+  reconnectByMapAndDifficulty?: AdminReconnectBreakdown[];
+  from: string;
+  through: string;
+  connectionCoverageFrom: string | null;
+  results: { mapId: string | null; difficulty: string | null; results: number; wins: number; averageSeconds: number;
+    averageWinSeconds?: number | null; averageLossSeconds?: number | null;
+    endedParticipants: number; survivors: number; objectiveCompletion: number | null }[];
+  connections: { kind: string; events: number; matches: number }[];
+  participation?: { players: number; participations: number; singleMatchPlayers: number;
+    teamSizes: { players: number; matches: number }[] };
+  disconnections?: { events: number; players: number; participantsWithDuration: number; observedMilliseconds: number;
+    observedParticipations?: number; disconnectedParticipations?: number };
+  timings?: { kind: "Loading" | "Reconnect"; attempts: number; succeeded: number; failed: number;
+    cancelled: number; pending: number; successfulPlayers: number; successfulAverageMilliseconds: number | null }[];
+  gameplay: { mapId: string | null; difficulty: string | null; participations: number; downed: number;
+    revived: number; detections: number; contribution: number; objectiveActions: number | null;
+    rescueActions: number | null }[];
+}
+
+export interface AdminPingPercentile { milliseconds: number; samples: number; }
+
+export interface AdminGameQualityBuild {
+  pingP95?: AdminPingPercentile | null;
+  version: string; buildId: string; players: number; windows: number;
+  hostFrames: number; hostMilliseconds: number; clientFrames: number; clientMilliseconds: number;
+  pingSamples: number; pingMilliseconds: number;
+  joinAttempts: number; joinFailures: number; createFailures: number; matchInterruptions: number; reconnectFailures: number;
+  lastSeenAtUtc: string;
+}
+
+export interface AdminGameQuality {
+  pingP95?: AdminPingPercentile | null;
+  from: string; players: number; versions: string[]; builds: AdminGameQualityBuild[];
+}
+
+export interface AdminGameActivity {
+  coverageFrom: string | null;
+  today: string;
+  todayPlayers: number | null;
+  sevenDayPlayers: number | null;
+  thirtyDayPlayers: number | null;
+  gameSessions?: { coverageFromUtc: string; sessions: number; players: number; sessionsWithDuration: number;
+    averageObservedMilliseconds: number | null } | null;
+  players?: { registrations: number; returningPlayers: number | null; levels: { level: number; players: number }[] };
+  daily: { date: string; players: number | null; registrations?: number }[];
+  retention: { day: number; eligible: number; returned: number; returnedOnOrAfter: number }[];
+  funnel: { from: string; registered: number; openedGame: number; enteredMatch: number; hasMatchResult: number;
+    hasRewardReceipt: number; playedAgain?: number; averageSecondsToFirstMatch?: number | null } | null;
+}
+
 export interface AdminDashboard {
   observedAtUtc: string;
   onlinePlayersEstimate: number;
   activeRooms: number;
   activeMatches: number;
   registeredPlayers: number;
+  activity?: {
+    fromUtc: string;
+    players: number;
+    started: number;
+    withResult: number;
+    missingResult: number;
+  } | null;
   profileProcessing?: {
     pending: number;
     processing: number;
@@ -65,15 +167,33 @@ export interface AdminDashboard {
 export interface AdminFinanceReport {
   fromUtc: string;
   toUtc: string;
-  paidTotals: { currency: string; amount: number; orders: number }[];
+  paidTotals: { currency: string; amount: number; orders: number; payers?: number }[];
   creditsAdded: number;
   creditsSpent: number;
   purchaseCount: number;
-  topItems: { itemId: string; name: string; purchases: number; creditsSpent: number }[];
+  topItems: { itemId: string; name: string; category?: string; purchases: number; creditsSpent: number }[];
+  itemSpending?: AdminFinanceReport["topItems"] | null;
+  rentalCreditsSpent?: number | null;
   awaitingCredits: { paymentOrderId: string; userId: string; username: string; amount: number; currency: string; paidAtUtc: string }[];
   awaitingCreditsCount: number;
   withoutPurchase: { userId: string; username: string; balance: number; creditsAdded: number; lastTopUp: string }[];
   withoutPurchaseCount: number;
+  detail?: {
+    paymentStatuses: { status: string; orders: number }[];
+    paidByDay: { day: string; currency: string; amount: number }[];
+    walletByDay: { day: string; type: string; inflow: number; outflow: number }[];
+    walletBalance: number;
+    creditPostingTime?: { samples: number; averageSeconds: number | null };
+    paymentSuccess?: { successful: number; resolved: number };
+    topUpActivity?: {
+      firstTime: number;
+      repeat: number;
+      firstTopUpTime?: { samples: number; averageSeconds: number | null };
+      repeatTopUpTime?: { samples: number; averageSeconds: number | null };
+      payerTopUps?: { userId: string; username: string; currency: string; lifetimeAmount: number; periodAmount: number }[];
+      topPackages: { productReference: string; orders: number; minCredits: number | null; maxCredits: number | null }[];
+    };
+  } | null;
 }
 
 export interface AdminPayment {
@@ -208,6 +328,15 @@ export interface AdminProfileJob {
   lastError: string;
 }
 export type AdminProfileJobsPage = PagedResponse<AdminProfileJob> & { reasons: string[] };
+export interface AdminRoomActivity {
+  from: string;
+  through: string;
+  closedRooms: number;
+  closedWithoutMatch: number;
+  closuresByReason: { reason: string; count: number }[];
+  regions: { region: string | null; rooms: number; matches: number }[];
+}
+
 export interface AdminRoomSession {
   roomInstanceId: string;
   fusionSessionName: string;
@@ -227,6 +356,8 @@ export interface AdminRoomSession {
   matchInProgress?: boolean | null;
 }
 export interface AdminMatchDetail {
+  connectionEvents?: { eventId: string; userId: string; kind: string; recordedAtUtc: string }[];
+  moreConnectionEvents?: boolean;
   match: AdminMatch;
   players: Array<{
     userId: string;

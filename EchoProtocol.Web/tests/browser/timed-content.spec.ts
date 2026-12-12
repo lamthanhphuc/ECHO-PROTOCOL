@@ -27,6 +27,7 @@ test("admin creates a skin promotion and checkout preserves the discount on the 
   await expect(page.getByText("Chưa có ưu đãi nào.")).toBeVisible();
   await page.getByRole("button", { name: "Tạo ưu đãi", exact: true }).click();
   const create = page.getByRole("form", { name: "Tạo ưu đãi" });
+  await expect(create.getByRole("group", { name: "Lịch áp dụng", exact: true })).toBeVisible();
   await create.getByRole("combobox", { name: "Vật phẩm" }).selectOption({ label: "Limited Coat" });
   await expect(create.getByText("100 Credits", { exact: true })).toBeVisible();
   await create.getByLabel("Giá ưu đãi (Credits)").fill("100");
@@ -41,6 +42,8 @@ test("admin creates a skin promotion and checkout preserves the discount on the 
   await expect(row.getByText("Giá thường hiện tại 100 Credits")).toBeVisible();
   await expect(row.getByText("70 Credits · Giảm 30%")).toBeVisible();
   await expect(row.getByText("Đang diễn ra", { exact: true })).toBeVisible();
+  await expect(row.getByText("0 lượt mua", { exact: true })).toBeVisible();
+  await expect(row.getByText("2 → 0", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Lọc Thời gian" }).click();
   const time = page.getByRole("dialog", { name: "Lọc Thời gian" });
   await time.getByLabel("Từ ngày", { exact: true }).fill("01/01/2099");
@@ -67,14 +70,24 @@ test("admin creates a skin promotion and checkout preserves the discount on the 
   });
   await page.getByRole("button", { name: "Mua", exact: true }).last().click();
   await expect(page.getByRole("status").filter({ hasText: "Giá hoặc số suất vừa thay đổi" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "100 Credits" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "100 Credits", exact: true }).or(
+    page.getByRole("group", { name: "Số dư Credits" }).getByText("100 Credits", { exact: true }))).toBeVisible();
   expect(purchaseCount).toBe(0);
   await page.unroute(quote);
   await page.getByRole("button", { name: "Mua", exact: true }).last().click();
-  await expect(page.getByRole("link", { name: "30 Credits" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "30 Credits", exact: true }).or(
+    page.getByRole("group", { name: "Số dư Credits" }).getByText("30 Credits", { exact: true }))).toBeVisible();
   await page.goto("/inventory?source=purchased");
   await page.getByRole("link", { name: "Xem giao dịch" }).click();
   await expect(page.getByText(/Giá gốc 100 Credits.*Giảm 30 Credits.*Đã trả 70 Credits/)).toBeVisible();
+
+  await useAccount(context, "ADMIN");
+  await page.goto("/admin/shop-promotions");
+  await expect(row.getByText("1 lượt mua", { exact: true })).toBeVisible();
+  await expect(row.getByText("Đã trả 70 Credits", { exact: true })).toBeVisible();
+  await expect(row.getByText("Giảm 30 Credits", { exact: true })).toBeVisible();
+  await expect(row.getByText("2 → 1", { exact: true })).toBeVisible();
+  await expect(row.getByText("Giảm 50%", { exact: true })).toBeVisible();
 });
 
 test("admin publishes a bilingual game announcement and sees when it is read", async ({ page, context, request }) => {

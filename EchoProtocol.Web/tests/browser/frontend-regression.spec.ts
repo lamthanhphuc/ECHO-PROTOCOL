@@ -56,6 +56,77 @@ test("admin reporting, configuration and account screens render at the current v
   ]) await openPage(page, path, heading);
 });
 
+test("admin compares departure reasons and sees the actual second-match count", async ({ page, context }) => {
+  await signIn(context, "commerce-admin-fixture", "ADMIN");
+  await openPage(page, "/admin/activity/matches", "Bản đồ và trận đấu");
+  await expect(page.getByText("2 người bắt đầu đúng một trận trong kỳ")).toBeVisible();
+  await expect(page.getByText("1 người bắt đầu trận thứ hai")).toBeVisible();
+  await page.getByText("Trận bắt đầu theo thời gian", { exact: true }).click();
+  const timeline = page.getByRole("table", { name: "Trận bắt đầu theo thời gian" });
+  await expect(timeline.getByRole("row", { name: "07/12/2026 2" })).toBeVisible();
+  await expect(timeline.getByRole("row", { name: "08/12/2026 0" })).toBeVisible();
+  const grouping = page.getByRole("combobox", { name: "Nhóm theo" });
+  await grouping.selectOption("week");
+  await expect(timeline.getByRole("row", { name: "30/11/2026 – 06/12/2026 4" })).toBeVisible();
+  await grouping.selectOption("month");
+  await expect(timeline.getByRole("row", { name: "01/12/2026 – 11/12/2026 4" })).toBeVisible();
+  await page.getByText("Tỷ trọng chọn bản đồ theo độ khó", { exact: true }).click();
+  const shares = page.getByRole("table", { name: "Tỷ trọng chọn bản đồ theo độ khó" });
+  const researchNormal = shares.getByRole("row").filter({ hasText: "Cơ sở nghiên cứu" }).filter({ hasText: "Thường" });
+  await expect(researchNormal.getByRole("cell", { name: "2 / 3", exact: true })).toBeVisible();
+  await expect(researchNormal.getByRole("cell", { name: "66,7%", exact: true })).toBeVisible();
+  const startsByMode = page.getByRole("table", { name: "Trận bắt đầu theo chế độ và độ khó" });
+  await expect(startsByMode.getByRole("columnheader", { name: "Thường" })).toBeVisible();
+  await expect(startsByMode.getByRole("row", { name: /Khám phá/ }).getByRole("cell")).toHaveText(["0", "3", "1", "4"]);
+  await expect(startsByMode.getByRole("row", { name: /Thanh trừng/ }).getByRole("cell")).toHaveText(["2", "0", "0", "2"]);
+  const disconnectRate = page.getByRole("heading", { name: "Tỷ lệ mất kết nối trong trận" }).locator("..");
+  await expect(disconnectRate).toContainText("25%");
+  await expect(disconnectRate).toContainText("2 / 8 lượt người chơi");
+  const results = page.getByRole("table", { name: "Kết quả theo bản đồ", exact: true });
+  await expect(results.getByRole("columnheader", { name: "Thời lượng thắng TB" })).toBeVisible();
+  await expect(results.getByRole("columnheader", { name: "Thời lượng thua TB" })).toBeVisible();
+  await expect(results.getByRole("cell", { name: "20 phút 0 giây" })).toBeVisible();
+  await expect(results.getByRole("cell", { name: "10 phút 0 giây" })).toBeVisible();
+  await page.getByText("So sánh theo chế độ và độ khó", { exact: true }).click();
+  const mode = page.getByRole("table", { name: "Lý do rời trận theo chế độ" });
+  await expect(mode.getByRole("rowheader", { name: "Khám phá" })).toBeVisible();
+  await expect(mode.getByRole("cell", { name: "2", exact: true })).toBeVisible();
+  await expect(page.getByRole("table", { name: "Lý do rời trận theo độ khó" })
+    .getByRole("rowheader", { name: "Thường" })).toBeVisible();
+  await page.getByText("Không chơi lại trong 7 ngày sau khi tự rời", { exact: true }).click();
+  await expect(page.getByText("1 / 2 người", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tỷ lệ rời trận có bằng chứng" })).toBeVisible();
+  await expect(page.getByText("40%", { exact: true })).toBeVisible();
+  await expect(page.getByText(/2 \/ 5 lượt có kết quả/)).toBeVisible();
+  await page.getByText("Cách tính tỷ lệ rời trận", { exact: true }).click();
+  await expect(page.getByText("Bỏ 1 lượt vắng mặt chưa rõ lý do khỏi mẫu.")).toBeVisible();
+  const mapDepartures = page.getByRole("table", { name: "Lý do rời trận theo bản đồ" });
+  await expect(mapDepartures.getByRole("columnheader", { name: "Đã mời ra" })).toBeVisible();
+  await expect(mapDepartures.getByText("Chờ xác nhận · 1")).toBeVisible();
+  await expect(mapDepartures.getByText("1 sau lần kết nối lại thất bại")).toBeVisible();
+  await page.getByText("Chơi tiếp sau khi kết thúc hoặc rời trận", { exact: true }).click();
+  await expect(page.getByText("Sau khi mất kết nối", { exact: true })).toBeVisible();
+  await expect(page.getByText("1 / 1 người quay lại", { exact: true })).toBeVisible();
+  await page.getByText("Chế độ và thời gian chơi tiếp", { exact: true }).click();
+  await expect(page.getByRole("cell", { name: "13 phút", exact: true })).toBeVisible();
+  await page.getByText("Kết nối lại theo bản đồ và độ khó", { exact: true }).click();
+  const reconnect = page.getByRole("table", { name: "Kết nối lại theo bản đồ và độ khó" });
+  const normal = reconnect.getByRole("row").filter({ hasText: "Thường" });
+  await expect(normal.getByRole("cell", { name: "75%", exact: true })).toBeVisible();
+  await expect(normal.getByRole("cell", { name: "2,4 giây", exact: true })).toBeVisible();
+  await expect(normal.getByRole("cell", { name: "10 giây", exact: true })).toBeVisible();
+  await expect(reconnect.getByRole("row").filter({ hasText: "Khó" }).getByText("—", { exact: true })).toHaveCount(2);
+  await expect(page.getByRole("heading", { name: "Bàn giao chủ phòng" })).toBeVisible();
+  await expect(page.getByText("Có cả xác nhận và báo lỗi", { exact: true })).toBeVisible();
+  await page.getByRole("combobox", { name: "Bản đồ" }).selectOption("Salvage_SciFi");
+  await page.getByRole("button", { name: "Áp dụng", exact: true }).click();
+  await expect(page.getByText("Chưa có lượt có kết quả và đủ thông tin để tính.")).toBeVisible();
+  await expect(page.getByText("Chưa ghi nhận bàn giao trong phạm vi đã chọn.")).toBeVisible();
+  await expect(reconnect).toHaveCount(0);
+  await expect(startsByMode).toHaveCount(0);
+  await expect(disconnectRate).toContainText("Chưa có lượt đủ dữ liệu để tính.");
+});
+
 test("public routes and player portal stay within the viewport", async ({ page, context, request }) => {
   await request.post(fixture + "/__portal", { data: {} });
   for (const [path, heading] of [

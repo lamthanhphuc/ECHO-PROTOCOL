@@ -1,5 +1,5 @@
 import "server-only";
-import type { AdminFinanceReport } from "@/lib/types/admin";
+import type { AdminFinanceReport, AdminGameActivity, AdminGameQuality, AdminMatchAnalytics } from "@/lib/types/admin";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getAccessToken } from "@/lib/auth/session";
@@ -17,7 +17,7 @@ import type {
   PaymentOrderHistoryPage,
   CreatePaymentOrderRequest,
 } from "@/lib/types/payment";
-import type { AdminInventory, CatalogItem, CommercePage, EventGift, InventoryItem, PreferredLoadout, WalletDetail, WalletEntry } from "@/lib/types/commerce";
+import type { AdminEventGiftReport, AdminInventory, CatalogItem, CommercePage, EventGift, InventoryItem, PreferredLoadout, WalletDetail, WalletEntry } from "@/lib/types/commerce";
 import type { PurchaseHistoryPage } from "@/lib/types/purchase";
 import type {
   AdminPaymentDetail,
@@ -25,6 +25,7 @@ import type {
   AdminMatchesPage,
   AdminProfileJobsPage,
   AdminMatchDetail,
+  AdminRoomActivity,
   AdminRoomSession,
   AdminModerationAction,
   ChatWordsData,
@@ -86,13 +87,17 @@ export const adminApi = {
   shopPromotions: () => authorized<ShopPromotionsData>("/api/admin/shop-promotions"),
   announcements: () => authorized<GameAnnouncement[]>("/api/admin/announcements"),
   eventGifts: () => authorized<EventGift[]>("/api/admin/event-gifts"),
-  dashboard: () => authorized<AdminDashboard>("/api/admin/dashboard"),
+  eventGiftReport: (days: number) => authorized<AdminEventGiftReport>("/api/admin/event-gifts/report?days=" + days),
+  dashboard: (query = "") => authorized<AdminDashboard>(`/api/admin/dashboard${query}`),
+  gameActivity: (days: number) => authorized<AdminGameActivity>(`/api/admin/game-activity?days=${days}`),
+  gameQuality: (query: string) => authorized<AdminGameQuality>(`/api/admin/game-activity/quality${query}`),
+  gameMatchAnalytics: (query: string) => authorized<AdminMatchAnalytics>(`/api/admin/game-activity/matches${query}`),
   chatWords: () => authorized<ChatWordsData>("/api/admin/chat-words"),
   balanceAnalytics: (query: string) => authorized<BalanceAnalytics>(`/api/admin/balance-analytics${query}`),
   playerAIHistory: (id: string, page: number) => authorized<PlayerAIHistory>(`/api/admin/users/${encodeURIComponent(id)}/ai-history?page=${page}`),
   matchContent: () => authorized<MatchContent>("/api/admin/match-content"),
   finance: (query: string) => authorized<AdminFinanceReport>(`/api/admin/finance${query}`),
-  economy: () => authorized<EconomyData>("/api/admin/economy"),
+  economy: (query = "") => authorized<EconomyData>("/api/admin/economy" + query),
   economyHistory: (query: string) => authorized<EconomyAuditPage>("/api/admin/economy/history" + query),
   profileTuning: () => authorized<ProfileTuningData>("/api/admin/ai-profile"),
   remoteGameplayFields: () => authorized<RemoteGameplayField[]>("/api/admin/remote-fixed/gameplay-fields"),
@@ -103,6 +108,7 @@ export const adminApi = {
   profileJobs: (query: string) => authorized<AdminProfileJobsPage>(`/api/admin/profile-jobs${query}`),
   match: (id: string) => authorized<AdminMatchDetail>(`/api/admin/matches/${encodeURIComponent(id)}`),
   rooms: (query = "") => authorized<AdminRoomSession[]>("/api/admin/rooms" + query),
+  roomActivity: (days: number) => authorized<AdminRoomActivity>(`/api/admin/rooms/activity?days=${days}`),
   room: (id: string) => authorized<AdminRoomSession>(`/api/admin/rooms/${encodeURIComponent(id)}`),
   moderationHistory: (id: string) => authorized<AdminModerationAction[]>(`/api/admin/moderation/${encodeURIComponent(id)}`),
   moderationAdminNames: async (history: AdminModerationAction[]) => Object.fromEntries(await Promise.all(

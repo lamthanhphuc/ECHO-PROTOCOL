@@ -9,21 +9,24 @@ import { ShopItemImage } from "@/components/ui/shop-item-image";
 import { VietnamDateTimeFields } from "@/components/ui/vietnam-date-time-fields";
 import { scheduledVietnamUtc, vietnamDateTimeInput, vietnamDateTimeValue } from "@/lib/utils/vietnam-time";
 import { formatNumber } from "@/lib/utils/format";
+import { shopItemLabel } from "@/lib/utils/game-labels";
 import type { EconomyData } from "@/lib/types/operations";
 import { ShopImageEditor } from "./shop-image-editor";
 import { useAdminConfirmation } from "./confirm-admin-action";
 import { economyCategories } from "./economy-labels";
 
 type Item = EconomyData["items"][number];
+const percent = new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 1 });
 
-export function EconomyItemPrices({ items }: { items: Item[] }) {
+export function EconomyItemPrices({ items, usage }: { items: Item[]; usage?: EconomyData["itemUsage"] }) {
   const [category, setCategory] = useState("");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<string>();
   const [message, setMessage] = useState("");
   const selectedItem = items.find(item => item.itemId === selected);
   const query = search.trim().toLocaleLowerCase("vi");
-  const visible = items.filter(item => (!category || item.category === category) && item.itemName.toLocaleLowerCase("vi").includes(query));
+  const visible = items.filter(item => (!category || item.category === category)
+    && [item.itemName, shopItemLabel(item.itemId, item.itemName)].some(name => name.toLocaleLowerCase("vi").includes(query)));
 
   return <Panel>
     <h2 className="admin-section-title mb-3">Giá vật phẩm</h2>
@@ -37,19 +40,34 @@ export function EconomyItemPrices({ items }: { items: Item[] }) {
       </select></label>
     </div>
     {message && <p role="status" className="mb-3 text-sm">{message}</p>}
-    {visible.length ? <RecordTable label="Giá vật phẩm" headings={["Vật phẩm", "Giá (Credits)", "Cấp mua", "Thao tác"]}>
-      {visible.map(item => <tr role="row" key={item.itemId}>
-        <RecordCell label="Vật phẩm"><div className="flex items-center gap-2">
-          <ShopItemImage itemId={item.itemId} name={item.itemName} />
-          <div className="min-w-0"><strong>{item.itemName}</strong>
-            <small className="muted block">{economyCategories[item.category] ?? "Danh mục khác"}{!item.isActive && " · Ngừng bán"}</small>
-          </div>
-        </div></RecordCell>
-        <RecordCell label="Giá (Credits)">{formatNumber(item.price)}</RecordCell>
-        <RecordCell label="Cấp mua">{item.requiredLevel}</RecordCell>
-        <RecordCell label="Thao tác"><button type="button" className="admin-link" onClick={() => { setSelected(item.itemId); setMessage(""); }}>Chỉnh sửa</button></RecordCell>
-      </tr>)}
+    {visible.length ? <RecordTable label="Giá vật phẩm" headings={["Vật phẩm", "Giá (Credits)", "Cấp mua",
+      ...(usage ? ["Có quyền dùng", "Đang trang bị", "Tỷ lệ trang bị"] : []), "Thao tác"]}>
+      {visible.map(item => {
+        const holders = usage?.[item.itemId]?.holders ?? 0;
+        const equipped = usage?.[item.itemId]?.equipped ?? 0;
+        return <tr role="row" key={item.itemId}>
+          <RecordCell label="Vật phẩm"><div className="flex items-center gap-2">
+            <ShopItemImage itemId={item.itemId} name={shopItemLabel(item.itemId, item.itemName)} />
+            <div className="min-w-0"><strong>{shopItemLabel(item.itemId, item.itemName)}</strong>
+              <small className="muted block">{economyCategories[item.category] ?? "Danh mục khác"}{!item.isActive && " · Ngừng bán"}</small>
+            </div>
+          </div></RecordCell>
+          <RecordCell label="Giá (Credits)">{formatNumber(item.price)}</RecordCell>
+          <RecordCell label="Cấp mua">{item.requiredLevel}</RecordCell>
+          {usage && <>
+            <RecordCell label="Có quyền dùng">{formatNumber(holders)}</RecordCell>
+            <RecordCell label="Đang trang bị">{formatNumber(equipped)}</RecordCell>
+            <RecordCell label="Tỷ lệ trang bị">{holders > 0 ? percent.format(equipped / holders) : "—"}</RecordCell>
+          </>}
+          <RecordCell label="Thao tác"><button type="button" className="admin-link whitespace-nowrap" onClick={() => { setSelected(item.itemId); setMessage(""); }}>Chỉnh sửa</button></RecordCell>
+        </tr>;
+      })}
     </RecordTable> : <p className="muted">Không có vật phẩm phù hợp.</p>}
+    {usage && visible.length > 0 && <details className="muted mt-3 text-sm">
+      <summary className="cursor-pointer">Cách tính tỷ lệ trang bị</summary>
+      <p className="mt-1">Số người đã lưu món trong trang bị chia cho số người có quyền dùng món.
+        Quyền dùng gồm sở hữu vĩnh viễn và thuê còn hạn. Mỗi tài khoản người chơi tính một lần cho mỗi món.</p>
+    </details>}
     {selectedItem && <ItemEditor key={selectedItem.itemId} item={selectedItem} close={() => setSelected(undefined)} onSaved={setMessage} />}
   </Panel>;
 }

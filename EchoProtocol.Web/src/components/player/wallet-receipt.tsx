@@ -4,7 +4,7 @@ import { CopyReference } from "@/components/admin/copy-reference";
 import { Panel } from "@/components/ui/panel";
 import { statusLabel } from "@/components/ui/status-badge";
 import { walletTypes, type WalletDetail } from "@/lib/types/commerce";
-import { formatAdminDate, formatMoney, formatNumber, paymentProductLabel } from "@/lib/utils/format";
+import { formatAdminDate, formatMoney, formatNumber, paymentProductLabel, queryString } from "@/lib/utils/format";
 import { difficultyLabel, mapLabel } from "@/lib/utils/game-labels";
 
 export function WalletReceipt({ detail, admin = false }: { detail: WalletDetail; admin?: boolean }) {
@@ -39,7 +39,9 @@ export function WalletReceipt({ detail, admin = false }: { detail: WalletDetail;
       </p>}
       {purchase.expiresAtUtc && <p className="mt-2 text-sm">Gói 24 giờ · Hết hạn lúc {formatAdminDate(purchase.expiresAtUtc)}</p>}
       {purchase.shopSaleBatchId && <p className="mt-2 text-sm break-all">Đợt bán giới hạn</p>}
-      <Link className="admin-link mt-2 inline-block" href={admin ? `/admin/users/${entry.userId}#inventory` : "/inventory?source=purchased"}>Xem kho đồ</Link>
+      <Link className="admin-link mt-2 inline-block" href={admin
+        ? `/admin/users/${encodeURIComponent(entry.userId)}` + queryString({ tab: "inventory", walletTransactionId: entry.id }) + "#inventory-item"
+        : "/inventory?source=purchased"}>{admin ? "Xem vật phẩm trong kho đồ" : "Xem kho đồ"}</Link>
     </div>}
     {payment && <div className="mt-5 border-t border-[var(--line)] pt-4">
       <h2 className="text-lg font-semibold">{paymentProductLabel(payment.productReference)}</h2>

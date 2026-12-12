@@ -2,6 +2,7 @@ import Link from "next/link";
 import { TransactionTabs } from "@/components/admin/transaction-navigation";
 import { notFound } from "next/navigation";
 import { CopyReference } from "@/components/admin/copy-reference";
+import { financeFormat } from "@/components/admin/finance-copy";
 import { PaymentRecoveryButton } from "@/components/admin/payment-recovery-button";
 import { PageHeader, Panel } from "@/components/ui/panel";
 import { StatusBadge, statusLabel } from "@/components/ui/status-badge";
@@ -32,6 +33,10 @@ export default async function PaymentDetailPage({ params, searchParams }: {
   const fulfillmentStatus = fulfilled ? "Đã hoàn tất"
     : paid ? (credits ? "Chờ cộng Credits" : "Chờ cấp vật phẩm") : statusLabel(order.status);
   const walletId = walletTransaction?.transactionId ?? fulfillment?.walletTransactionId;
+  const creditEntry = fulfillment?.kind === "WALLET_CREDIT" && walletTransaction?.type === "PAYMENT_FULFILLMENT"
+    && walletTransaction.amount > 0 && walletTransaction.userId === order.userId ? walletTransaction : null;
+  const creditPostingSeconds = order.status === "FULFILLED" && order.paidAtUtc && creditEntry
+    ? (Date.parse(creditEntry.createdAtUtc) - Date.parse(order.paidAtUtc)) / 1000 : null;
   const matchedEvidence = providerEvents.some(event => event.normalizedStatus === "PAID" && event.verificationStatus === "VERIFIED"
     && event.provider === order.provider && event.providerEventId === order.providerTransactionId
     && event.amount === order.amount && event.currency === order.currency);
@@ -76,14 +81,22 @@ export default async function PaymentDetailPage({ params, searchParams }: {
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h3 className="font-semibold">{credits ? "Cộng Credits vào ví" : "Cấp vật phẩm"}</h3>
-              {(fulfillment?.completedAtUtc || order.fulfilledAtUtc) && <p className="muted text-sm">{formatDate(fulfillment?.completedAtUtc ?? order.fulfilledAtUtc)}</p>}
+              {(creditEntry || fulfillment?.completedAtUtc || order.fulfilledAtUtc) && <p className="muted text-sm">
+                {formatDate(creditEntry?.createdAtUtc ?? fulfillment?.completedAtUtc ?? order.fulfilledAtUtc)}
+              </p>}
             </div>
             <p className={fulfilled ? "font-medium text-emerald-300" : paid ? "font-medium text-amber-200" : "muted"}>
               {fulfilled ? (credits ? "Đã cộng Credits" : "Đã cấp vật phẩm") : paid ? (credits ? "Đang chờ cộng Credits" : "Đang chờ cấp vật phẩm") : (credits ? "Chưa cộng Credits" : "Chưa cấp vật phẩm")}
             </p>
           </div>
           {walletTransaction && <p className="mt-2 text-sm">+{formatNumber(walletTransaction.amount)} Credits · Số dư {formatNumber(walletTransaction.balanceBefore)} → {formatNumber(walletTransaction.balanceAfter)} Credits</p>}
+          {creditPostingSeconds != null && Number.isFinite(creditPostingSeconds) && creditPostingSeconds >= 0 &&
+            <p className="muted mt-1 text-sm">Từ xác nhận đến cộng Credits · {financeFormat("vi").duration(creditPostingSeconds)}</p>}
           {walletId && <Link className="mt-2 inline-block admin-link" href={"/admin/wallet-transactions/" + walletId + queryString({ from: detailHref })}>Xem giao dịch cộng Credits</Link>}
+          {fulfillment?.kind === "INVENTORY_ITEM" && fulfillment.inventoryItemId && <Link className="mt-2 inline-block admin-link"
+            href={`/admin/users/${encodeURIComponent(order.userId)}` + queryString({ tab: "inventory", inventoryItemId: fulfillment.inventoryItemId }) + "#inventory-item"}>
+            Xem vật phẩm trong kho đồ
+          </Link>}
           {order.status === "PAID" && !fulfilled && (matchedEvidence
             ? <PaymentRecoveryButton orderId={order.paymentOrderId} />
             : <p className="muted mt-3 text-sm">Chưa có xác nhận khớp với đơn này. Kiểm tra lịch sử từ cổng thanh toán trước khi yêu cầu cấp lại.</p>)}

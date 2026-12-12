@@ -26,6 +26,7 @@ export const saleStates = {
 };
 
 export interface InventoryItem {
+  inventoryItemId?: string;
   itemId: string;
   itemName: string;
   category: string;
@@ -37,6 +38,8 @@ export interface InventoryItem {
   walletTransactionId?: string | null;
   paymentOrderId?: string | null;
   pricePaid?: number | null;
+  paymentAmount?: number | null;
+  paymentCurrency?: string | null;
 }
 
 export interface CommercePage<T> {
@@ -67,6 +70,12 @@ export interface EventGift {
   endsAtUtc: string;
   state: "UPCOMING" | "OPEN" | "SOLD_OUT" | "ENDED";
   version: number;
+}
+
+export interface AdminEventGiftReport {
+  gifts: EventGift[];
+  accountsInPeriod: number;
+  campaigns: Record<string, { accountsInPeriod: number; creditsInPeriod: number; creditsIssued: number }>;
 }
 
 export interface WalletDetail {

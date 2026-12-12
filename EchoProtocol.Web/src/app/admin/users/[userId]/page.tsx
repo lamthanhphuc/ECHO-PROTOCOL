@@ -27,7 +27,7 @@ export default async function UserDetailPage({ params, searchParams }: { params:
   const name = user.displayName || user.username;
   const sections = [
     ["overview", "Tổng quan"],
-    ...(isPlayer ? [["transactions", "Giao dịch"], ["ai", "Hồ sơ AI"]] : []),
+    ...(isPlayer ? [["transactions", "Giao dịch"], ["inventory", "Kho đồ"], ["ai", "Hồ sơ AI"]] : []),
     ...(isPlayer || user.walletBalance != null ? [["intervention", "Quản lý tài khoản"]] : []),
   ];
   const requestedTab = param(query.tab);
@@ -42,7 +42,7 @@ export default async function UserDetailPage({ params, searchParams }: { params:
   const [history, ai, inventory, transactions, progressionResult, admin] = await Promise.all([
     tab === "intervention" && isPlayer ? adminApi.moderationHistory(userId) : Promise.resolve([]),
     tab === "ai" ? adminApi.playerAIHistory(userId, page) : Promise.resolve(null),
-    tab === "intervention" && isPlayer ? adminApi.playerInventory(userId) : null,
+    tab === "inventory" ? adminApi.playerInventory(userId) : null,
     tab === "transactions" ? Promise.all([
       adminApi.payments(queryString({ userId, pageSize: 5, dateBy: "paid" })),
       adminApi.purchases(queryString({ userId, pageSize: 5 })),
@@ -147,6 +147,9 @@ export default async function UserDetailPage({ params, searchParams }: { params:
         <Link className="button button-secondary" href={`/admin/purchases?userId=${user.userId}`}>Giao dịch mua</Link>
       </div>
     </Panel>}
+    {inventory && <AdminInventoryPanel key={userId} userId={userId} recipient={name} data={inventory} from={from}
+      filter={param(query.inventoryFilter)} walletTransactionId={param(query.walletTransactionId)}
+      inventoryItemId={param(query.inventoryItemId)} />}
     {tab === "intervention" && <div id="intervention">
       {(user.walletBalance != null || progression || progressionResult?.unavailable) && <Panel>
         <h2 className="admin-section-title mb-3">Credits và XP</h2>
@@ -160,7 +163,6 @@ export default async function UserDetailPage({ params, searchParams }: { params:
       {isPlayer && <ModerationPanel key={userId} targetId={userId} targetLabel={name} account
         actions={[flagged ? "CLEAR_USER" : "FLAG_USER", user.status === "LOCKED" ? "UNLOCK_USER" : "LOCK_USER"]}
         history={history} adminNames={adminNames} />}
-      {inventory && <AdminInventoryPanel userId={userId} recipient={name} data={inventory} />}
     </div>}
   </>;
 }

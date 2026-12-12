@@ -50,6 +50,7 @@ function auditEconomy(action, targetId, itemName, reason, before, after) {
 }
 let toolLevel = 1;
 let toolPrice = item.price;
+let includeCatalogImages = false;
 let toolUpdatedAt = "2026-12-01T00:00:00Z";
 let loadoutRevision = 0;
 let teamTools = [];
@@ -129,6 +130,8 @@ const orderId = "16000000-0000-0000-0000-000000000001";
 const creditId = "16000000-0000-0000-0000-000000000002";
 const purchaseReceiptId = "16000000-0000-0000-0000-000000000003";
 const purchaseId = "16000000-0000-0000-0000-000000000004";
+const itemPaymentId = "16000000-0000-0000-0000-000000000006";
+const paidHoldingId = "16000000-0000-0000-0000-000000000007";
 const transactionAccount = { userId: opsPlayerId, username: "host-qa", displayName: "Host QA" };
 const purchaseRow = { ...transactionAccount, purchaseId, shopItemId: outfitId, shopItemName: "Limited Coat",
   category: "CHARACTER_OUTFIT", status: "COMPLETED", walletTransactionId: purchaseReceiptId, priceAtPurchase: 50, createdAtUtc: opsTime };
@@ -177,15 +180,51 @@ createServer(async (request, response) => {
   } else if (path === `/api/shop/items/${itemId}/image` && imageOverride) {
     data = { image: imageOverride };
   } else if ((admin || reconciliationAdmin) && path === "/api/admin/finance" && auditRead?.path !== path) {
+    const days = Number(url.searchParams.get("days")) || 30;
+    const empty = days === 1;
     data = {
-      fromUtc: "2026-12-01T00:00:00Z", toUtc: "2026-12-09T00:00:00Z",
-      paidTotals: [{ currency: "VND", orders: 2, amount: 50000 }],
+      fromUtc: new Date(Date.UTC(2026, 11, 10 - days, -7)).toISOString().replace(".000Z", "Z"),
+      toUtc: "2026-12-09T00:00:00Z",
+      paidTotals: [{ currency: "VND", orders: 2, amount: 50000, payers: 2 }],
       creditsAdded: 500, creditsSpent: 50, purchaseCount: 1,
-      topItems: [{ itemId, name: item.name, creditsSpent: 50, purchases: 1 }],
+      topItems: [{ itemId, name: item.name, category: "TEAM_TOOL", creditsSpent: 50, purchases: 1 }],
       awaitingCreditsCount: 1, awaitingCredits: [{ paymentOrderId: orderId, username: "Player QA", userId: opsPlayerId,
         currency: "VND", amount: 30000, paidAtUtc: opsTime }],
       withoutPurchaseCount: 1, withoutPurchase: [{ userId: opsPlayerId, username: "Player QA",
         creditsAdded: 500, balance: 575, lastTopUp: opsTime }],
+    };
+    if (empty) Object.assign(data, { paidTotals: [], creditsAdded: 0,
+      creditsSpent: 0, purchaseCount: 0, topItems: [], awaitingCreditsCount: 0, awaitingCredits: [],
+      withoutPurchaseCount: 0, withoutPurchase: [] });
+    if (url.searchParams.get("details") === "true") {
+      data.rentalCreditsSpent = empty ? 0 : 50;
+      data.itemSpending = empty ? [] : [...data.topItems, {
+        itemId: outfitId, name: "Limited Coat", category: "CHARACTER_OUTFIT", creditsSpent: 0, purchases: 1,
+      }];
+      if (!empty) data.purchaseCount = 2;
+    }
+    if (url.searchParams.get("details") === "true") data.detail = {
+      paymentStatuses: empty ? [] : [{ status: "PAID", orders: 1 }, { status: "FULFILLED", orders: 1 },
+        { status: "FAILED", orders: 1 }, { status: "PENDING_PAYMENT", orders: 1 }],
+      paidByDay: empty ? [] : [{ day: "2026-12-08", currency: "VND", amount: 50000 }],
+      walletByDay: empty ? [] : [
+        { day: "2026-12-08", type: "PAYMENT_FULFILLMENT", inflow: 500, outflow: 0 },
+        { day: "2026-12-08", type: "MATCH_REWARD", inflow: 100, outflow: 0 },
+        { day: "2026-12-08", type: "EVENT_GIFT", inflow: 25, outflow: 0 },
+        { day: "2026-12-08", type: "PURCHASE", inflow: 0, outflow: 50 },
+      ],
+      walletBalance: 575,
+      creditPostingTime: empty ? { samples: 0, averageSeconds: null } : { samples: 2, averageSeconds: 85 },
+      paymentSuccess: empty ? { successful: 0, resolved: 0 } : { successful: 2, resolved: 3 },
+      topUpActivity: empty ? { firstTime: 0, repeat: 0, firstTopUpTime: { samples: 0, averageSeconds: null },
+        repeatTopUpTime: { samples: 0, averageSeconds: null }, payerTopUps: [], topPackages: [] }
+        : { firstTime: 1, repeat: 1, firstTopUpTime: { samples: 1, averageSeconds: 93600 },
+          repeatTopUpTime: { samples: 1, averageSeconds: 1800 },
+          payerTopUps: [{ userId: opsPlayerId, username: "Player QA", currency: "VND", periodAmount: 30000, lifetimeAmount: 85000 }],
+          topPackages: [
+          { productReference: "HISTORICAL_PACK", orders: 1, minCredits: 750, maxCredits: 750 },
+          { productReference: "WALLET_COIN_500", orders: 1, minCredits: null, maxCredits: null },
+        ] },
     };
   } else if (path === "/__audit-read" && request.method === "POST") {
     auditRead = input.path ? { path: input.path, status: input.status ?? 200, delay: input.delay ?? 0, empty: input.empty === true } : null;
@@ -278,8 +317,28 @@ createServer(async (request, response) => {
       chaseSpeedAdminVerified: false, pilotEnabled: true, safety: {},
       history: [{ version: "qa-aed", revision: 2, publishedAtUtc: opsTime }] };
   } else if (path === "/__reconciliation") {
-    if (request.method === "POST") reconciliation = { fulfilled: input.fulfilled, verified: input.verified !== false, includeZero: input.includeZero === true, changedPack: input.changedPack === true, retries: 0, searches: {} };
+    if (request.method === "POST") reconciliation = { fulfilled: input.fulfilled, verified: input.verified !== false, includeZero: input.includeZero === true, changedPack: input.changedPack === true, inventoryRenewed: input.inventoryRenewed === true, retries: 0, searches: {} };
     data = reconciliation;
+  } else if (reconciliationAdmin && reconciliation && path === "/api/admin/users/" + opsPlayerId) {
+    data = { ...transactionAccount, role: "PLAYER", status: "ACTIVE", walletBalance: 60, createdAtUtc: opsTime };
+  } else if (reconciliationAdmin && reconciliation && path === "/api/admin/users/" + opsPlayerId + "/inventory") {
+    const holding = (itemId, itemName, category, source, extra) =>
+      ({ itemId, itemName, category, source, acquiredAtUtc: opsTime, isUsable: true, ...extra });
+    data = { holdings: [
+      holding(itemId, "Field Scanner", "TEAM_TOOL", "ADMIN_GRANT"),
+      holding("12000000-0000-0000-0000-000000000002", "Noise Maker", "TEAM_TOOL", "PURCHASE",
+        { pricePaid: 0, expiresAtUtc: "2030-12-08T10:00:00Z" }),
+      holding("paid-skin", "Ghost Companion", "PET_SKIN", "PAYMENT", {
+        inventoryItemId: paidHoldingId, paymentOrderId: itemPaymentId, paymentAmount: 20000, paymentCurrency: "VND",
+      }),
+      holding(outfitId, "Limited Coat", "CHARACTER_OUTFIT", "PURCHASE", reconciliation.inventoryRenewed
+        ? { pricePaid: 75, isUsable: true, walletTransactionId: "later-transaction" }
+        : { pricePaid: 50, isUsable: false, walletTransactionId: purchaseReceiptId, expiresAtUtc: "2026-12-09T10:00:00Z" }),
+    ], catalog: [], history: [] };
+  } else if (reconciliationAdmin && reconciliation && path === "/api/admin/payments/" + itemPaymentId) {
+    data = { order: { ...paymentOrder(), paymentOrderId: itemPaymentId, purpose: "INVENTORY_ITEM", productReference: "PAID_SKIN",
+      amount: 20000, status: "FULFILLED" }, checkout: null, providerEvents: [],
+      fulfillment: { kind: "INVENTORY_ITEM", inventoryItemId: paidHoldingId, completedAtUtc: opsTime }, walletTransaction: null };
   } else if (reconciliationAdmin && reconciliation && path === "/api/admin/payments/" + orderId + "/retry-fulfillment") {
     reconciliation.retries++;
     if (reconciliation.retries === 1) status = 503;
@@ -323,6 +382,7 @@ createServer(async (request, response) => {
   } else if (admin && ops && path === "/api/admin/dashboard") {
     data = { observedAtUtc: opsTime, onlinePlayersEstimate: 1, activeRooms: opsRoomActive() ? 1 : 0,
       activeMatches: ops.inProgress && opsMatchActive() ? 1 : 0, registeredPlayers: 1, recentRooms: [opsRoom()],
+      activity: { fromUtc: "2026-11-09T17:00:00Z", players: 1, started: 2, withResult: 0, missingResult: 1 },
       profileProcessing: { pending: 0, processing: ops.profileIssues ? 1 : 0,
         failed: ops.profileIssues ? 1 : 0, expiredLeases: ops.profileIssues ? 1 : 0 } };
   } else if (admin && ops && path === "/api/admin/profile-jobs") {
@@ -332,6 +392,18 @@ createServer(async (request, response) => {
     const items = byStatus.filter(job => (!filters.has("reason") || reasonKey(job.lastError) === filters.get("reason"))
       && (!filters.has("minAttempts") || job.attempts >= Number(filters.get("minAttempts"))));
     data = { ...paged(items), totalItems: items.length, reasons: [...new Set(byStatus.map(job => reasonKey(job.lastError)).filter(Boolean))] };
+  } else if (admin && ops && path === "/api/admin/rooms/activity") {
+    data = url.searchParams.get("days") === "7" ? {
+      from: "2026-12-05", through: "2026-12-11", closedRooms: 2, closedWithoutMatch: 1,
+      closuresByReason: [{ reason: "ADMIN", count: 1 }, { reason: "ROOM_LEASE_EXPIRED", count: 1 }],
+      regions: [{ region: "asia", rooms: 2, matches: 3 }, { region: null, rooms: 1, matches: 0 }],
+    } : {
+      from: "2026-11-12", through: "2026-12-11", closedRooms: 8, closedWithoutMatch: 4,
+      closuresByReason: [{ reason: "HOST_LEFT", count: 3 }, { reason: "ADMIN", count: 2 },
+        { reason: "ROOM_LEASE_EXPIRED", count: 2 }, { reason: "UNKNOWN", count: 1 }],
+      regions: [{ region: "asia", rooms: 8, matches: 11 }, { region: "eu", rooms: 1, matches: 2 },
+        { region: null, rooms: 1, matches: 0 }],
+    };
   } else if (admin && ops && path === "/api/admin/rooms") {
     const code = url.searchParams.get("roomCode")?.toLowerCase();
     data = (ops.duplicateRooms ? [opsRoom(), opsOldRoom()] : [opsRoom()])
@@ -446,6 +518,7 @@ createServer(async (request, response) => {
     requireCommerceConsent = input.requireConsent === true;
     if (requireCommerceConsent) acceptedVersion = null;
     rentalLimit = input.rental ? 2 : null;
+    includeCatalogImages = input.catalogImages === true;
     rentalSold = 0;
     rentalExpiry = null;
     toolPrice = item.price;
@@ -531,16 +604,89 @@ createServer(async (request, response) => {
     else if (!["adultConfirmed", "warningAcknowledged", "termsAccepted", "privacyNoticeAcknowledged", "communityAccepted", "transactionsAccepted"].every(key => input[key] === true)) status = 400;
     else { acceptedVersion = version; data = { accepted: true }; }
     submissions.push({ bundleVersion: input.bundleVersion, status });
-  } else if (admin && path === "/api/admin/economy") data = {
+  } else if (admin && path === "/api/admin/game-activity/matches") data = {
+    from: "2026-11-12", through: "2026-12-11", connectionCoverageFrom: null,
+    results: url.searchParams.get("map") === "Salvage_SciFi" ? [] : [
+      { mapId: "SciFi", difficulty: "NORMAL", results: 2, wins: 1, averageSeconds: 900, averageWinSeconds: 1200, averageLossSeconds: 600,
+        endedParticipants: 6, survivors: 4, objectiveCompletion: null },
+      { mapId: "Scene_B", difficulty: "EASY", results: 1, wins: 1, averageSeconds: 700, averageWinSeconds: 700, averageLossSeconds: null,
+        endedParticipants: 2, survivors: 2, objectiveCompletion: null },
+    ], connections: [], gameplay: [],
+    activity: url.searchParams.get("map") === "Salvage_SciFi"
+      ? { allMapStarts: 6, players: 0, singleStartPlayers: 0, secondMatchPlayers: 0, maps: [], startsByModeAndDifficulty: [],
+        startsByDay: [], startsByMapAndDifficulty: [] }
+      : { allMapStarts: 6, players: 4, singleStartPlayers: 2, secondMatchPlayers: 1,
+        maps: [{ mapId: "SciFi", started: 3, players: 4, ended: 3, withResult: 2 },
+          { mapId: "Scene_B", started: 2, players: 3, ended: 1, withResult: 1 },
+          { mapId: "Scene_A", started: 1, players: 1, ended: 0, withResult: 0 }],
+        startsByModeAndDifficulty: [{ mode: "EXPEDITION", difficulty: "NORMAL", started: 3 },
+          { mode: "EXPEDITION", difficulty: "HARD", started: 1 }, { mode: "PURGE", difficulty: "EASY", started: 2 }],
+        startsByDay: [{ day: "2026-11-30", started: 2 }, { day: "2026-12-01", started: 1 },
+          { day: "2026-12-06", started: 1 }, { day: "2026-12-07", started: 2 }],
+        startsByMapAndDifficulty: [{ mapId: "SciFi", difficulty: "NORMAL", started: 2, difficultyTotal: 3 },
+          { mapId: "Scene_A", difficulty: "NORMAL", started: 1, difficultyTotal: 3 },
+          { mapId: "SciFi", difficulty: "HARD", started: 1, difficultyTotal: 1 },
+          { mapId: "Scene_B", difficulty: "EASY", started: 2, difficultyTotal: 2 }] },
+    disconnections: { events: 4, players: 2, participantsWithDuration: 0, observedMilliseconds: 0,
+      observedParticipations: url.searchParams.get("map") === "Salvage_SciFi" ? 0 : 8,
+      disconnectedParticipations: url.searchParams.get("map") === "Salvage_SciFi" ? 0 : 2 },
+    departuresByMap: [{ mapId: "SciFi", voluntary: 2, notReconnected: 1, removed: 0, unclear: 1, pendingRemoval: 1, afterFailedReconnect: 1 }],
+    departuresByMode: [{ key: "EXPEDITION", voluntary: 2, notReconnected: 1, removed: 0, unclear: 1, pendingRemoval: 1, afterFailedReconnect: 1 }],
+    departuresByDifficulty: [{ key: "NORMAL", voluntary: 2, notReconnected: 1, removed: 0, unclear: 1, pendingRemoval: 1, afterFailedReconnect: 1 }],
+    replayByMap: [{ mapId: "SciFi", observed: 4, playedAgain: 3, knownNextMap: 3, sameMap: 1,
+      knownNextMode: 3, sameMode: 2, medianSecondsToNext: 720, averageSecondsToNext: 780 }],
+    replayAfterMatch: [
+      { outcome: "WIN", observed: 3, playedAgain: 2, observedPlayers: 3, returningPlayers: 2 },
+      { outcome: "LOSE", observed: 2, playedAgain: 1, observedPlayers: 2, returningPlayers: 1 },
+      { outcome: "LEFT", observed: 2, playedAgain: 1, observedPlayers: 2, returningPlayers: 1 },
+      { outcome: "DISCONNECTED", observed: 1, playedAgain: 1, observedPlayers: 1, returningPlayers: 1 },
+    ],
+    reconnectByMapAndDifficulty: url.searchParams.get("map") === "Salvage_SciFi" ? [] : [
+      { mapId: "SciFi", difficulty: "NORMAL", succeeded: 3, failed: 1, cancelled: 1, pending: 1,
+        durationSamples: 3, p50Milliseconds: 2400, p95Milliseconds: 10000 },
+      { mapId: "SciFi", difficulty: "HARD", succeeded: 0, failed: 1, cancelled: 0, pending: 0,
+        durationSamples: 0, p50Milliseconds: null, p95Milliseconds: null },
+    ],
+    afterLeaving: { observedPlayers: 2, playersWithoutReturn: 1 },
+    departureRate: url.searchParams.get("map") === "Salvage_SciFi"
+      ? { classifiedParticipations: 0, confirmedDepartures: 0, confirmedPlayers: 0, unclearWithResult: 1 }
+      : { classifiedParticipations: 5, confirmedDepartures: 2, confirmedPlayers: 2, unclearWithResult: 1 },
+    hostHandoff: url.searchParams.get("map") === "Salvage_SciFi"
+      ? { confirmedOnly: 0, reportedErrorOnly: 0, confirmedAndReportedError: 0 }
+      : { confirmedOnly: 2, reportedErrorOnly: 1, confirmedAndReportedError: 1 },
+  };
+  else if (admin && path === "/api/admin/economy") data = {
     items: [{ itemId: outfitId, itemName: "Limited Coat", category: "CHARACTER_OUTFIT", price: 50, requiredLevel: 1,
       isActive: true, updatedAtUtc: "2026-12-01T00:00:00Z" },
-      { ...item, itemName: item.name, price: toolPrice, requiredLevel: toolLevel, isActive: true, updatedAtUtc: toolUpdatedAt, dailyRentalLimit: rentalLimit }],
+      { ...item, itemName: item.name, price: toolPrice, requiredLevel: toolLevel, isActive: true, updatedAtUtc: toolUpdatedAt, dailyRentalLimit: rentalLimit },
+      ...(includeCatalogImages ? [
+        { itemId: "12000000-0000-0000-0000-000000000004", itemName: "Door Jammer", category: "TEAM_TOOL", price: 275, requiredLevel: 1, isActive: true },
+        { itemId: "12000000-0000-0000-0000-000000000006", itemName: "Core Stabilizer", category: "TEAM_TOOL", price: 350, requiredLevel: 4, isActive: true },
+        { itemId: "13000000-0000-0000-0000-000000000002", itemName: "Cursed Priest", category: "CHARACTER", price: 900, requiredLevel: 6, isActive: true },
+      ] : [])],
+    itemUsage: url.searchParams.get("itemUsage") === "true" ? { [itemId]: { holders: 3, equipped: 2 } } : null,
     toolRentalSoldToday: { [itemId]: rentalSold },
+    toolRentalCountLast30Days: { [itemId]: rentalSold + 3 },
+    toolRentalStatsLast30Days: { [itemId]: { creditsSpent: 95, observed: 2, repeated: 1 } },
     walletTelemetry: {
       days: 30, players: 1, walletP50: 200, walletP90: 200,
       experienceSources: { gameplay: 100, admin: 0, adminGrants: 0 },
       flows: [], purchasesByCategory: [], cohorts: [], unlocks: [],
     },
+    rewardAudit: url.searchParams.get("rewardAudit") === "true" ? {
+      days: 30, complete: 4, pending: 1, missing: 1, experience: 200, xpSamples: 4,
+      progression: {
+        experienceTotals: { gameplay: 12345, admin: 456 },
+        milestones: [{ level: 3, players: 2, matchPlayers: 1, adminPlayers: 2 }],
+        cosmetics: [{ rewardKey: "level15_badge", name: "Dấu ấn thám hiểm", received: 2, inPeriod: 1 }],
+      },
+      missingMatches: [{ matchId: opsMatchId, mapId: "SciFi", difficulty: "NORMAL", endedAtUtc: opsTime, expected: 2, received: 1 }],
+      groups: [
+        { mapId: "SciFi", mode: "EXPEDITION", difficulty: "NORMAL", credits: 100, receipts: 3, experience: 40, xpSamples: 2 },
+        { mapId: "Scene_B", mode: "PURGE", difficulty: "HARD", credits: 50, receipts: 2, experience: 160, xpSamples: 2 },
+        { mapId: "Salvage_SciFi", mode: "SALVAGE", difficulty: "EASY", credits: 120, receipts: 1, experience: 0, xpSamples: 0 },
+      ],
+    } : null,
     rewardTelemetry: { days: 30, limit: 2000, truncated: false, cohorts: [
         { mapId: "SciFi", difficulty: "NORMAL", playerCount: 2, rewardPolicyVersion: "REWARD_V3",
           matches: 4, eligibleWins: 0, medianWinMinutes: null, suggestedReferenceMinutes: null, creditsPerPlayerHour: 0, xpPerPlayerHour: 0 },
@@ -548,7 +694,7 @@ createServer(async (request, response) => {
           matches: 50, eligibleWins: 50, medianWinMinutes: 18, suggestedReferenceMinutes: 18, creditsPerPlayerHour: 45, xpPerPlayerHour: 60 },
       ],
       normalExpeditionWinCreditsMedian: 25, normalExpeditionWinGrants: 10 },
-    saleBatches: adminSaleBatches, proposals: economyProposals, rewards: rewardSettings, rewardPolicy: rewardSettings.policyKey, maximumCurrencyPerMatch: rewardSettings.maximum,
+    saleBatches: adminSaleBatches.map(batch => ({ purchases: 0, creditsCollected: 0, ...batch })), proposals: economyProposals, rewards: rewardSettings, rewardPolicy: rewardSettings.policyKey, maximumCurrencyPerMatch: rewardSettings.maximum,
   };
   else if (admin && path === "/api/admin/users/" + economyAdminId) {
     data = { userId: economyAdminId, username: "economy-admin", displayName: "Quản trị QA" };
@@ -627,6 +773,16 @@ createServer(async (request, response) => {
     }
   }
 
+  else if (admin && path === "/api/admin/event-gifts/report" && request.method === "GET") {
+    const days = Number(url.searchParams.get("days")) || 30;
+    const today = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
+    const from = Date.parse(today + "T00:00:00+07:00") - (days - 1) * 86400000;
+    const accountsInPeriod = eventClaim && Date.parse(eventClaim.createdAtUtc) >= from ? 1 : 0;
+    data = { gifts: eventGift ? [eventGift] : [], accountsInPeriod,
+      campaigns: eventGift && eventClaim ? { [eventGiftId]: {
+        accountsInPeriod, creditsInPeriod: accountsInPeriod ? eventClaim.credits : 0, creditsIssued: eventClaim.credits,
+      } } : {} };
+  }
   else if (admin && path === "/api/admin/event-gifts" && request.method === "GET") data = eventGift ? [eventGift] : [];
   else if (admin && request.method === "POST" &&
       (path === "/api/admin/event-gifts" || path === `/api/admin/event-gifts/${eventGiftId}`)) {
@@ -636,7 +792,7 @@ createServer(async (request, response) => {
       const claimedCount = eventGift?.claimedCount ?? 0;
       eventGift = { id: eventGiftId, titleVi: input.titleVi, titleEn: input.titleEn, credits: input.credits,
         quantity: input.quantity, claimedCount, remaining: input.quantity - claimedCount,
-        version: (eventGift?.version ?? 0) + 1, state: "OPEN",
+        version: (eventGift?.version ?? 0) + 1, state: claimedCount >= input.quantity ? "SOLD_OUT" : "OPEN",
         startsAtUtc: new Date(input.startsAtUtc).toISOString(), endsAtUtc: new Date(input.endsAtUtc).toISOString() };
       data = eventGift;
     }
@@ -644,7 +800,8 @@ createServer(async (request, response) => {
   else if (commerce && eventGift && path === `/api/player/me/event-gifts/${eventGiftId}/claim` &&
       request.method === "POST" && input.expectedVersion === eventGift.version) {
     if (!eventClaim) {
-      eventClaim = { receiptId: eventReceiptId, credits: eventGift.credits, title: eventGift.titleVi };
+      eventClaim = { receiptId: eventReceiptId, credits: eventGift.credits, title: eventGift.titleVi,
+        createdAtUtc: new Date().toISOString() };
       eventGift.claimedCount++;
       eventGift.remaining--;
       if (eventGift.remaining === 0) eventGift.state = "SOLD_OUT";
@@ -654,12 +811,15 @@ createServer(async (request, response) => {
   else if (commerce && eventClaim && path === `/api/player/me/wallet/transactions/${eventReceiptId}`) data = {
     entry: { id: eventReceiptId, type: "EVENT_GIFT", eventGiftTitle: eventClaim.title, referenceId: eventGiftId,
       amount: eventClaim.credits, balanceBefore: 100, balanceAfter: 100 + eventClaim.credits,
-      createdAtUtc: "2026-12-08T12:00:00Z", purchase: null },
+      createdAtUtc: eventClaim.createdAtUtc, purchase: null },
   };
 
   else if (admin && path === "/api/admin/shop-promotions" && request.method === "GET") data = {
     items: [{ itemId: outfitId, itemName: "Limited Coat", price: 100 }],
-    promotions: promotion ? [promotion] : [],
+    promotions: promotion ? [{
+      ...promotion, purchasesWithOffer: promotedPurchase ? 1 : 0,
+      creditsPaid: promotedPurchase ? 70 : 0, creditsDiscounted: promotedPurchase ? 30 : 0, purchasesBefore: 2, purchasesDuring: promotedPurchase ? 1 : 0,
+    }] : [],
   };
   else if (admin && path === "/api/admin/shop-promotions" && request.method === "POST") {
     if (input.itemId !== outfitId || input.price !== 70 || !(Date.parse(input.startsAtUtc) < Date.parse(input.endsAtUtc))) status = 400;

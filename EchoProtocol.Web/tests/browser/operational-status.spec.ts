@@ -180,32 +180,39 @@ test("dashboard keeps room and match data when payments are unavailable", async 
   await signIn(context, "ADMIN");
   await page.goto("/admin");
   await expect(page.getByRole("link", { name: /Trận đang diễn ra/ })).toContainText("1");
-  await expect(page.getByText("Chưa tải được thanh toán gần đây.", { exact: true })).toBeVisible();
-  await expect(page.getByText("Chưa có giao dịch mua", { exact: true })).toBeVisible();
   await expect(page.getByText("Internal fixture diagnostic")).toHaveCount(0);
-  const finance = page.getByRole("region", { name: "Nạp và chi tiêu" });
-  await expect(finance).toContainText("30 ngày gần nhất");
-  await expect(finance.getByText("Tiền nạp đã xác nhận").locator("..")).toContainText(/50[. ]000/);
-  await expect(finance.getByText("Credits đã cộng từ nạp").locator("..")).toContainText("500 Credits");
+  const finance = page.getByRole("region", { name: "Nạp tiền và mua vật phẩm" });
+  const period = page.getByRole("combobox", { name: "Khoảng thời gian" });
+  await expect(period).toHaveValue("30");
+  await expect(finance.getByRole("heading", { level: 3 })).toHaveCount(2);
+  await expect(finance.getByText("Tiền nạp đã xác nhận", { exact: true }).locator("..")).toContainText(/50[. ]000/);
+  await expect(finance.getByText("Credits đã cộng từ nạp").locator("..")).toContainText("500");
   await expect(finance.getByText("Credits đã chi mua vật phẩm").locator("..")).toContainText("50 Credits");
-  await expect(finance.getByText("Người chơi đã nạp, chưa mua").locator("..")).toContainText("1 người");
-  await expect(page.getByRole("heading", { name: "Hoạt động game" })).toBeVisible();
+  await expect(finance.getByText("Vật phẩm bán chạy nhất").locator("..")).toContainText("Field Scanner");
+  await expect(finance.getByText("Người chơi đã nạp, chưa mua")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Hoạt động trong game" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Trận cần xem/ })).toHaveAttribute("href", /missingResultOnly=true/);
   for (const [label, route, filter, value] of [
-    ["Tiền nạp đã xác nhận", "/admin/payments", "dateBy", "paid"],
-    ["Credits đã cộng từ nạp", "/admin/wallet-transactions", "type", "PAYMENT_FULFILLMENT"],
-    ["Credits đã chi mua vật phẩm", "/admin/purchases", "", ""],
+    ["Chi tiết nạp tiền", "/admin/payments", "dateBy", "paid"],
+    ["Giao dịch cần kiểm tra", "/admin/payments", "status", "PAID"],
+    ["Chi tiết mua vật phẩm", "/admin/purchases", "", ""],
   ]) {
     const href = await finance.getByRole("link", { name: new RegExp(label) }).getAttribute("href");
     const target = new URL(href!, origin);
     expect(target.pathname).toBe(route);
-    expect(target.searchParams.get("fromUtc")).toBe("2026-12-01T00:00:00Z");
+    expect(target.searchParams.get("fromUtc")).toBe("2026-11-09T17:00:00Z");
     expect(target.searchParams.get("toUtc")).toBe("2026-12-09T00:00:00Z");
     if (filter) expect(target.searchParams.get(filter)).toBe(value);
   }
-  await expect(finance.getByRole("link", { name: /Người chơi đã nạp, chưa mua/ }))
-    .toHaveAttribute("href", "/admin/finance?days=30#nguoi-choi-chua-mua");
   await expect(page.getByRole("navigation", { name: "Thao tác nhanh" })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  if (process.env.ECHO_FINANCE_SCREENSHOTS)
+    await page.screenshot({ path: process.env.ECHO_FINANCE_SCREENSHOTS + "/overview-" + test.info().project.name + ".png", fullPage: true });
+  await period.selectOption("7");
+  await expect(page).toHaveURL(/days=7$/);
+  await expect(finance.getByRole("link", { name: "Chi tiết nạp tiền" })).toHaveAttribute("href", /2026-12-02T17/);
+  await period.selectOption("30");
+  await expect(page).toHaveURL(/days=30$/);
 
   await request.post(fixture + "/__operations", { data: { inProgress: true } });
   await request.post(fixture + "/__audit-read", { data: { path: "/api/admin/finance", status: 503 } });
@@ -213,15 +220,15 @@ test("dashboard keeps room and match data when payments are unavailable", async 
     await page.getByRole("button", { name: "Làm mới" }).click();
     await expect(finance.getByRole("status")).toHaveText("Chưa tải được số liệu nạp và chi tiêu.");
     await expect(page.getByRole("link", { name: /Trận đang diễn ra/ })).toContainText("1");
-    await expect(page.getByText("Chưa có thanh toán", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Hoạt động trong game" })).toBeVisible();
   } finally {
     await request.post(fixture + "/__audit-read", { data: {} });
   }
   await page.getByRole("button", { name: "Làm mới" }).click();
-  await expect(finance.getByText("Tiền nạp đã xác nhận")).toBeVisible();
-  await finance.getByRole("link", { name: "Xem chi tiết nạp và chi tiêu" }).click();
-  await expect(page).toHaveURL(/\/admin\/finance$/);
-  await expect(page.getByText("Người chơi đã nạp, chưa mua", { exact: true })).toBeVisible();
+  await expect(finance.getByText("Tiền nạp đã xác nhận", { exact: true })).toBeVisible();
+  await finance.getByRole("link", { name: "Xem báo cáo" }).click();
+  await expect(page).toHaveURL(/\/admin\/finance\?days=30$/);
+  await expect(page.getByText("Người chơi đã nạp, chưa mua · 1", { exact: true })).toBeVisible();
 });
 
 test("room and match tabs keep separate counts and the dashboard live scope", async ({ page, context, request }) => {
@@ -250,6 +257,37 @@ test("room and match tabs keep separate counts and the dashboard live scope", as
   await page.goto("/admin/rooms/" + room + "?matchId=" + match);
   await expect(page).toHaveURL(new RegExp("/admin/matches/" + match));
   await expect(page.getByRole("heading", { name: "Chi tiết trận đấu" })).toBeVisible();
+});
+
+test("room summary reports real regions and keeps its period across room filters", async ({ page, context, request }) => {
+  await request.post(fixture + "/__operations", { data: { inProgress: true } });
+  await signIn(context, "ADMIN");
+  await page.goto("/admin/matches?tab=rooms&search=room-qa&activeOnly=true");
+  await expect(page.getByText("Phòng đã đóng", { exact: true }).locator("..")).toContainText("8");
+  await expect(page.getByText("Đóng khi chưa từng bắt đầu trận", { exact: true }).locator("..")).toContainText("4");
+  await expect(page.getByText("Chủ phòng rời phòng", { exact: true }).locator("..")).toContainText("3");
+  const regions = page.getByRole("table", { name: "Khu vực kết nối thực tế" });
+  await expect(regions.getByRole("row", { name: /Singapore/ }).getByRole("cell", { name: "11", exact: true })).toBeVisible();
+  await expect(regions.getByRole("rowheader", { name: "Chưa ghi nhận khu vực" })).toBeVisible();
+  await expect(regions).not.toContainText("asia");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  const period = page.getByRole("navigation", { name: "Khoảng thời gian thống kê phòng" });
+  await period.getByRole("link", { name: "7 ngày" }).click();
+  await expect(page).toHaveURL(url => url.searchParams.get("roomDays") === "7"
+    && url.searchParams.get("search") === "room-qa" && url.searchParams.get("activeOnly") === "true");
+  await expect(period.getByRole("link", { name: "7 ngày" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByText("Đóng khi chưa từng bắt đầu trận", { exact: true }).locator("..")).toContainText("1");
+  await expect(page.getByRole("table", { name: "Phòng", exact: true }).getByRole("link", { name: "room-qa" })).toBeVisible();
+
+  await request.post(fixture + "/__audit-read", { data: { path: "/api/admin/rooms/activity", status: 503 } });
+  try {
+    await page.reload();
+    await expect(page.getByText("Chưa tải được thống kê phòng.", { exact: true })).toBeVisible();
+    await expect(page.getByRole("table", { name: "Phòng", exact: true })).toBeVisible();
+  } finally {
+    await request.post(fixture + "/__audit-read", { data: {} });
+  }
 });
 
 test("Salvage filters and profile issues link to an independent match detail", async ({ page, context, request }) => {
@@ -375,6 +413,8 @@ test("account actions open dialogs and a credit retry after reload does not add 
   await expect(page.locator("#moderation-moderation-record")).toContainText("Khóa tài khoản");
   await expect(page.getByRole("button", { name: "Mở khóa tài khoản" })).toBeVisible();
 
+  await expect(page.getByRole("button", { name: "Cấp vật phẩm", exact: true })).toHaveCount(0);
+  await page.getByRole("navigation", { name: "Mục tài khoản" }).getByRole("link", { name: "Kho đồ", exact: true }).click();
   await page.getByRole("button", { name: "Cấp vật phẩm", exact: true }).click();
   const inventory = page.getByRole("dialog", { name: "Cấp vật phẩm" });
   await inventory.getByLabel("Vật phẩm").selectOption({ label: "Field Scanner" });

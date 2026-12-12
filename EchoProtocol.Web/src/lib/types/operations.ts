@@ -13,6 +13,11 @@ export interface ShopPromotionConfig extends TimedConfig {
   itemName: string;
   originalPrice: number;
   price: number;
+  purchasesWithOffer?: number;
+  creditsPaid?: number;
+  creditsDiscounted?: number;
+  purchasesBefore?: number | null;
+  purchasesDuring?: number | null;
 }
 
 export interface ShopPromotionsData {
@@ -64,9 +69,13 @@ export interface EconomyData {
       externalFundsBeforeUnlock: boolean; adminExperienceBeforeUnlock: boolean; historyComplete: boolean; minutesToUnlock: number | null; unlockGapWallMinutes: number | null }[];
   };
   items: { itemId: string; itemName: string; category: string; price: number; requiredLevel: number; isActive: boolean; updatedAtUtc: string; saleStartsAtUtc: string | null; saleEndsAtUtc: string | null; dailyRentalLimit?: number | null }[];
+  itemUsage?: Record<string, { holders: number; equipped: number }> | null;
   toolRentalSoldToday?: Record<string, number>;
+  toolRentalCountLast30Days?: Record<string, number>;
+  toolRentalStatsLast30Days?: Record<string, { creditsSpent: number; observed: number; repeated: number }>;
   saleBatches?: { id: string; shopItemId: string; startsAtUtc: string; endsAtUtc: string; endedEarlyAtUtc?: string | null;
-    returnToRegularSale?: boolean; quantity: number; soldCount: number; state: SaleBatch["state"] }[];
+    returnToRegularSale?: boolean; quantity: number; soldCount: number; state: SaleBatch["state"];
+    purchases?: number; creditsCollected?: number }[];
   availabilityHistory?: { id: string; targetId: string; action: string; reason: string; createdAtUtc: string; adminUserId?: string }[];
   proposals: {
     id: string; itemId: string; previousPrice: number; proposedPrice: number;
@@ -100,6 +109,17 @@ export interface EconomyData {
   };
   rewardPolicy: string;
   maximumCurrencyPerMatch: number;
+  rewardAudit?: {
+    days: number; complete: number; pending: number; missing: number; xpSamples: number; experience: number;
+    progression?: {
+      experienceTotals?: { gameplay: number; admin: number };
+      milestones: { level: number; players: number; matchPlayers: number; adminPlayers: number }[];
+      cosmetics: { rewardKey: string; name: string; received: number; inPeriod: number }[];
+    };
+    missingMatches: { matchId: string; mapId: string | null; difficulty: string | null; endedAtUtc: string; expected: number; received: number }[];
+    groups: { mapId: string | null; mode: string | null; difficulty: string | null; credits: number;
+      receipts: number; experience: number; xpSamples: number }[];
+  } | null;
   rewardTelemetry?: { days: number; limit: number; truncated: boolean;
     normalExpeditionWinCreditsMedian?: number | null; normalExpeditionWinGrants?: number; cohorts: {
     mapId: string | null; difficulty: string | null; playerCount: number; rewardPolicyVersion: string | null;

@@ -28,6 +28,7 @@ export function PortalShell({ session, items, children, mode }: {
     .sort((first, second) => second.href.length - first.href.length)[0]?.href;
   const navLabel = admin ? "Điều hướng quản trị" : "Điều hướng người chơi";
   const currentItem = items.find((item) => item.href === activeHref);
+  const operationsTheme = admin && (activeHref === "/admin" || activeHref === "/admin/activity" || activeHref === "/admin/matches" || activeHref === "/admin/finance");
   const groups = new Map<string, NavItem[]>();
   for (const item of items) {
     const group = item.group ?? navLabel;
@@ -41,7 +42,7 @@ export function PortalShell({ session, items, children, mode }: {
 
   const mobileLink = (item: NavItem) => <Link key={item.href} href={item.href} onNavigate={() => navigate(item.href)}
     aria-current={activeHref === item.href ? "page" : undefined} className="portal-nav-link flex min-h-11 items-center break-words text-sm">{item.label}</Link>;
-  return <div className="admin-shell min-h-screen lg:grid lg:grid-cols-[252px_minmax(0,1fr)]">
+  return <div className={`admin-shell min-h-screen lg:grid lg:grid-cols-[252px_minmax(0,1fr)] ${operationsTheme ? "admin-operations-theme" : ""}`}>
     <a className="portal-skip" href="#portal-main">Đến nội dung chính</a>
     <aside className="panel sticky top-0 hidden h-dvh min-h-0 flex-col rounded-none border-y-0 border-l-0 p-4 lg:flex">
       <Brand />

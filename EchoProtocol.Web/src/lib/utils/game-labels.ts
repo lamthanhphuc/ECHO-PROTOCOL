@@ -38,3 +38,9 @@ export const gameplayLabel = (label: string) => label
   .replace("Số chặng chạy được sau mỗi lần nạp", "Số chặng sau mỗi lần nạp");
 
 export const minionAttackDamage = 10;
+
+export const isCamouflageDevice = (itemId: string) =>
+  itemId === "12000000-0000-0000-0000-000000000006";
+
+export const shopItemLabel = (itemId: string, fallback: string) =>
+  isCamouflageDevice(itemId) ? "Máy ngụy trang" : fallback;

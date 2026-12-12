@@ -7,6 +7,8 @@ const fixture = "http://127.0.0.1:3422/__reconciliation";
 const order = "16000000-0000-0000-0000-000000000001";
 const credit = "16000000-0000-0000-0000-000000000002";
 const purchaseReceipt = "16000000-0000-0000-0000-000000000003";
+const itemPayment = "16000000-0000-0000-0000-000000000006";
+const player = "14000000-0000-0000-0000-000000000003";
 const item = "13100000-0000-0000-0000-000000000098";
 
 test.beforeEach(async ({ context }) => {
@@ -18,12 +20,84 @@ test.beforeEach(async ({ context }) => {
 test("finance cards distinguish paid cash from actual Credits and link to reconciled orders", async ({ page, request }) => {
   await request.post(fixture, { data: { fulfilled: true } });
   await page.goto("/admin/finance");
-  await expect(page.getByRole("heading", { name: "Nạp và chi tiêu" })).toBeVisible();
-  await expect(page.getByText("Tiền nạp đã xác nhận").locator("..")).toContainText(/50[. ]000/);
+  await expect(page.getByRole("heading", { name: "Nạp và chi" })).toBeVisible();
+  await expect(page.getByText("Tiền nạp đã xác nhận", { exact: true }).locator("..")).toContainText(/50[. ]000/);
   await expect(page.getByText("Credits đã cộng từ nạp").locator("..")).toContainText("500");
   await expect(page.getByText("Credits đã chi mua vật phẩm").locator("..")).toContainText("50");
-  await expect(page.getByRole("img", { name: "Field Scanner" })).toBeVisible();
-  await page.getByRole("link", { name: "Xem thanh toán", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Field Scanner" })).toBeVisible();
+  await expect(page.getByText("Trong đó, thuê dụng cụ", { exact: true }).locator("..")).toContainText("50 Credits");
+  const itemSpending = page.getByRole("table", { name: "Credits thực trả theo vật phẩm" });
+  await expect(itemSpending.getByRole("row", { name: /Field Scanner/ }).getByRole("cell", { name: "50", exact: true })).toBeVisible();
+  await expect(itemSpending.getByRole("row", { name: /Limited Coat/ }).getByRole("cell", { name: "0", exact: true })).toBeVisible();
+  await expect(page.getByText("Thay đổi trong kỳ").locator("..")).toContainText("575 Credits");
+  await expect(page.getByText("Số tiền nạp trung bình").locator("..")).toContainText(/25[. ]000/);
+  const creditTime = page.getByText("Thời gian cộng Credits trung bình").locator("..");
+  await expect(creditTime).toContainText("1 phút 25 giây");
+  await expect(creditTime).toContainText("2 đơn có biên nhận");
+  const paymentSuccess = page.getByText("Tỷ lệ thanh toán thành công", { exact: true }).locator("..");
+  await expect(paymentSuccess).toContainText("66,7%");
+  await expect(paymentSuccess).toContainText("2 / 3 đơn đã có kết quả");
+  const topUpActivity = page.getByRole("heading", { name: "Gói nạp và người nạp" }).locator("..");
+  await expect(topUpActivity.getByText("Các gói đồng hạng")).toBeVisible();
+  await expect(topUpActivity.getByText("Gói 750 Credits")).toBeVisible();
+  await expect(topUpActivity.getByText("Gói 500 Credits")).toBeVisible();
+  await expect(topUpActivity.getByText("1 đơn đã xác nhận", { exact: true })).toHaveCount(2);
+  await expect(topUpActivity.getByText("Người nạp lần đầu", { exact: true }).locator("..").locator("dd")).toHaveText("1");
+  await expect(topUpActivity.getByText("Người nạp lại", { exact: true }).locator("..").locator("dd")).toHaveText("1");
+  const perPayer = topUpActivity.getByText("Mức nạp bình quân mỗi người đã nạp").locator("..");
+  await expect(perPayer).toContainText(/25[. ]000/);
+  await expect(perPayer).toContainText("2 người đã nạp");
+  const firstTopUp = topUpActivity.getByText("Thời gian trung bình từ đăng ký đến lần nạp đầu").locator("..");
+  await expect(firstTopUp).toContainText("1 ngày 2 giờ");
+  await expect(firstTopUp).toContainText("1 người nạp lần đầu trong kỳ");
+  const repeatTime = topUpActivity.getByText("Thời gian trung bình giữa hai lần nạp").locator("..");
+  await expect(repeatTime).toContainText("30 phút");
+  await expect(repeatTime).toContainText("1 cặp lần nạp liên tiếp có lần sau trong kỳ");
+  await topUpActivity.getByText("Tiền nạp theo người", { exact: true }).click();
+  const payerTable = topUpActivity.getByRole("table", { name: "Tiền nạp theo người" });
+  const payer = payerTable.getByRole("row", { name: /Player QA/ });
+  await expect(payer.getByRole("cell")).toHaveText([/30[. ]000/, /85[. ]000/]);
+  await payer.getByRole("link", { name: "Player QA" }).click();
+  await expect(page).toHaveURL(new RegExp("userId=" + player));
+  await expect(payerTable.getByRole("row", { name: /Player QA/ })).toBeVisible();
+  await page.getByRole("link", { name: "Xem tất cả người chơi" }).click();
+  await expect(page).not.toHaveURL(/userId=/);
+  await expect(page.getByRole("figure", { name: "Tiền nạp theo ngày · VND" })).toBeVisible();
+  await expect(page.getByRole("figure", { name: "Credits vào và ra theo ngày" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  if (process.env.ECHO_FINANCE_SCREENSHOTS)
+    await page.screenshot({ path: process.env.ECHO_FINANCE_SCREENSHOTS + "/finance-" + test.info().project.name + ".png", fullPage: true });
+  await page.getByRole("link", { name: "English" }).click();
+  await expect(page.getByRole("heading", { name: "Top-ups and Spending" })).toBeVisible();
+  await expect(page.getByText("Current status of orders created in this period")).toBeVisible();
+  const creditTimeEnglish = page.getByText("Average time to credit the wallet").locator("..");
+  await expect(creditTimeEnglish).toContainText("1 minute 25 seconds");
+  const paymentSuccessEnglish = page.getByText("Payment success rate", { exact: true }).locator("..");
+  await expect(paymentSuccessEnglish).toContainText("66.7%");
+  await expect(paymentSuccessEnglish).toContainText("2 / 3 resolved orders");
+  const topUpActivityEnglish = page.getByRole("heading", { name: "Top-up packages and payers" }).locator("..");
+  await expect(topUpActivityEnglish.getByText("500 Credits package")).toBeVisible();
+  await expect(topUpActivityEnglish.getByText("Returning payers", { exact: true })).toBeVisible();
+  const firstTopUpEnglish = topUpActivityEnglish.getByText("Average time from registration to first top-up").locator("..");
+  await expect(firstTopUpEnglish).toContainText("1 day 2 hours");
+  await expect(topUpActivityEnglish.getByText("Average top-up amount per payer").locator("..")).toContainText("2 payers");
+  await expect(page.getByRole("table", { name: "Credits paid by item" })).toBeVisible();
+  await expect(page.getByText("Of which, tool rentals", { exact: true }).locator("..")).toContainText("50 Credits");
+  await page.getByRole("combobox", { name: "Date range" }).selectOption("1");
+  await expect(page.getByText("Average top-up amount", { exact: true }).locator("..")).toContainText("—");
+  await expect(topUpActivityEnglish.getByText("Average top-up amount per payer").locator("..")).toContainText("—");
+  await expect(firstTopUpEnglish).toContainText("No first top-ups with enough data to measure.");
+  await expect(topUpActivityEnglish.getByText("Average time between top-ups").locator("..")).toContainText("No consecutive top-ups to measure.");
+  await expect(creditTimeEnglish).toContainText("No orders with enough data to measure.");
+  await expect(paymentSuccessEnglish).toContainText("No orders with enough data to calculate the rate.");
+  await expect(topUpActivityEnglish.getByText("Most selected package").locator("..").locator("dd")).toHaveText("—");
+  await expect(topUpActivityEnglish.getByText("First-time payers", { exact: true }).locator("..").locator("dd")).toHaveText("0");
+  await expect(topUpActivityEnglish.getByText("Returning payers", { exact: true }).locator("..").locator("dd")).toHaveText("0");
+  await expect(page.getByText("Average Credits per purchase").locator("..")).toContainText("—");
+  await expect(page.getByText("No purchases in this period.")).toBeVisible();
+  await expect(page.getByText("Best-selling item", { exact: true })).toHaveCount(0);
+  await page.getByRole("combobox", { name: "Date range" }).selectOption("30");
+  await page.getByRole("link", { name: "View top-ups", exact: true }).click();
   await expect(page).toHaveURL(/dateBy=paid/);
   await expect(page.getByRole("columnheader", { name: /Số tiền/ })).toBeVisible();
   await expect(page.getByText("Đã cộng 100 Credits")).toBeVisible();
@@ -150,6 +224,52 @@ test("transaction navigation, filters and receipt links preserve context", async
   await page.getByRole("link", { name: "Xóa bộ lọc" }).click();
   await expect(page).toHaveURL(/\/admin\/purchases$/);
   await expect(filters.getByLabel("Mã vật phẩm")).toBeHidden();
+});
+
+test("admin receipts open the exact holding and inventory filters use ownership status", async ({ page, request }) => {
+  await request.post(fixture, { data: { fulfilled: true } });
+  const inventory = `/admin/users/${player}?tab=inventory`;
+  const target = page.locator("#inventory-item");
+  const accountTabs = page.getByRole("navigation", { name: "Mục tài khoản" });
+  const filters = page.getByRole("navigation", { name: "Lọc kho đồ" });
+  const list = page.getByRole("list", { name: "Vật phẩm trong kho" });
+  const names = list.locator("li p.font-semibold").filter({ hasNotText: /Đã trả/ });
+
+  await page.goto("/admin/wallet-transactions/" + purchaseReceipt);
+  await page.getByRole("link", { name: "Xem vật phẩm trong kho đồ" }).click();
+  await expect(page).toHaveURL(inventory + "&walletTransactionId=" + purchaseReceipt + "#inventory-item");
+  await expect(accountTabs.getByRole("link", { name: "Kho đồ" })).toHaveAttribute("aria-current", "page");
+  await expect(target).toContainText("Limited Coat");
+  await expect(target).toContainText("Đã trả 50 Credits");
+  await expect(target).toContainText("Đã hết hạn thuê");
+  await expect(target).toBeInViewport();
+  await target.getByRole("link", { name: "Xem giao dịch" }).click();
+  await expect(page).toHaveURL(new RegExp("/wallet-transactions/" + purchaseReceipt));
+
+  await page.goto("/admin/payments/" + itemPayment);
+  await page.getByRole("link", { name: "Xem vật phẩm trong kho đồ" }).click();
+  await expect(target).toContainText("Ghost Companion");
+  await expect(target).toContainText(/Đã trả 20\.000\s*₫/);
+
+  await filters.getByRole("link", { name: "Đã mua" }).click();
+  await expect(filters.getByRole("link", { name: "Đã mua" })).toHaveAttribute("aria-current", "page");
+  await expect(names).toHaveText(["Noise Maker", "Ghost Companion", "Limited Coat"]);
+  await expect(list.getByText("Đã trả 0 Credits", { exact: true })).toBeVisible();
+  await filters.getByRole("link", { name: "Còn hiệu lực" }).click();
+  await expect(names).toHaveText(["Field Scanner", "Noise Maker", "Ghost Companion"]);
+  await filters.getByRole("link", { name: "Hết hạn thuê" }).click();
+  await expect(names).toHaveText(["Limited Coat"]);
+  await expect(page).toHaveURL(inventory + "&inventoryFilter=expired");
+  await page.reload();
+  await expect(names).toHaveText(["Limited Coat"]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  await request.post(fixture, { data: { fulfilled: true, inventoryRenewed: true } });
+  await page.goto(inventory + "&walletTransactionId=" + purchaseReceipt + "#inventory-item");
+  await expect(target).toHaveText("Vật phẩm của giao dịch này không còn trong kho hiện tại.");
+  await expect(list.getByText("Đã trả 75 Credits", { exact: true })).toBeVisible();
+  await filters.getByRole("link", { name: "Hết hạn thuê" }).click();
+  await expect(page.getByText("Không có vật phẩm phù hợp.")).toBeVisible();
 });
 
 test("Vietnam time and server ranges remain consistent across the three lists", async ({ page, request }) => {
@@ -288,6 +408,8 @@ test("payment recovery requires verified evidence, confirms the retry and can re
   const summary = page.locator('dl[aria-label="Tóm tắt thanh toán"]');
   await expect(summary).toContainText("Chưa cộng");
   await expect(summary).not.toContainText("100 Credits");
+  const creditDelay = page.getByText(/Từ xác nhận đến cộng Credits/);
+  await expect(creditDelay).toHaveCount(0);
   const button = page.getByRole("button", { name: "Yêu cầu cấp lại" });
   await expect(button).toHaveCount(0);
   await expect(page.getByText("Chưa có xác nhận khớp với đơn này", { exact: false })).toBeVisible();
@@ -314,6 +436,7 @@ test("payment recovery requires verified evidence, confirms the retry and can re
   await button.click();
   await page.getByRole("dialog", { name: "Yêu cầu cấp lại", exact: true }).getByRole("button", { name: "Xác nhận", exact: true }).click();
   await expect(page.getByText("Đã cộng Credits", { exact: true })).toBeVisible();
+  await expect(creditDelay).toHaveText("Từ xác nhận đến cộng Credits · 0 giây");
   await expect(button).toHaveCount(0);
   expect((await (await request.get(fixture)).json()).data.retries).toBe(2);
   await request.post(fixture, { data: { fulfilled: true } });

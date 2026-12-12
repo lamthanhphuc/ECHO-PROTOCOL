@@ -143,8 +143,19 @@ test("economy tabs, price modal cancellation, and scoped analytics", async ({ pa
   await expect(page.getByLabel("Giá mới (Credits)")).toHaveCount(0);
   const edit = page.getByRole("table", { name: "Giá vật phẩm" }).getByRole("row", { name: /Field Scanner/ })
     .getByRole("button", { name: "Chỉnh sửa" });
+  const itemPrices = page.getByRole("table", { name: "Giá vật phẩm" });
+  for (const title of ["Có quyền dùng", "Đang trang bị", "Tỷ lệ trang bị"])
+    await expect(itemPrices.getByRole("columnheader", { name: title, exact: true })).toBeVisible();
+  const scannerRow = itemPrices.getByRole("row", { name: /Field Scanner/ });
+  await expect(scannerRow.getByRole("cell", { name: "3", exact: true })).toBeVisible();
+  await expect(scannerRow.getByRole("cell", { name: "2", exact: true })).toBeVisible();
+  await expect(scannerRow.getByRole("cell", { name: "66,7%", exact: true })).toBeVisible();
+  const unownedRow = itemPrices.getByRole("row", { name: /Limited Coat/ });
+  await expect(unownedRow.getByRole("cell", { name: "0", exact: true })).toHaveCount(2);
+  await expect(unownedRow.getByRole("cell", { name: "—", exact: true })).toBeVisible();
   await page.getByRole("combobox", { name: "Danh mục", exact: true }).selectOption("TEAM_TOOL");
-  await expect(page.getByRole("table", { name: "Giá vật phẩm" }).getByText("Limited Coat")).toHaveCount(0);
+  await expect(itemPrices.getByText("Limited Coat")).toHaveCount(0);
+  await expect(scannerRow.getByRole("cell", { name: "66,7%", exact: true })).toBeVisible();
   await edit.click();
   const dialog = page.getByRole("dialog", { name: /Chỉnh sửa · Field Scanner/ });
   await dialog.getByLabel("Giá mới (Credits)").fill("37");
@@ -168,6 +179,33 @@ test("economy tabs, price modal cancellation, and scoped analytics", async ({ pa
   await expect(finance.getByText("Tiền nạp đã xác nhận").locator("..")).toContainText(/50[. ]000/);
   await expect(finance.getByText("Credits đã cộng từ nạp").locator("..")).toContainText("500");
   await expect(finance.getByText("Credits đã chi mua vật phẩm").locator("..")).toContainText("50");
+  const rewardAudit = page.getByRole("heading", { name: "Phần thưởng trận đấu" }).locator("../..");
+  for (const [label, count] of [["Đủ biên nhận", "4"], ["Chờ xử lý thưởng", "1"], ["Đã xử lý, thiếu biên nhận", "1"]])
+    await expect(rewardAudit.getByText(label, { exact: true }).locator("..").locator("dd")).toHaveText(count);
+  await expect(rewardAudit.getByText("XP trung bình mỗi lượt", { exact: true }).locator("..").locator("dd"))
+    .toHaveText(["50", "4 lượt có ghi XP"]);
+  const missingReceipts = rewardAudit.getByRole("table", { name: "Trận thiếu biên nhận thưởng" });
+  await expect(missingReceipts).toBeHidden();
+  await rewardAudit.getByText("Trận cần đối soát", { exact: true }).click();
+  await expect(missingReceipts.getByRole("cell", { name: "1 / 2", exact: true })).toBeVisible();
+  await expect(missingReceipts.getByRole("link", { name: "Xem trận" })).toHaveAttribute(
+    "href", "/admin/matches/14000000-0000-0000-0000-000000000002");
+  const rewardsByMatch = rewardAudit.getByRole("table", { name: "Credits thưởng theo nhóm trận" });
+  const purgeRewards = rewardsByMatch.getByRole("row", { name: /Thanh trừng/ });
+  for (const value of ["Vùng ngập · Săn alien", "Thanh trừng", "Khó", "2", "50", "80"])
+    await expect(purgeRewards.getByRole("cell", { name: value, exact: true })).toBeVisible();
+  await expect(rewardsByMatch.getByRole("row", { name: /Thu hồi/ }).getByRole("cell", { name: "—", exact: true })).toBeVisible();
+  const experience = page.getByRole("heading", { name: "Tiến trình người chơi" }).locator("../..");
+  await expect(experience.getByText("Tổng XP từ trận", { exact: true }).locator("..").locator("dd")).toHaveText("12.345 XP");
+  await expect(experience.getByText("Tổng XP do admin cấp", { exact: true }).locator("..").locator("dd")).toHaveText("456 XP");
+  const wallet = page.getByRole("heading", { name: "Hoạt động ví · 30 ngày" }).locator("..");
+  await expect(wallet.getByText("XP quản trị cấp", { exact: true })).toHaveCount(0);
+  const milestones = page.getByRole("table", { name: "Người chơi đạt mốc cấp" });
+  const levelThree = milestones.getByRole("row").filter({ hasText: "Cấp 3" });
+  await expect(levelThree.locator(".portal-record-value")).toHaveText(["Cấp 3", "2", "1", "2"]);
+  const cosmetics = page.getByRole("table", { name: "Ngoại trang tiến trình đã nhận" });
+  await expect(cosmetics.getByRole("row").filter({ hasText: "Dấu ấn thám hiểm" }).locator(".portal-record-value"))
+    .toHaveText(["Dấu ấn thám hiểm", "1", "2"]);
   const technical = page.getByText("Chi tiết kỹ thuật", { exact: true });
   const distribution = page.getByText("Phân vị 90 của số dư mẫu", { exact: false });
   await expect(distribution).toBeHidden();
@@ -195,6 +233,9 @@ test("economy deep links keep the admin authorization boundary", async ({ page, 
   await page.goto("/admin/economy?tab=history");
   await expect(page).toHaveURL(/\/dashboard$/);
   await expect(page.getByRole("heading", { name: "Lịch sử thay đổi" })).toHaveCount(0);
+  await page.goto("/admin/finance?days=7&lang=en");
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page.getByRole("heading", { name: "Economy and Shop" })).toHaveCount(0);
 });
 
 test("reward editor keeps fixed V3 fields and applies only confirmed valid changes", async ({ page, request }) => {

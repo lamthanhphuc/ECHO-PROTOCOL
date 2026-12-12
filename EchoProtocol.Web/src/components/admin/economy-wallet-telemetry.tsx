@@ -10,7 +10,9 @@ const flowNames: Record<string, string> = {
 const numeric = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 });
 const amount = (value: number | null) => value == null ? "—" : numeric.format(value);
 
-export function EconomyWalletTelemetry({ data }: { data: EconomyData["walletTelemetry"] }) {
+export function EconomyWalletTelemetry({ data, showSampledExperience }: {
+  data: EconomyData["walletTelemetry"]; showSampledExperience: boolean;
+}) {
   if (!data) return null;
   const truncated = data.playersTruncated || data.ledgerTruncated || data.grantsTruncated || data.unlockEventsTruncated || data.experienceSources.adminTruncated;
   return <Panel>
@@ -20,8 +22,10 @@ export function EconomyWalletTelemetry({ data }: { data: EconomyData["walletTele
     {data.players === 0 ? <p className="muted">Chưa có ví trong mẫu.</p> : <>
     <dl className="mb-4 grid gap-3 sm:grid-cols-3">
       <div><dt className="muted text-sm">Số dư trung vị</dt><dd className="font-semibold">{amount(data.walletP50)} Credits</dd></div>
-      <div><dt className="muted text-sm">XP từ trận</dt><dd className="font-semibold">{amount(data.experienceSources.gameplay)}</dd></div>
-      <div><dt className="muted text-sm">XP quản trị cấp</dt><dd className="font-semibold">{amount(data.experienceSources.admin)}</dd></div>
+      {showSampledExperience && <>
+        <div><dt className="muted text-sm">XP từ trận</dt><dd className="font-semibold">{amount(data.experienceSources.gameplay)}</dd></div>
+        <div><dt className="muted text-sm">XP quản trị cấp</dt><dd className="font-semibold">{amount(data.experienceSources.admin)}</dd></div>
+      </>}
     </dl>
     <div className="grid min-w-0 gap-4 xl:grid-cols-2">
       {data.flows.length > 0 && <div className="min-w-0">

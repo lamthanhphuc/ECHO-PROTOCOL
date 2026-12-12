@@ -8,10 +8,15 @@ export function formatMoney(value: number, currency: string): string {
   return new Intl.NumberFormat("vi-VN", { style: "currency", currency }).format(value);
 }
 
-export function paymentProductLabel(reference: string, walletCreditAmount?: number | null): string {
-  if (walletCreditAmount != null) return "Gói " + formatNumber(walletCreditAmount) + " Credits";
+export function paymentProductCredits(reference: string, walletCreditAmount?: number | null): number | null {
+  if (walletCreditAmount != null) return walletCreditAmount;
   const credits = /^WALLET_COIN_(\d+)$/.exec(reference);
-  return credits ? "Gói " + formatNumber(Number(credits[1])) + " Credits" : "Sản phẩm khác";
+  return credits ? Number(credits[1]) : null;
+}
+
+export function paymentProductLabel(reference: string, walletCreditAmount?: number | null): string {
+  const credits = paymentProductCredits(reference, walletCreditAmount);
+  return credits == null ? "Sản phẩm khác" : "Gói " + formatNumber(credits) + " Credits";
 }
 
 export function queryString(params: Record<string, string | number | undefined>): string {

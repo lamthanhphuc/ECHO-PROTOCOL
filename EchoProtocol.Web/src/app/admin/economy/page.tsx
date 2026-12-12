@@ -16,7 +16,10 @@ export default async function EconomyPage({ searchParams }: { searchParams: Prom
   const historyAction = ["REWARD_SAVE", "SHOP_SALE_BATCH_NEW", "SHOP_SALE_BATCH_END"].includes(action) ? action : "";
   const historyPage = Math.max(1, Math.min(100000, parseInt(param(query.page), 10) || 1));
   const [data, report, history] = await Promise.all([
-    adminApi.economy(),
+    adminApi.economy(queryString({
+      rewardAudit: tab === "analytics" ? "true" : undefined,
+      itemUsage: tab === "items" ? "true" : undefined,
+    })),
     tab === "analytics" ? adminApi.finance("?days=30").catch((error: unknown) => {
       if (error instanceof BackendApiError) return null;
       throw error;

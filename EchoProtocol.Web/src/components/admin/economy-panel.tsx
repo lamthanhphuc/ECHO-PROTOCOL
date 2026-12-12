@@ -6,6 +6,8 @@ import { EconomyItemPrices } from "./economy-item-prices";
 import { EconomyHistory } from "./economy-history";
 import { EconomyWalletTelemetry } from "./economy-wallet-telemetry";
 import { EconomyRewardTelemetry } from "./economy-reward-telemetry";
+import { EconomyRewardAudit } from "./economy-reward-audit";
+import { EconomyProgressionReport } from "./economy-progression-report";
 import { ToolRentalsPanel } from "./tool-rentals-panel";
 import { SaleBatchesPanel } from "./sale-batches-panel";
 import type { EconomyData } from "@/lib/types/operations";
@@ -29,13 +31,15 @@ export function EconomyPanel({ data, tab, financeSummary, actorNames, auditHisto
       </Panel>
     </div>
     {tab === "items" && <>
-      <EconomyItemPrices items={data.items} />
+      <EconomyItemPrices items={data.items} usage={data.itemUsage} />
       <ToolRentalsPanel data={data} />
       <SaleBatchesPanel items={data.items} batches={data.saleBatches ?? []} />
     </>}
     {tab === "analytics" && <>
       {financeSummary}
-      <EconomyWalletTelemetry data={data.walletTelemetry} />
+      {data.rewardAudit && <EconomyRewardAudit data={data.rewardAudit} />}
+      {data.rewardAudit?.progression && <EconomyProgressionReport data={data.rewardAudit.progression} days={data.rewardAudit.days} />}
+      <EconomyWalletTelemetry data={data.walletTelemetry} showSampledExperience={!data.rewardAudit?.progression?.experienceTotals} />
       {data.rewardTelemetry && <Panel>
         <details>
           <summary className="font-semibold">Cân bằng phần thưởng</summary>
