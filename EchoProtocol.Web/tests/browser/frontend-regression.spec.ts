@@ -142,6 +142,15 @@ test("public routes and player portal stay within the viewport", async ({ page, 
     ["/wallet/history", "Lịch sử thanh toán"], ["/wallet/history/purchases", "Lịch sử mua vật phẩm"],
     ["/wallet/ledger", "Biến động số dư"], ["/wallet/payment/cancel", "Bạn đã rời trang thanh toán"],
   ]) await openPage(page, path, heading);
+  await openPage(page, "/dashboard", "Tổng quan");
+  const performance = page.getByRole("heading", { name: "Thành tích", exact: true }).locator("..");
+  await expect(performance.getByRole("definition")).toHaveText(["9", "4", "44,4%"]);
+  const recent = page.getByRole("heading", { name: "Trận gần nhất", exact: true }).locator("..");
+  await expect(recent).toContainText("Cơ sở nghiên cứu");
+  await expect(recent).toContainText("Thắng");
+  await expect(recent.locator("time")).toHaveText("08/12/2026 17:00");
+  await expect(page.getByText("275 Credits")).toBeVisible();
+  await expect(page.getByText(/Hãy cập nhật ECHO PROTOCOL Windows/)).toHaveCount(0);
   await request.post(fixture + "/__commerce");
   await signIn(context, "commerce-fixture", "PLAYER");
   await openPage(page, "/shop", "Cửa hàng");

@@ -5,7 +5,7 @@ import { Panel } from "@/components/ui/panel";
 import { statusLabel } from "@/components/ui/status-badge";
 import { walletTypes, type WalletDetail } from "@/lib/types/commerce";
 import { formatAdminDate, formatMoney, formatNumber, paymentProductLabel, queryString } from "@/lib/utils/format";
-import { difficultyLabel, mapLabel } from "@/lib/utils/game-labels";
+import { difficultyLabel, mapLabel, shopItemLabel } from "@/lib/utils/game-labels";
 
 export function WalletReceipt({ detail, admin = false }: { detail: WalletDetail; admin?: boolean }) {
   const { entry, match, payment, adminGrant } = detail;
@@ -31,8 +31,8 @@ export function WalletReceipt({ detail, admin = false }: { detail: WalletDetail;
       {admin && <Link className="admin-link mt-2 inline-block" href="/admin/event-gifts">Xem quà sự kiện</Link>}
     </div>}
     {purchase && <div className="mt-5 border-t border-[var(--line)] pt-4">
-      <div className="mb-2 flex items-center gap-3"><ShopItemImage itemId={purchase.shopItemId} name={purchase.itemName} />
-        <h2 className="text-lg font-semibold">{purchase.itemName}</h2></div>
+      <div className="mb-2 flex items-center gap-3"><ShopItemImage itemId={purchase.shopItemId} name={shopItemLabel(purchase.shopItemId, purchase.itemName)} />
+        <h2 className="text-lg font-semibold">{shopItemLabel(purchase.shopItemId, purchase.itemName)}</h2></div>
       <p>{formatNumber(purchase.priceAtPurchase)} Credits · {statusLabel(purchase.status)}</p>
       {purchase.originalPriceAtPurchase != null && <p className="mt-2 text-sm">
         Ưu đãi giờ vàng · Giá gốc {formatNumber(purchase.originalPriceAtPurchase)} Credits · Giảm {formatNumber(purchase.originalPriceAtPurchase - purchase.priceAtPurchase)} Credits · Đã trả {formatNumber(purchase.priceAtPurchase)} Credits

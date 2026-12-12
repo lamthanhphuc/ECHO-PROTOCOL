@@ -29,7 +29,7 @@ export default async function ProfilePage() {
           <ul className="space-y-1">{nextUnlocks.map(item => <li key={item.itemId}>
             {item.itemName} <span className="muted text-sm">· Còn {formatNumber(item.experienceRemaining)} XP</span>
           </li>)}</ul>
-          <p className="muted text-sm">Đủ cấp sẽ mở quyền mua bằng xu trong Cửa hàng.</p>
+          <p className="muted text-sm">Đủ cấp sẽ mở quyền mua bằng Credits trong Cửa hàng.</p>
         </div> : <p className="muted mt-2 text-sm">Bạn đã mở hết quyền mua theo cấp hiện có.</p>}
         <details className="mt-3 border-t border-[var(--line)] pt-2">
           <summary className="text-sm font-semibold">Tất cả mốc quyền mua</summary>

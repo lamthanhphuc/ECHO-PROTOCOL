@@ -108,7 +108,7 @@ function ItemEditor({ item, close, onSaved }: { item: Item; close: () => void; o
     event.preventDefault();
     if (!changes || !validReason || busy) return;
     const impact = "Giá " + item.price + " → " + nextPrice + " Credits · Cấp " + item.requiredLevel + " → " + nextLevel;
-    if (!await confirm("Áp dụng giá và cấp mua", item.itemName, impact, reason.trim())) return;
+    if (!await confirm("Áp dụng giá và cấp mua", shopItemLabel(item.itemId, item.itemName), impact, reason.trim())) return;
     await send("prices/apply", { itemId: item.itemId, price: nextPrice, requiredLevel: nextLevel,
       expectedPrice: item.price, expectedRequiredLevel: item.requiredLevel, reason: reason.trim() }, "Đã lưu giá và cấp mua.", true);
   }
@@ -128,12 +128,12 @@ function ItemEditor({ item, close, onSaved }: { item: Item; close: () => void; o
     setScheduleError("");
     const isActive = fields ? item.isActive : !item.isActive;
     const action = fields ? "Lưu lịch bán" : isActive ? "Mở bán" : "Ngừng bán";
-    if (!await confirm(action, item.itemName, "Quyền sở hữu đã có vẫn được giữ.", reason.trim())) return;
+    if (!await confirm(action, shopItemLabel(item.itemId, item.itemName), "Quyền sở hữu đã có vẫn được giữ.", reason.trim())) return;
     await send("items/" + item.itemId + "/availability", { isActive, expectedUpdatedAtUtc: item.updatedAtUtc,
       reason: reason.trim(), updateSchedule: Boolean(fields), saleStartsAtUtc, saleEndsAtUtc }, "Đã " + action.toLocaleLowerCase("vi") + ".");
   }
 
-  return <AdminDialog title={"Chỉnh sửa · " + item.itemName} busy={busy} onDismiss={close}>
+  return <AdminDialog title={"Chỉnh sửa · " + shopItemLabel(item.itemId, item.itemName)} busy={busy} onDismiss={close}>
     <p className="muted mb-3 text-sm">Hiện tại · {formatNumber(item.price)} Credits · Cấp {item.requiredLevel}</p>
     <form className="grid gap-3 sm:grid-cols-2" onSubmit={save}>
       <label className="admin-field">Giá mới (Credits)<input className="input" type="number" min={0} max={1000000}
@@ -163,7 +163,7 @@ function ItemEditor({ item, close, onSaved }: { item: Item; close: () => void; o
       </details>
       {message && <p role="status" className="text-sm sm:col-span-2">{message}</p>}
     </form>
-    <ShopImageEditor itemId={item.itemId} name={item.itemName} />
+    <ShopImageEditor itemId={item.itemId} name={shopItemLabel(item.itemId, item.itemName)} />
     {confirmation}
   </AdminDialog>;
 }

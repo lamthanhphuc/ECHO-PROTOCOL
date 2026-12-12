@@ -51,6 +51,8 @@ test("registration retains valid fields and associates duplicate and mismatch er
     return route.fulfill({ status: code ? 409 : 201, json: { success: !code, errorCode: code } });
   });
   await page.goto("/register?next=%2Fwallet%3Fproduct%3DWALLET_COIN_750");
+  await expect(page.getByRole("heading", { level: 1, name: "Đăng ký" })).toBeVisible();
+  await expect(page.getByRole("main").getByAltText("ECHO PROTOCOL")).toHaveCount(0);
   const email = page.getByLabel("Email");
   const username = page.getByLabel("Tài khoản", { exact: true });
   const password = page.getByLabel("Mật khẩu", { exact: true });

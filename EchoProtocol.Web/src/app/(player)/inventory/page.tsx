@@ -7,6 +7,7 @@ import { PreferredLoadout } from "@/components/player/preferred-loadout";
 import { PageHeader, Panel } from "@/components/ui/panel";
 import { playerApi } from "@/lib/api/server-api";
 import { catalogCategories, inventorySources } from "@/lib/types/commerce";
+import { shopItemLabel } from "@/lib/utils/game-labels";
 
 export default async function InventoryPage({ searchParams }: { searchParams: Promise<{ source?: string }> }) {
   const purchased = (await searchParams).source === "purchased";
@@ -29,9 +30,9 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
       {visible.length ? <ul className="divide-y divide-[var(--line)]">
         {visible.map((item) => <li key={item.itemId} className="flex flex-wrap justify-between gap-3 py-3">
           <div className="flex min-w-0 flex-1 items-start gap-3">
-            <ShopItemImage itemId={item.itemId} name={item.itemName} />
+            <ShopItemImage itemId={item.itemId} name={shopItemLabel(item.itemId, item.itemName)} />
             <div className="min-w-0 break-words">
-            <p className="flex flex-wrap items-center gap-2">{item.itemName}{equipped.has(item.itemId) && <StatusBadge status="ACTIVE" label="Đang dùng" />}</p>
+            <p className="flex flex-wrap items-center gap-2">{shopItemLabel(item.itemId, item.itemName)}{equipped.has(item.itemId) && <StatusBadge status="ACTIVE" label="Đang dùng" />}</p>
             <p className="muted text-sm">{catalogCategories[item.category] ?? item.category}{item.source && ` · ${inventorySources[item.source] ?? item.source}`}
               {item.acquiredAtUtc && ` · ${formatAdminDate(item.acquiredAtUtc)}`}</p></div></div>
           <div className="text-sm">{item.expiresAtUtc && <p className="flex flex-wrap items-center gap-2">

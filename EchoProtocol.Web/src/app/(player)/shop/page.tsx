@@ -8,6 +8,7 @@ import { PageHeader, Panel } from "@/components/ui/panel";
 import { playerApi } from "@/lib/api/server-api";
 import { catalogCategories } from "@/lib/types/commerce";
 import { formatNumber } from "@/lib/utils/format";
+import { isCamouflageDevice, shopItemLabel } from "@/lib/utils/game-labels";
 
 export default async function ShopPage({ searchParams }: { searchParams: Promise<{ page?: string; category?: string }> }) {
   const params = await searchParams;
@@ -18,15 +19,22 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
     .map((item) => [item.itemId, item]));
   return <>
     <PageHeader title="Cửa hàng" />
-    <div className="mb-4 flex flex-wrap items-center gap-4">
-      <Link href="/wallet" className="admin-link">{formatNumber(profile.walletBalance)} Credits</Link>
-      <Link href="/inventory" className="admin-link">Kho đồ</Link>
-      <ShopCategoryFilter category={category} />
+    <div className="mb-4 flex flex-wrap items-center gap-3">
+      <div className="w-full sm:w-64"><ShopCategoryFilter category={category} /></div>
+      <div className="flex flex-wrap items-center gap-3 sm:ml-auto">
+        <div role="group" aria-label="Số dư Credits" className="flex items-baseline gap-2 rounded-md border border-[var(--line)] px-3 py-2">
+          <span className="muted text-sm">Số dư</span>
+          <strong className="tabular-nums">{formatNumber(profile.walletBalance)} Credits</strong>
+        </div>
+        <Link href="/inventory" className="button button-secondary">Kho đồ</Link>
+      </div>
       <RefreshCatalogAt refreshAtUtc={catalog.refreshAtUtc} watchAvailability={catalog.items.some((item) => item.saleBatch || item.promotion || item.dailyRental)} />
     </div>
     {catalog.items.length === 0 && <Panel><p>Chưa có vật phẩm đang bán trong mục này.</p></Panel>}
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
       {catalog.items.map((item) => {
+        const name = shopItemLabel(item.itemId, item.name);
+        const description = isCamouflageDevice(item.itemId) ? "Ngụy trang trong thời gian ngắn." : item.description;
         const sale = item.saleBatch;
         const promotion = item.promotion;
         const rental = item.dailyRental;
@@ -39,10 +47,10 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
           : profile.walletBalance < item.price ? { status: "INACTIVE", label: "Không đủ Credits" } : null;
         return <Panel key={item.itemId} className="flex min-w-0 flex-col md:row-span-3 md:grid md:grid-rows-subgrid md:gap-y-0">
           <div className="space-y-2 pb-3">
-            <ShopItemImage itemId={item.itemId} name={item.name} large />
+            <ShopItemImage itemId={item.itemId} name={name} large />
             <p className="muted text-sm">{catalogCategories[item.category]} · Cấp {item.requiredLevel}+</p>
-            <h2 className="break-words text-xl font-semibold">{item.name}</h2>
-            {item.description && <p className="muted mt-2 text-sm">{item.description}</p>}
+            <h2 className="break-words text-xl font-semibold">{name}</h2>
+            {description && <p className="muted mt-2 text-sm">{description}</p>}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-[var(--line)] pt-3">
@@ -52,7 +60,7 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
             </p>
             {holding?.expiresAtUtc ? <RentalTimeLeft key={holding.expiresAtUtc} expiresAtUtc={holding.expiresAtUtc} />
               : unavailable ? <StatusBadge {...unavailable} />
-              : <ShopBuyButton item={item} />}
+              : <ShopBuyButton item={{ ...item, name }} />}
           </div>
           <div className="muted space-y-1 text-sm tabular-nums empty:hidden">
             {promotion && <p className="mt-2">

@@ -13,10 +13,12 @@ test("buy a catalog item, view the balance and equip it from the account invento
   await context.addCookies([{ name: "echo_session", value: token, url: "http://127.0.0.1:3421" }]);
   await page.goto("/shop");
   await expect(page.getByRole("heading", { name: "Field Scanner" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "100 Credits" })).toBeVisible();
+  const balance = page.getByRole("group", { name: "Số dư Credits" });
+  await expect(balance).toContainText("100 Credits");
+  await expect(balance.getByRole("link")).toHaveCount(0);
   await page.getByRole("button", { name: "Mua", exact: true }).first().click();
   await expect(page.getByText("Đã sở hữu")).toBeVisible();
-  await expect(page.getByRole("link", { name: "70 Credits" })).toBeVisible();
+  await expect(balance).toContainText("70 Credits");
   await page.goto("/inventory");
   await page.getByRole("link", { name: "Đã mua", exact: true }).click();
   await expect(page.getByText("Astronaut · Mặc định")).toHaveCount(0);
@@ -104,6 +106,8 @@ test("admin schedules a Credits sale using Vietnam time", async ({ page, context
   await expect(page.getByRole("status")).toContainText("Đã lưu đợt bán");
   const batch = page.getByRole("row", { name: /Limited Coat.*0 \/ 2.*18:00.*21:00.*Sắp mở bán/ });
   await expect(batch).toBeVisible();
+  await expect(batch.getByText("0% đã bán", { exact: true })).toBeVisible();
+  await expect(batch.getByRole("cell", { name: "0 0 giao dịch", exact: true })).toBeVisible();
   await batch.getByRole("button", { name: "Kết thúc sớm" }).click();
   const end = page.getByRole("dialog", { name: /Kết thúc sớm/ });
   await end.getByLabel("Sau khi kết thúc").selectOption("regular");
@@ -133,6 +137,38 @@ test("admin previews and replaces the correct catalog image and can restore the 
   expect(await (await request.get(imageUrl)).body()).toEqual(original);
 });
 
+test("admin catalog thumbnails retain their colors in Chromium automatic dark mode", async ({ page, context, request }) => {
+  await request.post("http://127.0.0.1:3422/__commerce", { data: { catalogImages: true } });
+  const payload = Buffer.from(JSON.stringify({ sub: "commerce-admin-fixture", role: "ADMIN", unique_name: "Admin",
+    exp: Math.floor(Date.now() / 1000) + 3600 })).toString("base64url");
+  await context.addCookies([{ name: "echo_session", value: "fixture." + payload + ".fixture", url: "http://127.0.0.1:3421" }]);
+  await page.goto("/admin/economy?tab=items");
+  const table = page.getByRole("table", { name: "Giá vật phẩm" });
+  const cdp = await context.newCDPSession(page);
+  for (const name of ["Máy ngụy trang", "Cursed Priest", "Door Jammer"]) {
+    const thumbnail = table.getByRole("img", { name, exact: true });
+    await thumbnail.evaluate((image: HTMLImageElement) => image.decode());
+    await thumbnail.scrollIntoViewIfNeeded();
+    // Exclude the rounded border, whose antialiasing can vary by one color level.
+    const bounds = (await thumbnail.boundingBox())!;
+    const clip = {
+      x: Math.ceil(bounds.x) + 4,
+      y: Math.ceil(bounds.y) + 4,
+      width: Math.floor(bounds.width) - 8,
+      height: Math.floor(bounds.height) - 8,
+    };
+    const normal = await page.screenshot({ clip, animations: "disabled" });
+    await cdp.send("Emulation.setAutoDarkModeOverride", { enabled: true });
+    const withAutoDark = await page.screenshot({ clip, animations: "disabled" });
+    expect(withAutoDark.equals(normal), name).toBe(true);
+    await cdp.send("Emulation.setAutoDarkModeOverride", { enabled: false });
+  }
+  const rentals = page.getByRole("table", { name: "Dụng cụ 24 giờ" });
+  await rentals.getByRole("row", { name: /Máy ngụy trang/ }).getByRole("button", { name: "Chỉnh sửa" }).click();
+  await expect(page.getByRole("dialog", { name: "Gói 24 giờ · Máy ngụy trang" })).toBeVisible();
+  await expect(page.getByRole("form", { name: "Máy ngụy trang" })).toBeVisible();
+});
+
 test("admin configures a tool rental and the player buys it with Credits", async ({ page, context, request }) => {
   await request.post("http://127.0.0.1:3422/__commerce", { data: { rental: true } });
   async function useAccount(role: "PLAYER" | "ADMIN") {
@@ -143,6 +179,13 @@ test("admin configures a tool rental and the player buys it with Credits", async
   await useAccount("ADMIN");
   await page.goto("/admin/economy?tab=items");
   const rentals = page.getByRole("table", { name: "Dụng cụ 24 giờ" });
+  await expect(rentals.getByRole("columnheader", { name: "Lượt thuê 30 ngày" })).toBeVisible();
+  await expect(rentals.getByRole("columnheader", { name: "Credits thuê 30 ngày" })).toBeVisible();
+  await expect(rentals.getByRole("columnheader", { name: "Thuê lại trong 7 ngày" })).toBeVisible();
+  const scanner = rentals.getByRole("row", { name: /Field Scanner/ });
+  await expect(scanner.getByRole("cell", { name: "3", exact: true })).toBeVisible();
+  await expect(scanner.getByRole("cell", { name: "95", exact: true })).toBeVisible();
+  await expect(scanner.getByRole("cell", { name: /50%.*1 \/ 2 người/ })).toBeVisible();
   await expect(page.getByText(/Giá tham chiếu · 25 Credits/)).toBeVisible();
   await rentals.getByRole("row", { name: /Field Scanner/ }).getByRole("button", { name: "Chỉnh sửa" }).click();
   const form = page.getByRole("form", { name: "Field Scanner" });
@@ -170,7 +213,7 @@ test("admin configures a tool rental and the player buys it with Credits", async
   });
   await page.getByRole("button", { name: "Thuê 24 giờ" }).click();
   await expect(page.getByText(/Còn 19 \/ 20 suất hôm nay/)).toBeVisible();
-  await expect(page.getByRole("link", { name: "75 Credits" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Số dư Credits" })).toContainText("75 Credits");
   await expect(page.getByText(/Còn (24 giờ 0|23 giờ 59) phút · Đến/)).toBeVisible();
   await page.goto("/inventory?source=purchased");
   await expect(page.getByText(/Dùng đến/)).toBeVisible();

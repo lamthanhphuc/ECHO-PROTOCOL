@@ -15,8 +15,12 @@ test("mobile dashboard links to profile and wallet and uses server progression",
   await signIn(context);
   await page.goto("/dashboard");
   await expect(page.getByText("Còn 120 XP để lên cấp 4")).toBeVisible();
-  await expect(page.getByText("9 trận đã chơi · 4 trận thắng")).toBeVisible();
-  await expect(page.getByText(/Trận gần nhất · Cơ sở nghiên cứu · Thắng/)).toBeVisible();
+  const performance = page.getByRole("heading", { name: "Thành tích", exact: true }).locator("..");
+  await expect(performance.getByRole("term")).toHaveText(["Trận đã chơi", "Trận thắng", "Tỷ lệ thắng"]);
+  await expect(performance.getByRole("definition")).toHaveText(["9", "4", "44,4%"]);
+  const recent = page.getByRole("heading", { name: "Trận gần nhất", exact: true }).locator("..");
+  await expect(recent.getByText("Cơ sở nghiên cứu", { exact: true })).toBeVisible();
+  await expect(recent.getByText("Thắng", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Xem hồ sơ" }).click();
   await expect(page.getByRole("heading", { name: "Người chơi QA" })).toBeVisible();
   await expect(page.getByRole("progressbar", { name: "Tiến độ lên cấp" })).toHaveAttribute("max", "200");

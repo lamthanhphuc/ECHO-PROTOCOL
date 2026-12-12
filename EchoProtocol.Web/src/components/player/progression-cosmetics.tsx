@@ -23,7 +23,7 @@ export function ProgressionCosmetics({ initial, level }: { initial: ProgressionC
       const response = await fetch("/api/bff/player/cosmetics/equip", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ category: item.category, rewardKey: item.equipped ? null : item.rewardKey }) });
       const result = await response.json();
-      if (!response.ok || !result.success) throw new Error(result.message || "Không lưu được lựa chọn.");
+      if (!response.ok || !result.success) throw new Error("Không lưu được lựa chọn.");
       setRewards(result.data);
     } catch (error) { setMessage(error instanceof Error ? error.message : "Không lưu được lựa chọn."); }
     finally { setBusy(false); }
@@ -31,7 +31,7 @@ export function ProgressionCosmetics({ initial, level }: { initial: ProgressionC
   if (!rewards.length) return null;
   return <section className="panel rounded-lg p-5">
     <h2 className="font-semibold">Ngoại hình miễn phí theo cấp</h2>
-    <p className="muted mt-2 text-sm">Đạt cấp yêu cầu để nhận quà tự động, không tốn xu.</p>
+    <p className="muted mt-2 text-sm">Đạt cấp yêu cầu để nhận quà tự động, không tốn Credits.</p>
     <ul className="mt-3 grid gap-3 sm:grid-cols-2">{rewards.map(item => {
       const asset = progressionCosmeticAssets[item.rewardKey];
       const state = !item.owned ? `Chưa đạt cấp ${item.requiredLevel}` : !asset ? "Đã nhận · Ngoại hình sẽ được bổ sung" : item.equipped ? "Đang dùng" : "Đã nhận";
