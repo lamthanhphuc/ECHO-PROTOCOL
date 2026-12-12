@@ -149,6 +149,15 @@ public sealed class ShopCatalogServiceTests
                 .Select(item => item.ItemId)
                 .ToListAsync();
 
+        var scanner = await harness.Db.ShopItems.SingleAsync(item =>
+            item.ItemId == Guid.Parse("12000000-0000-0000-0000-000000000001"));
+        Assert.Equal(20, scanner.DailyRentalLimit);
+        scanner.DailyRentalLimit = 50;
+        await harness.Db.SaveChangesAsync();
+        await ShopCatalogSeeder.SeedTestCatalogAsync(harness.Db, timeProvider, NullLogger.Instance);
+        Assert.Equal(50, (await harness.Db.ShopItems.AsNoTracking()
+            .SingleAsync(item => item.ItemId == scanner.ItemId)).DailyRentalLimit);
+
         var priestId = Guid.Parse("13000000-0000-0000-0000-000000000002");
         Assert.Equal(1000, (await harness.Db.ShopItems.SingleAsync(item => item.ItemId == priestId)).Price);
 
