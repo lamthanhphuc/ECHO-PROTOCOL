@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using EchoProtocol.Auth;
 using EchoProtocol.Networking.Authority;
 using EchoProtocol.Networking.Loading;
 using EchoProtocol.UI.Loading;
@@ -35,6 +36,7 @@ namespace EchoProtocol.Networking
         private float _nextStatus, _nextAck, _phaseStartedAt;
         private MatchLoadingPhase _timedPhase;
         private Task _recoveryTask;
+        private ClientMatchTiming _sceneTiming;
         private string _recoveryError = string.Empty;
 
         [Serializable]
@@ -160,6 +162,7 @@ namespace EchoProtocol.Networking
         {
             if (!IsCurrent(runner, attempt)) return;
             _barrier.StartScene();
+            BeginSceneTiming();
             BroadcastStatus();
         }
 
@@ -173,6 +176,13 @@ namespace EchoProtocol.Networking
         {
             if (!MatchesScene(runner, sceneName)) return;
             _barrier.StartScene();
+            BeginSceneTiming();
+        }
+
+        private void BeginSceneTiming()
+        {
+            if (!_barrier.LocalSceneLoaded)
+                _sceneTiming ??= ClientMatchTiming.Begin(MatchAuthorityRuntime.Instance?.MatchId ?? Guid.Empty, "Loading");
         }
 
         public void SceneLoadProgress(NetworkRunner runner, string sceneName, float progress)
@@ -184,6 +194,7 @@ namespace EchoProtocol.Networking
         {
             if (!MatchesScene(runner, sceneName) || _barrier.LocalSceneLoaded) return;
             _barrier.SceneLoaded();
+            ClientMatchTiming.Finish(ref _sceneTiming, "Succeeded");
             _sceneDoneFrame = Time.frameCount;
         }
 
@@ -209,6 +220,7 @@ namespace EchoProtocol.Networking
 
         private void ResetAttempt()
         {
+            ClientMatchTiming.Finish(ref _sceneTiming, "Cancelled");
             _remoteFixedRequired = false;
             _announced.Clear();
             _pendingReady.Clear();
@@ -251,7 +263,11 @@ namespace EchoProtocol.Networking
             if (packet.ready != null)
                 foreach (int player in packet.ready) _barrier.Acknowledge(packet.id, packet.scene, player);
             _releasePending |= packet.release;
-            if (!string.IsNullOrEmpty(packet.error)) _barrier.Fail(packet.error);
+            if (!string.IsNullOrEmpty(packet.error))
+            {
+                ClientMatchTiming.Finish(ref _sceneTiming, "Failed");
+                _barrier.Fail(packet.error);
+            }
             TryAcceptRelease();
         }
 
@@ -453,6 +469,7 @@ namespace EchoProtocol.Networking
         private void Fail(string message)
         {
             if (!IsAttemptActive) return;
+            ClientMatchTiming.Finish(ref _sceneTiming, "Failed");
             _barrier.Fail(message);
             Debug.LogWarning($"[MatchLoading] {message}");
             if (_runner != null && _runner.IsServer) BroadcastStatus();
@@ -478,7 +495,11 @@ namespace EchoProtocol.Networking
             if (runner == _runner && IsAttemptActive) Dismiss();
         }
 
-        public void Dismiss() => _barrier.Dismiss();
+        public void Dismiss()
+        {
+            ClientMatchTiming.Finish(ref _sceneTiming, "Cancelled");
+            _barrier.Dismiss();
+        }
 
         internal bool IsFailedAttempt(NetworkRunner runner, string attempt) => _barrier.IsVisible
             && _barrier.Phase == MatchLoadingPhase.Failed && _barrier.AttemptId == attempt

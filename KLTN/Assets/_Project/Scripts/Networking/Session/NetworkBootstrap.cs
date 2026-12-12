@@ -44,6 +44,8 @@ namespace EchoProtocol.Networking
         private bool _reconnectIdentityPending;
         private bool _completedMatchObserved;
         private int _reconnectGeneration;
+        private ClientMatchTiming _reconnectTiming;
+        private double _nextQualityPingAt;
         private Task _terminationTask;
         private Task _leaveToMainMenuTask;
         private Task<bool> _adminKickCheck;
@@ -268,6 +270,7 @@ namespace EchoProtocol.Networking
 
         private async Task ForceAdminExitCoreAsync(string code, string reason)
         {
+            ClientMatchTiming.Finish(ref _reconnectTiming, "Cancelled");
             ++_reconnectGeneration;
             _reconnectSessionName = null;
             _reconnectIdentityPending = false;
@@ -374,6 +377,7 @@ namespace EchoProtocol.Networking
 
         private void Update()
         {
+            ObserveMatchQuality();
             if (HasRunningRunner && Runner.SessionInfo.IsValid
                 && Runner.SessionInfo.Properties != null
                 && Runner.SessionInfo.Properties.TryGetValue(MatchAuthorityRuntime.RoomIdSessionProperty, out var roomProperty)
@@ -416,8 +420,28 @@ namespace EchoProtocol.Networking
             _matchAuthority?.TrySubmitLocalIdentity(force: true);
         }
 
+        private void ObserveMatchQuality()
+        {
+            var runner = Runner;
+            if (State != NetworkSessionState.InMatch || _completedMatchObserved || IsSceneLoading
+                || IsReconnecting || IsHostMigrationReconciliationPending || runner == null
+                || !runner.IsRunning || runner.IsSceneManagerBusy || NetworkMatchState.Instance == null)
+                return;
+
+            var auth = AuthRuntime.Instance;
+            if (auth == null) return;
+            if (Application.isFocused)
+                auth.ObserveMatchFrame(runner.IsServer, Time.unscaledDeltaTime);
+
+            var now = Time.realtimeSinceStartupAsDouble;
+            if (!runner.IsClient || now < _nextQualityPingAt) return;
+            _nextQualityPingAt = now + 2d;
+            auth.ObserveMatchPing(runner.GetPlayerRtt(PlayerRef.None));
+        }
+
         public void MarkReconnectProofSubmitted()
         {
+            ClientMatchTiming.Finish(ref _reconnectTiming, "Succeeded");
             if (!_reconnectIdentityPending) return;
             _reconnectIdentityPending = false;
             IsReconnecting = false;
@@ -539,7 +563,7 @@ namespace EchoProtocol.Networking
         }
 
         private async Task ShutdownAsync(bool returnToLobby, string destinationScene = null, bool abortFailedLoading = false,
-            bool requireHostMigration = false)
+            bool requireHostMigration = false, bool voluntaryMatchExit = false)
         {
             if (State == NetworkSessionState.ShuttingDown) return;
             var previousState = State;
@@ -548,6 +572,8 @@ namespace EchoProtocol.Networking
 
             var sceneRunner =
                 Runner;
+            var activeMatchId = previousState == NetworkSessionState.InMatch && !IsResultScene
+                ? _matchAuthority?.MatchId ?? Guid.Empty : Guid.Empty;
 
             if (abortFailedLoading)
             {
@@ -612,6 +638,8 @@ namespace EchoProtocol.Networking
                 catch (Exception exception)
                 {
                     LastError = $"Host handoff aborted: snapshot upload failed. {exception.Message}";
+                    if (_matchAuthority != null)
+                        _ = _matchAuthority.ReportConnectionAsync(activeMatchId, "HandoffSnapshotFailed");
                     Debug.LogWarning($"[NetworkSession] {LastError}");
                     SetState(previousState, LastError);
                     if (leavingForMainMenu)
@@ -621,6 +649,9 @@ namespace EchoProtocol.Networking
                     return;
                 }
             }
+
+            if (voluntaryMatchExit && sceneRunner != null && sceneRunner.IsRunning && _matchAuthority != null)
+                _ = _matchAuthority.ReportConnectionAsync(activeMatchId, "PlayerLeft");
 
             ResultSession.Clear();
             EchoProtocol.UI.LobbySelectionMemory.SaveBeforeLeaving();
@@ -827,13 +858,14 @@ namespace EchoProtocol.Networking
             return ShutdownAsync(false, EchoProtocol.Core.GameConstants.SceneMainMenu, abortFailedLoading: true);
         }
 
-        public Task LeaveToMainMenuAsync() =>
+        public Task LeaveToMainMenuAsync(bool voluntaryMatchExit = false) =>
             _leaveToMainMenuTask is { IsCompleted: false } ? _leaveToMainMenuTask
-                : (_leaveToMainMenuTask = LeaveToMainMenuCoreAsync());
+                : (_leaveToMainMenuTask = LeaveToMainMenuCoreAsync(voluntaryMatchExit));
 
-        private async Task LeaveToMainMenuCoreAsync()
+        private async Task LeaveToMainMenuCoreAsync(bool voluntaryMatchExit)
         {
             // Invalidate the retry loop before awaiting an in-flight join or cleanup.
+            ClientMatchTiming.Finish(ref _reconnectTiming, "Cancelled");
             _reconnectGeneration++;
             _reconnectSessionName = null;
             _reconnectCancellation?.Cancel();
@@ -851,7 +883,7 @@ namespace EchoProtocol.Networking
             _reconnectCancellation = null;
             if (State == NetworkSessionState.ShuttingDown && !_sessionOperationInProgress)
                 SetState(NetworkSessionState.Disconnected, string.Empty);
-            await ShutdownAsync(false, EchoProtocol.Core.GameConstants.SceneMainMenu);
+            await ShutdownAsync(false, EchoProtocol.Core.GameConstants.SceneMainMenu, voluntaryMatchExit: voluntaryMatchExit);
         }
 
         private static async Task LoadDestinationAsync(string sceneName)
@@ -962,6 +994,8 @@ namespace EchoProtocol.Networking
             SetState(NetworkSessionState.Connecting,
                 gameMode == GameMode.Host ? $"Creating room '{normalizedName}'..." : $"Joining room '{normalizedName}'...");
 
+            var measureRoomConnection = false;
+            var enteredRoom = false;
             try
             {
                 _matchAuthority ??= MatchAuthorityRuntime.EnsureExists(this);
@@ -1021,9 +1055,11 @@ namespace EchoProtocol.Networking
                 RuntimeLogCategory.NetworkSession,
                 $"[NetworkSession] Starting {gameMode} for room '{normalizedName}'.");
                 Application.targetFrameRate = 60;
+                measureRoomConnection = !IsReconnecting && _reconnectTiming == null;
                 var result = await runner.StartGame(args);
                 if (!result.Ok)
                 {
+                    if (result.ShutdownReason == ShutdownReason.OperationCanceled) measureRoomConnection = false;
                     await HandleStartFailureAsync(
                         $"Could not {(gameMode == GameMode.Host ? "create" : "join")} room '{normalizedName}': " +
                         $"{result.ShutdownReason}. {result.ErrorMessage}".Trim());
@@ -1046,6 +1082,7 @@ namespace EchoProtocol.Networking
                     await HandleStartFailureAsync("Fusion room has no valid backend match binding.");
                     return false;
                 }
+                enteredRoom = true;
                 var reconnecting = _reconnectSessionName == normalizedName;
                 // A deliberate Leave followed by a manual Join does not use
                 // _reconnectSessionName. A snapshot-restored PlayerObject can
@@ -1094,6 +1131,7 @@ namespace EchoProtocol.Networking
             }
             finally
             {
+                if (measureRoomConnection) AuthRuntime.Instance?.ObserveRoomConnection(gameMode == GameMode.Host, enteredRoom);
                 _sessionOperationInProgress = false;
             }
         }
@@ -1905,6 +1943,14 @@ namespace EchoProtocol.Networking
             return true;
         }
 
+        private void BeginReconnectTiming()
+        {
+            var matchId = _matchAuthority?.MatchId ?? Guid.Empty;
+            if (_reconnectTiming != null) return;
+            _reconnectTiming = ClientMatchTiming.Begin(matchId == Guid.Empty ? _disconnectMatchId : matchId, "Reconnect");
+            if (_reconnectTiming != null) AuthRuntime.Instance?.ObserveMatchInterruption(recoveryFailed: false);
+        }
+
         private void CleanupUnexpectedTermination(
             NetworkRunner runner,
             string message,
@@ -1931,6 +1977,10 @@ namespace EchoProtocol.Networking
                     || State == NetworkSessionState.InMatch)
                 && !matchFinished;
             var reconnectName = reconnect ? CurrentSessionName : null;
+            if (reconnect && (State == NetworkSessionState.InMatch || forceReconnect))
+            {
+                BeginReconnectTiming();
+            }
             PlayerInteractionControlLock.ReleaseAll();
             ClearLocalInputProvider();
             // A transport loss must not end the backend match.
@@ -2004,6 +2054,8 @@ namespace EchoProtocol.Networking
                     }
                 }
                 _reconnectSessionName = null;
+                if (_reconnectTiming != null) AuthRuntime.Instance?.ObserveMatchInterruption(recoveryFailed: true);
+                ClientMatchTiming.Finish(ref _reconnectTiming, "Failed");
             }
             _reconnectIdentityPending = false;
             IsReconnecting = false;
@@ -2277,6 +2329,8 @@ namespace EchoProtocol.Networking
             _callbacksRegistered = false;
 
             NetworkRunner migrationRunner = null;
+            var migrationMatchId = _hostMigrationRetainDisconnectedPlayers ? _matchAuthority?.MatchId ?? Guid.Empty : Guid.Empty;
+            var failureObservation = "HandoffRestoreFailed";
 
             try
             {
@@ -2433,6 +2487,7 @@ namespace EchoProtocol.Networking
                             : NetworkSessionState.InLobby,
                         "Host migration restored. Waiting for backend Host authority...");
 
+                    failureObservation = "HandoffAuthorityRejected";
                     bool takeoverAccepted =
                         await _matchAuthority
                             .TakeoverHostAuthorityAsync(
@@ -2443,6 +2498,7 @@ namespace EchoProtocol.Networking
                         throw new InvalidOperationException(
                             "Backend rejected migrated Host authority.");
                     }
+                    failureObservation = "HandoffRestoreFailed";
 
                     // A player may connect/disconnect between Fusion's
                     // resume callback and completion of backend takeover.
@@ -2582,6 +2638,8 @@ namespace EchoProtocol.Networking
 
                 LastError =
                     $"Host migration failed: {exception.Message}";
+                if (_matchAuthority != null)
+                    _ = _matchAuthority.ReportConnectionAsync(migrationMatchId, failureObservation);
 
                 if (migrationRunner != null)
                 {

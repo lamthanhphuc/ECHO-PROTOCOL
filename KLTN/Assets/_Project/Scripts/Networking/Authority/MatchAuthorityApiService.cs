@@ -120,6 +120,17 @@ namespace EchoProtocol.Networking.Authority
                 $"/api/matches/{matchId:D}/authority/relinquish",
                 new EmptyMatchAuthorityRequest());
 
+        [Serializable]
+        private sealed class ConnectionObservation
+        {
+            public string eventId;
+            public string kind;
+        }
+
+        public Task<ApiResult<ApiResponse<bool>>> ReportConnectionAsync(Guid matchId, string kind) =>
+            PostAsync<ConnectionObservation, bool>($"/api/matches/{matchId:D}/connection-observations",
+                new ConnectionObservation { eventId = Guid.NewGuid().ToString("D"), kind = kind });
+
         public Task<ApiResult<ApiResponse<MatchAuthorityDto>>> RenewLeaseAsync(Guid matchId) =>
             PostAsync<EmptyMatchAuthorityRequest, MatchAuthorityDto>(
                 $"/api/matches/{matchId:D}/lease", new EmptyMatchAuthorityRequest());

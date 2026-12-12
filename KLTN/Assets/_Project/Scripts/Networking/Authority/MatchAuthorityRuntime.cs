@@ -1759,6 +1759,21 @@ namespace EchoProtocol.Networking.Authority
                 ? difficulty : MatchDifficulty.Normal;
         }
 
+        internal async Task ReportConnectionAsync(Guid matchId, string kind)
+        {
+            if (_api == null || matchId == Guid.Empty) return;
+            try
+            {
+                var result = await _api.ReportConnectionAsync(matchId, kind);
+                if (!result.IsSuccess)
+                    RuntimeLog.Log(RuntimeLogCategory.NetworkSession, "[MatchAuthority] Connection observation was not recorded.");
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning("[MatchAuthority] Connection observation unavailable: " + exception.GetType().Name);
+            }
+        }
+
         public async Task<bool> RelinquishHostAuthorityAsync(int timeoutMs)
         {
             if (!HasBinding)

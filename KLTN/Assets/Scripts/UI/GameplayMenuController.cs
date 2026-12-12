@@ -187,7 +187,7 @@ namespace EchoProtocol.UI
                 else if (bootstrap != null)
                 {
                     Close();
-                    await bootstrap.LeaveToMainMenuAsync();
+                    await bootstrap.LeaveToMainMenuAsync(voluntaryMatchExit: true);
                 }
             }
             catch (System.Exception error)
