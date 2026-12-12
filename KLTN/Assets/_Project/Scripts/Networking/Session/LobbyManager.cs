@@ -274,6 +274,9 @@ namespace EchoProtocol.Networking
                 return false;
             }
 
+            if (!rematch && TryGetLocalPlayerState(out var local, false) && EchoProtocol.UI.LobbySelectionMemory.IsRestoring(local))
+                return false;
+
             if (!_bootstrap.TryBeginMatchStartGate())
             {
                 ReportError("Start rejected: the room roster could not be frozen.");
@@ -606,6 +609,8 @@ namespace EchoProtocol.Networking
                     return;
                 }
                 backendAccepted = true;
+                if (!salvage && loading.IsCurrent(runner, loadingAttempt))
+                    await RevalidateTeamToolsAsync(runner, authority, loading, loadingAttempt);
                 if (!loading.IsCurrent(runner, loadingAttempt)) return;
                 if (!CloudRejoinGuard.CanStartNewMatch(runner))
                 {
@@ -692,6 +697,34 @@ namespace EchoProtocol.Networking
                 _preMatchCancellation = null;
                 _bootstrap?.CancelMatchStartGate();
                 _matchStartInProgress = false;
+            }
+        }
+
+        private static async Task RevalidateTeamToolsAsync(NetworkRunner runner, MatchAuthorityRuntime authority,
+            MatchLoadingCoordinator loading, string attempt)
+        {
+            var checks = new List<(LobbyPlayerState State, int ToolId, Task<PlayerEntitlementStatus> Result)>();
+            foreach (var player in runner.ActivePlayers)
+            {
+                if (!runner.TryGetPlayerObject(player, out var playerObject) ||
+                    !playerObject.TryGetComponent<LobbyPlayerState>(out var state) || state.ToolId == 0 ||
+                    !LobbySelectionEntitlements.TryGetRequiredItems(LobbySelectionKind.Tool, 0, state.ToolId, out var items))
+                    continue;
+                checks.Add((state, state.ToolId, authority.CheckPlayerEntitlementsAsync(state, items)));
+            }
+            if (checks.Count == 0) return;
+
+            var pending = checks.ConvertAll(check => check.Result);
+            // Tool verification is best-effort at match start. Only completed server denials can change the roster.
+            await Task.WhenAny(Task.WhenAll(pending), Task.Delay(TimeSpan.FromSeconds(3)));
+            if (!loading.IsCurrent(runner, attempt)) return;
+
+            foreach (var (state, toolId, result) in checks)
+            {
+                if (result.IsCompletedSuccessfully && result.Result == PlayerEntitlementStatus.NotOwned &&
+                    state != null && state.Object != null && state.Object.IsValid &&
+                    state.Object.HasStateAuthority && state.ToolId == toolId)
+                    state.SetGameplayToolId(0);
             }
         }
 

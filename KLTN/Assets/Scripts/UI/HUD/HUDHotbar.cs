@@ -240,7 +240,8 @@ namespace EchoProtocol.UI.HUD
                 if (toolCooldownText != null)
                 {
                     toolCooldownText.gameObject.SetActive(true);
-                    toolCooldownText.text = _cooldownTimer > 1f ? $"{_cooldownTimer:F0}s" : $"{_cooldownTimer:F1}s";
+                    int seconds = Mathf.CeilToInt(_cooldownTimer);
+                    toolCooldownText.text = GameLanguage.Choose($"Hồi sau {seconds}s", $"Ready in {seconds}s");
                 }
             }
             else
@@ -364,7 +365,8 @@ namespace EchoProtocol.UI.HUD
                          && toolNameText != null
                          && _boundNetworkPlayerState != null
                          && (networkToolId == LobbyPlayerState.NoiseMakerToolId
-                             || networkToolId == LobbyPlayerState.DoorJammerToolId))
+                             || networkToolId == LobbyPlayerState.DoorJammerToolId
+                             || networkToolId == LobbyPlayerState.FirstAidKitToolId))
                 {
                     toolNameText.text =
                         EchoProtocol.Settings.GameLanguage.TeamToolName(networkToolId);
@@ -374,8 +376,8 @@ namespace EchoProtocol.UI.HUD
                         go.transform.SetParent(toolContainer.transform, false);
                         var rect = go.GetComponent<RectTransform>();
                         rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(1f, 0.5f);
-                        rect.anchoredPosition = new Vector2(-6f, 0f);
-                        rect.sizeDelta = new Vector2(26f, 18f);
+                        rect.anchoredPosition = new Vector2(-6f, -14f);
+                        rect.sizeDelta = new Vector2(90f, 18f);
                         _usesLabel = go.GetComponent<Text>();
                         _usesLabel.font = toolNameText.font;
                         _usesLabel.fontSize = 12;
@@ -386,7 +388,9 @@ namespace EchoProtocol.UI.HUD
                     if (_usesLabel != null)
                     {
                         _usesLabel.gameObject.SetActive(true);
-                        _usesLabel.text = $"×{_boundNetworkPlayerState.TeamToolUsesRemaining}";
+                        int uses = networkToolId == LobbyPlayerState.FirstAidKitToolId
+                            ? 1 : _boundNetworkPlayerState.TeamToolUsesRemaining;
+                        _usesLabel.text = GameLanguage.Choose($"Còn {uses} lượt", $"{uses} left");
                     }
                 }
             }

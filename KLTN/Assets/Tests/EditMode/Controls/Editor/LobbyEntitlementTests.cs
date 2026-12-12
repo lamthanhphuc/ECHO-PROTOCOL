@@ -1,4 +1,5 @@
 using System;
+using System.Reflection;
 using EchoProtocol.Api;
 using EchoProtocol.Auth;
 using EchoProtocol.Networking;
@@ -21,6 +22,33 @@ public sealed class LobbyEntitlementTests
         Assert.That(response.success, Is.True);
         Assert.That(response.data.userId, Is.EqualTo(userId));
         Assert.That(response.data.shopItemIds, Does.Contain(CharacterShopAssets.JammoItemId));
+    }
+
+    [TestCase("mismatched", "Unavailable")]
+    [TestCase("no response", "Unavailable")]
+    [TestCase("missing inventory", "Unavailable")]
+    [TestCase("malformed inventory", "Unavailable")]
+    [TestCase("expired", "NotOwned")]
+    [TestCase("owned", "Owned")]
+    public void OnlyVerifiedMissingOwnershipCanRemoveAStartingTool(string scenario, string expected)
+    {
+        var user = Guid.NewGuid();
+        var item = Guid.NewGuid().ToString("D");
+        var payload = scenario == "no response" ? null : new MatchPlayerEntitlementsDto
+        {
+            userId = scenario == "mismatched" ? Guid.NewGuid().ToString("D") : user.ToString("D"),
+            shopItemIds = scenario switch
+            {
+                "missing inventory" => null,
+                "malformed inventory" => new[] { "malformed" },
+                "owned" => new[] { item },
+                _ => Array.Empty<string>()
+            }
+        };
+
+        var classify = typeof(MatchAuthorityRuntime).GetMethod("ClassifyPlayerEntitlements", BindingFlags.NonPublic | BindingFlags.Static);
+        Assert.That(classify, Is.Not.Null);
+        Assert.That(classify.Invoke(null, new object[] { payload, user, new[] { item } }).ToString(), Is.EqualTo(expected));
     }
 
     [TearDown]

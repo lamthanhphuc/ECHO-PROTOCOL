@@ -330,13 +330,11 @@ RefreshMemberList();
             memberListText.text = list.Length == 0 ? (emptyMemberText == null ? EchoProtocol.Settings.GameLanguage.Choose("Chưa có người chơi", "No players yet") : string.Empty) : list.ToString();
             if (startButton != null && _room.IsHost && bootstrap != null && bootstrap.State == NetworkSessionState.InLobby)
             {
-                int pending = 0;
-                foreach (var member in _room.Members)
-                    if (member != null && !member.IsLocal && !member.IsReady) pending++;
                 var label = startButton.GetComponentInChildren<TMP_Text>(true);
-                if (label != null) label.text = pending == 0
-                    ? GameLanguage.Choose("BẮT ĐẦU TRẬN", "START MATCH")
-                    : GameLanguage.Choose($"CHƯA SẴN SÀNG · {pending}", $"NOT READY · {pending}");
+                if (label != null)
+                    label.text = EquipmentSync() == LobbySelectionMemory.SyncStatus.TimedOut
+                        ? LobbySelectionMemory.ActionLabel(LobbySelectionMemory.SyncStatus.TimedOut)
+                        : GameLanguage.Choose("BẮT ĐẦU TRẬN", "START MATCH");
             }
         }
 
@@ -1044,6 +1042,12 @@ int petId = 0;
                 var label = petButton.GetComponentInChildren<TMP_Text>();
                 if (label != null && loadoutCarousel == null) label.text = "PET: " + PetCatalog.Name(petId);
             }
+            var equipmentSync = EquipmentSync();
+            if (_lastEquipmentSync != equipmentSync)
+            {
+                _lastEquipmentSync = equipmentSync;
+                RefreshMemberList();
+            }
             if (readyButton != null)
             {
                 readyButton.gameObject.SetActive(Connected && !_room.IsHost);
@@ -1054,12 +1058,14 @@ int petId = 0;
                     rect.anchoredPosition = startRect.anchoredPosition;
                     rect.sizeDelta = startRect.sizeDelta;
                 }
-                readyButton.interactable = inLobby;
+                readyButton.interactable = inLobby && (_room.IsReady || equipmentSync != LobbySelectionMemory.SyncStatus.Syncing);
                 var label = readyButton.GetComponentInChildren<TMP_Text>();
-                if (label != null) label.text = EchoProtocol.Settings.GameLanguage.Choose(
-                    _room.IsReady ? "HỦY SẴN SÀNG" : "SẴN SÀNG", _room.IsReady ? "CANCEL READY" : "READY");
+                if (label != null) label.text = _room.IsReady ? GameLanguage.Choose("HỦY SẴN SÀNG", "CANCEL READY")
+                    : LobbySelectionMemory.ActionLabel(equipmentSync) ?? GameLanguage.Choose("SẴN SÀNG", "READY");
             }
-            if (startButton != null) startButton.interactable = inLobby && _room.IsHost && _room.CanStartMatch;
+            if (startButton != null) startButton.interactable = inLobby && _room.IsHost
+                && (equipmentSync == LobbySelectionMemory.SyncStatus.TimedOut
+                    || (equipmentSync == LobbySelectionMemory.SyncStatus.Complete && _room.CanStartMatch));
             if (leaveButton != null) leaveButton.interactable = Connected && !Busy;
             if (exitButton != null) exitButton.interactable = !Busy;
             FadeDisabled(hostButton); FadeDisabled(joinButton); FadeDisabled(readyButton);
@@ -1100,14 +1106,25 @@ int petId = 0;
                 group.alpha = button.interactable ? 1f : 0.35f;
         }
 
+        private LobbySelectionMemory.SyncStatus _lastEquipmentSync;
+
+        private LobbySelectionMemory.SyncStatus EquipmentSync() => lobbyManager != null && Connected
+            && lobbyManager.TryGetLocalPlayerState(out var state, false)
+            ? LobbySelectionMemory.GetSyncStatus(state) : LobbySelectionMemory.SyncStatus.Complete;
+
+        private bool RetryEquipmentSync() => lobbyManager.TryGetLocalPlayerState(out var state, false)
+            && LobbySelectionMemory.Retry(state);
+
         private void OnReadyClicked()
         {
-            if (!Busy && lobbyManager != null && Connected) lobbyManager.SetReady(!_room.IsReady);
+            if (!Busy && lobbyManager != null && Connected && (_room.IsReady || !RetryEquipmentSync()))
+                lobbyManager.SetReady(!_room.IsReady);
         }
 
         private void OnStartClicked()
         {
-            if (!Busy && lobbyManager != null && _room.CanStartMatch) lobbyManager.TryStartMatch();
+            if (!Busy && lobbyManager != null && _room.IsHost && !RetryEquipmentSync() && _room.CanStartMatch)
+                lobbyManager.TryStartMatch();
         }
 
         private void OnLeaveClicked()

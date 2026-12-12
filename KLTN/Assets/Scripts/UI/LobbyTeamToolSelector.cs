@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using EchoProtocol.Settings;
 using EchoProtocol.Networking;
 using EchoProtocol.UI.MainMenu;
 using TMPro;
@@ -24,6 +26,11 @@ namespace EchoProtocol.UI
             new RoomInfoViewModel();
 
         private float _feedbackClearAt;
+        private float _nextRentalDisplay;
+        private float _nextRentalVerification;
+        private int _lastRentalTool;
+        private TMP_Text _rentalTime;
+        private Vector4 _toolNameMargin;
 
         private void OnEnable()
         {
@@ -40,8 +47,8 @@ namespace EchoProtocol.UI
             TeamToolOwnershipSession.Changed +=
                 HandleOwnershipChanged;
 
+            GameLanguage.Changed += Refresh;
             TeamToolOwnershipSession.Refresh();
-
             Refresh();
         }
 
@@ -56,11 +63,17 @@ namespace EchoProtocol.UI
             TeamToolOwnershipSession.Changed -=
                 HandleOwnershipChanged;
 
+            GameLanguage.Changed -= Refresh;
             Unsubscribe();
         }
 
         private void Update()
         {
+            if (Time.unscaledTime >= _nextRentalDisplay)
+            {
+                _nextRentalDisplay = Time.unscaledTime + 1f;
+                RefreshRentalTime(GetLocalToolId());
+            }
             if (_feedbackClearAt > 0f
                 && Time.unscaledTime >= _feedbackClearAt)
             {
@@ -102,22 +115,8 @@ namespace EchoProtocol.UI
                 HandleSelectionResult;
         }
 
-        private void HandleOwnershipChanged()
-        {
-            int current =
-                GetLocalToolId();
+        private void HandleOwnershipChanged() => Refresh();
 
-            if (current != 0
-                && !TeamToolOwnershipSession.OwnsTool(current)
-                && lobbyManager != null
-                && lobbyManager.IsInRoom
-                && !_room.IsReady)
-            {
-                lobbyManager.RequestTool(0);
-            }
-
-            Refresh();
-        }
         private void HandleRoomUpdated(
             RoomInfoViewModel room)
         {
@@ -304,6 +303,7 @@ namespace EchoProtocol.UI
         {
             int toolId =
                 GetLocalToolId();
+            RefreshRentalTime(toolId);
 
             if (toolId == 0)
             {
@@ -357,6 +357,64 @@ namespace EchoProtocol.UI
         }
 
 
+        private void RefreshRentalTime(int toolId)
+        {
+            if (_lastRentalTool != toolId)
+            {
+                _lastRentalTool = toolId;
+                _nextRentalVerification = 0f;
+            }
+            var expiry = TeamToolShopAssets.TryGetByToolId(toolId, out var item)
+                ? TeamToolOwnershipSession.GetExpiry(item.ItemId) : null;
+            if (!expiry.HasValue || expiry.Value == DateTimeOffset.MinValue)
+            {
+                if (_rentalTime != null)
+                {
+                    _rentalTime.gameObject.SetActive(false);
+                    valueText.margin = _toolNameMargin;
+                }
+                return;
+            }
+
+            if (_rentalTime == null && valueText != null)
+            {
+                var label = new GameObject("ToolRentalTime", typeof(RectTransform), typeof(TextMeshProUGUI));
+                var rect = (RectTransform)label.transform;
+                rect.SetParent(valueText.transform, false);
+                rect.anchorMin = new Vector2(0f, 0f);
+                rect.anchorMax = new Vector2(1f, 0f);
+                rect.offsetMin = new Vector2(0f, 1f);
+                rect.offsetMax = new Vector2(0f, 17f);
+                _rentalTime = label.GetComponent<TMP_Text>();
+                _rentalTime.font = valueText.font;
+                _rentalTime.fontSize = 14f;
+                _rentalTime.alignment = TextAlignmentOptions.Center;
+                _rentalTime.color = valueText.color;
+                _rentalTime.raycastTarget = false;
+                _toolNameMargin = valueText.margin;
+            }
+
+            var remaining = expiry.Value - DateTimeOffset.UtcNow;
+            if (_rentalTime != null)
+            {
+                valueText.margin = _toolNameMargin + new Vector4(0f, 0f, 0f, 16f);
+                _rentalTime.gameObject.SetActive(true);
+                _rentalTime.text = remaining > TimeSpan.Zero
+                    ? TeamToolOwnershipSession.FormatRemaining(remaining)
+                        + GameLanguage.Choose($" · đến {expiry.Value.LocalDateTime:t}", $" · until {expiry.Value.LocalDateTime:t}")
+                    : GameLanguage.Choose("Đang xác minh thời hạn", "Checking rental access");
+            }
+
+            if (remaining <= TimeSpan.Zero && Time.unscaledTime >= _nextRentalVerification
+                && lobbyManager != null && lobbyManager.IsInRoom
+                && lobbyManager.TryGetLocalPlayerState(out var state, false) && state != null)
+            {
+                _nextRentalVerification = Time.unscaledTime + 10f;
+                state.RequestLobbyToolVerification();
+                TeamToolOwnershipSession.Refresh();
+            }
+        }
+
         private void RefreshThumbnail(
             int toolId)
         {
@@ -388,7 +446,15 @@ namespace EchoProtocol.UI
             if (result.Kind != LobbySelectionKind.Tool)
                 return;
 
-            if (result.Accepted)
+            if (result.Error == LobbySelectionError.ToolEntitlementExpired)
+            {
+                string name = GameLanguage.TeamToolName(result.RequestedId);
+                ShowFeedback(null, 0f);
+                GameUIFeedback.Instance.Toast(GameLanguage.Choose(
+                    $"{name} đã hết quyền sử dụng. Hãy chọn lại dụng cụ.",
+                    $"Access to {name} ended. Choose a tool again."));
+            }
+            else if (result.Accepted)
             {
                 ShowFeedback(
                     "SELECTED",

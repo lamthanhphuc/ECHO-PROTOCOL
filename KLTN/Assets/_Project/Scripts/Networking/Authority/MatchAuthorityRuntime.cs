@@ -16,6 +16,13 @@ using UnityEngine;
 
 namespace EchoProtocol.Networking.Authority
 {
+    internal enum PlayerEntitlementStatus
+    {
+        Unavailable,
+        Owned,
+        NotOwned
+    }
+
     public enum ProductionTelemetryPublishResult
     {
         RetryableFailure,
@@ -1978,49 +1985,72 @@ namespace EchoProtocol.Networking.Authority
             }
         }
 
-        public async Task<bool> VerifyPlayerEntitlementsAsync(
+        public async Task<bool> VerifyPlayerEntitlementsAsync(LobbyPlayerState playerState, string[] requiredItemIds) =>
+            await CheckPlayerEntitlementsAsync(playerState, requiredItemIds) == PlayerEntitlementStatus.Owned;
+
+        internal async Task<PlayerEntitlementStatus> CheckPlayerEntitlementsAsync(
             LobbyPlayerState playerState, string[] requiredItemIds)
         {
             if (!HasStateAuthority || !HasBinding || _api == null
                 || playerState == null || playerState.Object == null
                 || !playerState.Object.IsValid || !playerState.Object.HasStateAuthority
                 || requiredItemIds == null)
-                return false;
-            if (requiredItemIds.Length == 0) return true;
+                return PlayerEntitlementStatus.Unavailable;
+            if (requiredItemIds.Length == 0) return PlayerEntitlementStatus.Owned;
 
             var matchId = MatchId;
+            var runner = _bootstrap?.Runner;
+            if (runner == null) return PlayerEntitlementStatus.Unavailable;
             var player = playerState.Object.InputAuthority;
-            var actorNumber = _bootstrap.Runner.GetPlayerActorId(player) ?? player.PlayerId;
-            if (!_boundPlayers.TryGetValue(actorNumber, out var userId)
-                || !Guid.TryParse(playerState.BackendUserId.ToString(), out var replicatedUserId)
-                || replicatedUserId != userId)
-                return false;
 
             try
             {
+                var actorNumber = runner.GetPlayerActorId(player) ?? player.PlayerId;
+                if (!_boundPlayers.TryGetValue(actorNumber, out var userId)
+                    || !Guid.TryParse(playerState.BackendUserId.ToString(), out var replicatedUserId)
+                    || replicatedUserId != userId)
+                    return PlayerEntitlementStatus.Unavailable;
+
                 var response = await _api.GetPlayerEntitlementsAsync(matchId, actorNumber);
                 if (!IsSuccessful(response) || MatchId != matchId || !HasStateAuthority
-                    || playerState == null || playerState.Object == null
-                    || !playerState.Object.IsValid || playerState.Object.InputAuthority != player
+                    || _bootstrap?.Runner != runner || playerState == null || playerState.Object == null
+                    || !playerState.Object.IsValid || !playerState.Object.HasStateAuthority
+                    || playerState.Object.InputAuthority != player
                     || !_boundPlayers.TryGetValue(actorNumber, out var currentUserId)
                     || currentUserId != userId
-                    || !Guid.TryParse(response.Data.data.userId, out var verifiedUserId)
-                    || verifiedUserId != userId)
-                    return false;
+                    || !Guid.TryParse(playerState.BackendUserId.ToString(), out var currentReplicatedUserId)
+                    || currentReplicatedUserId != userId)
+                    return PlayerEntitlementStatus.Unavailable;
 
-                var owned = new HashSet<string>(
-                    response.Data.data.shopItemIds ?? Array.Empty<string>(),
-                    StringComparer.OrdinalIgnoreCase);
-                foreach (var itemId in requiredItemIds)
-                    if (!Guid.TryParse(itemId, out _) || !owned.Contains(itemId))
-                        return false;
-                return true;
+                return ClassifyPlayerEntitlements(response.Data.data, userId, requiredItemIds);
             }
             catch (Exception exception)
             {
                 Debug.LogWarning($"[MatchAuthority] Entitlement check failed: {exception.Message}");
-                return false;
+                return PlayerEntitlementStatus.Unavailable;
             }
+        }
+
+        internal static PlayerEntitlementStatus ClassifyPlayerEntitlements(
+            MatchPlayerEntitlementsDto result, Guid userId, string[] requiredItemIds)
+        {
+            if (result?.shopItemIds == null || !Guid.TryParse(result.userId, out var verifiedUserId) || verifiedUserId != userId)
+                return PlayerEntitlementStatus.Unavailable;
+
+            var owned = new HashSet<Guid>();
+            foreach (var itemId in result.shopItemIds)
+            {
+                if (!Guid.TryParse(itemId, out var id)) return PlayerEntitlementStatus.Unavailable;
+                owned.Add(id);
+            }
+
+            bool allOwned = true;
+            foreach (var itemId in requiredItemIds)
+            {
+                if (!Guid.TryParse(itemId, out var id)) return PlayerEntitlementStatus.Unavailable;
+                allOwned &= owned.Contains(id);
+            }
+            return allOwned ? PlayerEntitlementStatus.Owned : PlayerEntitlementStatus.NotOwned;
         }
 
         public async void BindPlayerFromProof(

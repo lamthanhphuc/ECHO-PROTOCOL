@@ -185,6 +185,11 @@ namespace EchoProtocol.UI
         }
 
 
+        private void OnApplicationFocus(bool focused)
+        {
+            if (focused && isActiveAndEnabled) TeamToolOwnershipSession.Refresh();
+        }
+
         private void OnDisable()
         {
             if (exitButton != null)
@@ -375,6 +380,20 @@ namespace EchoProtocol.UI
             readyImage.color = _room.IsReady ? startImage.color : _unreadyColor;
         }
 
+        private LobbySelectionMemory.SyncStatus _lastEquipmentSync;
+
+        private LobbySelectionMemory.SyncStatus EquipmentSync() => lobbyManager != null && lobbyManager.IsInRoom
+            && lobbyManager.TryGetLocalPlayerState(out var state, false)
+            ? LobbySelectionMemory.GetSyncStatus(state) : LobbySelectionMemory.SyncStatus.Complete;
+
+        private bool RetryEquipmentSync()
+        {
+            if (!lobbyManager.TryGetLocalPlayerState(out var state, false) || !LobbySelectionMemory.Retry(state))
+                return false;
+            Refresh();
+            return true;
+        }
+
         private void Refresh()
         {
             ResolveServices();
@@ -391,6 +410,10 @@ namespace EchoProtocol.UI
                 lobbyManager != null
                 && lobbyManager.IsInRoom;
 
+            var equipmentSync = _lastEquipmentSync = EquipmentSync();
+            bool retryEquipment = equipmentSync == LobbySelectionMemory.SyncStatus.TimedOut;
+            bool syncingEquipment = equipmentSync == LobbySelectionMemory.SyncStatus.Syncing;
+            string syncLabel = LobbySelectionMemory.ActionLabel(equipmentSync);
             if (readyButton != null)
             {
                 readyButton.gameObject.SetActive(inRoom && !_room.IsHost);
@@ -405,8 +428,7 @@ namespace EchoProtocol.UI
                     readyRect.sizeDelta = startRect.sizeDelta;
                     RefreshReadyStyle();
                 }
-                readyButton.interactable =
-                    inRoom;
+                readyButton.interactable = inRoom && (!syncingEquipment || _room.IsReady);
 
                 var readyText =
                     readyButton
@@ -415,9 +437,10 @@ namespace EchoProtocol.UI
 
                 if (readyText != null)
                 {
-                    readyText.text = EchoProtocol.Settings.GameLanguage.Choose(
-                        _room.IsReady ? "HỦY SẴN SÀNG" : "SẴN SÀNG",
-                        _room.IsReady ? "CANCEL READY" : "READY");
+                    readyText.text = !_room.IsReady && syncLabel != null
+                        ? syncLabel : EchoProtocol.Settings.GameLanguage.Choose(
+                            _room.IsReady ? "HỦY SẴN SÀNG" : "SẴN SÀNG",
+                            _room.IsReady ? "CANCEL READY" : "READY");
                 }
             }
 
@@ -429,7 +452,10 @@ namespace EchoProtocol.UI
                 startButton.interactable =
                     inRoom
                     && _room.IsHost
-                    && _room.CanStartMatch;
+                    && (retryEquipment || (_room.CanStartMatch && !_checkingHostTool && !syncingEquipment));
+                if (inRoom && _room.IsHost && startButton.GetComponentInChildren<TMP_Text>(true) is { } startLabel)
+                    startLabel.text = retryEquipment ? syncLabel
+                        : EchoProtocol.Settings.GameLanguage.Choose("BẮT ĐẦU TRẬN", "START MATCH");
                 RefreshAdaptiveTestButton(startRect, inRoom && _room.IsHost);
             }
 
@@ -549,6 +575,7 @@ namespace EchoProtocol.UI
                 return;
             }
 
+            if (!_room.IsReady && RetryEquipmentSync()) return;
             lobbyManager.SetReady(
                 !_room.IsReady);
         }
@@ -561,6 +588,7 @@ namespace EchoProtocol.UI
 
         private void LateUpdate()
         {
+            if (_lastEquipmentSync != EquipmentSync()) Refresh();
             if (_adaptiveTestButton == null || !_adaptiveTestButton.gameObject.activeSelf
                 || Time.unscaledTime < _nextAdaptiveTestRefresh) return;
             _nextAdaptiveTestRefresh = Time.unscaledTime + 0.15f;
@@ -603,13 +631,26 @@ namespace EchoProtocol.UI
             }
         }
 
-        private void OnStart()
+        private bool _checkingHostTool;
+
+        private async void OnStart()
         {
-            if (lobbyManager == null
-                || !_room.IsHost
-                || !_room.CanStartMatch)
-            {
+            if (lobbyManager == null || !_room.IsHost || _checkingHostTool || lobbyManager.IsStartingMatch)
                 return;
+            if (RetryEquipmentSync() || !_room.CanStartMatch || EquipmentSync() != LobbySelectionMemory.SyncStatus.Complete)
+                return;
+
+            if (bootstrap?.Runner != null && LobbyMapCatalog.RoomGameMode(bootstrap.Runner) != LobbyMapCatalog.SalvageMode
+                && lobbyManager.TryGetLocalPlayerState(out var state, false) && state != null && state.ToolId != 0)
+            {
+                _checkingHostTool = true;
+                Refresh();
+                bool canStart = await state.RevalidateLobbyToolAsync(state.Object.InputAuthority);
+                if (this == null) return;
+                _checkingHostTool = false;
+                Refresh();
+                if (!canStart || !isActiveAndEnabled || !_room.IsHost || !_room.CanStartMatch)
+                    return;
             }
 
             if (Debug.isDebugBuild && !lobbyManager.IsStartingMatch)

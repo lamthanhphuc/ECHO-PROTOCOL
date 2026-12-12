@@ -2,6 +2,7 @@ using EchoProtocol.Pets;
 using System;
 using EchoProtocol.Diagnostics;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using Fusion;
 using EchoProtocol.Networking.Authority;
 using EchoProtocol.UI.MainMenu;
@@ -52,6 +53,7 @@ namespace EchoProtocol.Networking
         SelectionLockedWhileReady,
         NotInputAuthority,
         OwnershipNotVerified,
+        ToolEntitlementExpired,
     }
 
     public static class LobbySelectionEntitlements
@@ -289,7 +291,7 @@ namespace EchoProtocol.Networking
         [Networked]
         public NetworkBool IsCoreStabilized { get; private set; }
 
-        [Networked]
+        [Networked, OnChangedRender(nameof(HandleSelectionChanged))]
         public int TeamToolUsesRemaining { get; private set; }
 
         public bool IsStabilizerBuffed =>
@@ -579,6 +581,7 @@ namespace EchoProtocol.Networking
 
         public bool RequestReady(bool isReady)
         {
+            if (isReady && EchoProtocol.UI.LobbySelectionMemory.IsRestoring(this)) return false;
             if (Object == null
                 || !Object.IsValid
                 || !Object.HasInputAuthority)
@@ -1196,8 +1199,52 @@ namespace EchoProtocol.Networking
             return false;
         }
 
+        private int _readyRequestSerial;
+        private float _nextLobbyToolCheck;
+
+        public void RequestLobbyToolVerification()
+        {
+            if (Object != null && Object.IsValid && Object.HasInputAuthority && !IsGameplayPlayer)
+                RpcVerifyLobbyTool();
+        }
+
         [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
-        private void RpcRequestReady(NetworkBool isReady, RpcInfo info = default)
+        private async void RpcVerifyLobbyTool(RpcInfo info = default)
+        {
+            if (!TryResolveOwnedRequester(info.Source, out var requester) || IsGameplayPlayer
+                || ValidateOwnedRequest(requester) != LobbySelectionError.None || Time.unscaledTime < _nextLobbyToolCheck)
+                return;
+
+            _nextLobbyToolCheck = Time.unscaledTime + 5f;
+            await RevalidateLobbyToolAsync(requester);
+        }
+
+        internal async Task<bool> RevalidateLobbyToolAsync(PlayerRef requester)
+        {
+            int toolId = ToolId;
+            int selection = _toolSelectionSerial;
+            if (toolId == 0 || !LobbySelectionEntitlements.TryGetRequiredItems(LobbySelectionKind.Tool, 0, toolId, out var items))
+                return true;
+
+            var authority = MatchAuthorityRuntime.EnsureExists(NetworkBootstrap.Instance);
+            var check = authority.CheckPlayerEntitlementsAsync(this, items);
+            if (await Task.WhenAny(check, Task.Delay(3000)) != check
+                || await check != PlayerEntitlementStatus.NotOwned)
+                return true;
+
+            if (Object == null || !Object.IsValid || IsGameplayPlayer || ToolId != toolId
+                || selection != _toolSelectionSerial || ValidateOwnedRequest(requester) != LobbySelectionError.None)
+                return true;
+
+            _toolSelectionSerial++;
+            IsReady = false;
+            SetGameplayToolId(0);
+            SendSelectionResult(requester, LobbySelectionKind.Tool, toolId, LobbySelectionError.ToolEntitlementExpired);
+            return false;
+        }
+
+        [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
+        private async void RpcRequestReady(NetworkBool isReady, RpcInfo info = default)
         {
             if (!TryResolveOwnedRequester(info.Source, out var requester))
             {
@@ -1225,6 +1272,15 @@ namespace EchoProtocol.Networking
                 Debug.LogWarning($"[LobbyPlayerState] Rejected ready request: {requester} does not own this player object.");
                 return;
             }
+
+            int request = ++_readyRequestSerial;
+            int toolId = ToolId;
+            int selection = _toolSelectionSerial;
+            if (isReady && toolId != 0
+                && (!await RevalidateLobbyToolAsync(requester) || Object == null || !Object.IsValid
+                    || ValidateOwnedRequest(requester) != LobbySelectionError.None
+                    || request != _readyRequestSerial || ToolId != toolId || selection != _toolSelectionSerial))
+                return;
 
             IsReady = isReady;
             RuntimeLog.Log(
