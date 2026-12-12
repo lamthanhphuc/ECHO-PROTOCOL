@@ -93,7 +93,7 @@ public sealed class MatchResultService : IMatchResultService
                 return ResolveReplay(match.Result, payloadHash);
             }
 
-            if (request.UsedDebugCheats != true && MatchEligibility.ForResult(match, false) == MatchEligibility.Eligible &&
+            if (MatchEligibility.ReceivesRewards(MatchEligibility.ForResult(match, request.UsedDebugCheats ?? false)) &&
                 match.RewardPolicyVersion is "REWARD_V2" or "REWARD_V3" &&
                 (request.EvidenceVersion != 2 || request.Players.Any(player => player.EvidenceComplete != true)))
                 return Failure("Complete V2 reward evidence is required", ErrorCodes.MatchResultInvalidPayload);

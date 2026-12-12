@@ -14,6 +14,7 @@ public static class SalvageDailyCheckpoint
     internal static bool HasAssistedCheckpoint(SalvageCheckpoint? checkpoint) =>
         HasEvidence(checkpoint?.StateJson, "demoStartDay",
             value => value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int day) && day > 0) ||
+        HasEvidence(checkpoint?.StateJson, "demoAssistanceUsed", value => value.ValueKind == JsonValueKind.True) ||
         HasEvidence(checkpoint?.ResultJson, "usedDebugCheats", value => value.ValueKind == JsonValueKind.True);
 
     private static bool HasEvidence(string? json, string property, Func<JsonElement, bool> isMarked)

@@ -603,9 +603,10 @@ public sealed class RewardServiceTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ApprovedSalvagePaysOnlyUnassistedRunsAndReplayIsStable(bool debug)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task ApprovedSalvagePaysOnlyUnassistedRunsAndReplayIsStable(bool debug, bool checkpointAssisted)
     {
         await using var harness=await RewardHarness.CreateAsync();
         var match=await harness.Db.MatchAuthorityBindings.Include(m=>m.Result).ThenInclude(r=>r!.Players).Include(m=>m.Players).SingleAsync();
@@ -618,13 +619,20 @@ public sealed class RewardServiceTests
         var stored=match.Result!;stored.StartedAtUtc=match.StartedAtUtc.Value;stored.DurationSeconds=600;
         stored.EvidenceVersion=2;stored.SalvageCompletedLevels=2;stored.SalvageCompletedDays=6;stored.SalvageUsedDebugCheats=debug;
         foreach(var player in stored.Players){player.EvidenceComplete=true;player.ObjectiveActions=0;player.RescueActions=0;}
+        if (checkpointAssisted)
+            harness.Db.SalvageCheckpoints.Add(new SalvageCheckpoint
+            {
+                MatchId = harness.MatchId,
+                StateJson = """{"demoAssistanceUsed":true}"""
+            });
         await harness.Db.SaveChangesAsync();
         var first=await harness.Service.ProcessAsync(harness.MatchId);Assert.True(first.IsSuccess,first.Message);
         var replay=await harness.Service.ProcessAsync(harness.MatchId);Assert.True(replay.IsSuccess,replay.Message);Assert.True(replay.Data!.IsReplay);
         Assert.Equal(2,await harness.Db.MatchRewardGrants.CountAsync());
-        Assert.All(await harness.Db.Wallets.ToListAsync(), w => Assert.Equal(debug ? 100 : 180, w.Balance));
-        Assert.All(await harness.Db.PlayerProfiles.ToListAsync(), p => Assert.Equal(debug ? 0 : 200, p.ExperiencePoints));
-        Assert.Equal(debug ? "DEBUG_ASSISTED_V1" : "ELIGIBLE_V1",
+        bool assisted = debug || checkpointAssisted;
+        Assert.All(await harness.Db.Wallets.ToListAsync(), w => Assert.Equal(assisted ? 100 : 180, w.Balance));
+        Assert.All(await harness.Db.PlayerProfiles.ToListAsync(), p => Assert.Equal(assisted ? 0 : 200, p.ExperiencePoints));
+        Assert.Equal(assisted ? "DEBUG_ASSISTED_V1" : "ELIGIBLE_V1",
             await harness.Db.MatchResults.Select(result => result.Eligibility).SingleAsync());
     }
 

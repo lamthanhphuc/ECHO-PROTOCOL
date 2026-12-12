@@ -798,6 +798,11 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
                 ? "{\"policy\":\"SALVAGE_DAILY_V2\",\"creditsPerDay\":15,\"xpPerDay\":35,\"maximumCredits\":200,\"maximumXp\":500,\"minimumSecondsPerDay\":120}"
                 : "{\"policy\":\"SALVAGE_REWARD_V1\",\"creditsPerLevel\":40,\"xpPerLevel\":100,\"maximumPaidLevels\":5,\"minimumSecondsPerLevel\":180}";
         }
+        if (match.MatchPurpose == MatchEligibility.Production &&
+            _settings.AllowRewardedDemos && _settings.RewardedDemosUntilUtc is { } demoEnds &&
+            now < demoEnds.UtcDateTime)
+            MatchEligibility.AllowDemoRewards(match);
+
         match.Status = MatchAuthorityStatus.InMatch;
         match.StartedAtUtc ??= now;
         // Unity scene loading can pause host heartbeats; resume the normal lease on the next renewal.

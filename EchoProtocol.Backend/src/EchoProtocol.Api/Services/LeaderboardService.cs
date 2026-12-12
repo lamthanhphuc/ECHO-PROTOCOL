@@ -30,7 +30,7 @@ public sealed class LeaderboardService : ILeaderboardService
         // be assigned to a map/difficulty ranking safely.
         bool salvage = MatchContentCatalog.IsSalvage(mapId);
         string salvagePolicy = salvageDays ? SalvageDailyRewardPolicy.PolicyVersion : SalvageRewardPolicy.PolicyVersion;
-        var eligible = _db.MatchResults.AsNoTracking().Where(MatchEligibility.ForProductionResults).Where(result =>
+        var eligible = _db.MatchResults.AsNoTracking().Where(MatchEligibility.ForRankedResults).Where(result =>
             result.Match.MapId == mapId
             && result.Match.Difficulty == difficulty);
         // Salvage uses its own reward policy without changing its analytics policy.

@@ -77,9 +77,8 @@ public sealed class RewardService : IRewardService
             }
 
             var checkpoint = salvage ? _db.SalvageCheckpoints.Local.SingleOrDefault(x => x.MatchId == matchId) : null;
-            var eligibility = SalvageDailyCheckpoint.HasAssistedCheckpoint(checkpoint)
-                ? MatchEligibility.DebugAssisted : MatchEligibility.Read(result);
-            var nonRewarded = eligibility != MatchEligibility.Eligible;
+            var eligibility = MatchEligibility.Read(result, SalvageDailyCheckpoint.HasAssistedCheckpoint(checkpoint));
+            var nonRewarded = !MatchEligibility.ReceivesRewards(eligibility);
             var policy = _policy;
             IProgressionService progressionService = _progressionService;
             if(salvage)
