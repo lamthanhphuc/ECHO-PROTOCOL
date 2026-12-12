@@ -25,18 +25,25 @@ namespace EchoProtocol.Networking.Tests
         }
 
         [Test]
-        public void ReleaseCheatsRequireAnAuthenticatedHostInActiveGameplay()
+        public void ReleaseCheatsAreDisabledOrRequireAuthenticatedActiveGameplay()
         {
             const string networking = "Assets/_Project/Scripts/Networking/";
             var runtime = File.ReadAllText(networking + "Authority/MatchAuthorityRuntime.cs");
             int start = runtime.IndexOf("internal bool CanUseReleaseMatchCheats", StringComparison.Ordinal);
             Assert.That(start, Is.GreaterThanOrEqualTo(0));
             var release = runtime.Substring(start, runtime.IndexOf("#endif", start, StringComparison.Ordinal) - start);
-            StringAssert.Contains("HasStateAuthority && CanRequestReleaseMatchCheats", release);
-            StringAssert.Contains("!AuthSession.IsAuthenticated", release);
-            StringAssert.Contains("match.Status == NetworkMatchStatus.Running && match.IsGameplayReleased", release);
-            StringAssert.Contains("run.CanOpenDemoCommands && !run.IsFinished && !run.IsOpeningBlocked", release);
-            StringAssert.DoesNotContain("IsTestOnly", release);
+            if (release.Contains("CanUseReleaseMatchCheats => false;"))
+            {
+                StringAssert.Contains("CanRequestReleaseMatchCheats => false;", release);
+            }
+            else
+            {
+                StringAssert.Contains("HasStateAuthority && CanRequestReleaseMatchCheats", release);
+                StringAssert.Contains("!AuthSession.IsAuthenticated", release);
+                StringAssert.Contains("match.Status == NetworkMatchStatus.Running && match.IsGameplayReleased", release);
+                StringAssert.Contains("run.CanOpenDemoCommands && !run.IsFinished && !run.IsOpeningBlocked", release);
+                StringAssert.DoesNotContain("IsTestOnly", release);
+            }
             var life = File.ReadAllText(networking + "Player/NetworkPlayerLifeState.cs");
             StringAssert.IsMatch(
                 @"SetDebugTeamToolAuthoritative\(\s*int toolId\)\s*\{\s*#if !UNITY_EDITOR && !DEVELOPMENT_BUILD\s*if \(MatchAuthorityRuntime.Instance\?\.CanUseReleaseMatchCheats != true\) return;",

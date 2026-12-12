@@ -197,21 +197,50 @@ public sealed class AlienHuntSceneTests
             "Carried cans must stand upright.");
 
         bool foundBait = false;
-        var origin = mission.Actors[0].transform.position;
+        var agent = mission.Actors[0].Agent;
+        float navigationDeadline = Time.realtimeSinceStartup + 12f;
+        while ((!agent.enabled || !agent.isOnNavMesh) && Time.realtimeSinceStartup < navigationDeadline)
+            yield return null;
+        Assert.That(agent.enabled && agent.isOnNavMesh, Is.True, "The alien did not join the NavMesh.");
+        var origin = agent.transform.position;
+        var previewDrop = typeof(AlienHuntMission).GetMethod("TryDropPose",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        Assert.That(previewDrop, Is.Not.Null);
+        var dropArguments = new object[] { 27, player.transform, Vector3.zero, Quaternion.identity };
         var baitPath = new NavMeshPath();
-        for (int i = 0; i < 16; i++)
+        const float stoppingDistance = .65f;
+        const float eatingDistance = .85f;
+        float closestEatingDistance = float.PositiveInfinity;
+        for (int i = 0; i < 64; i++)
         {
-            float angle = i * Mathf.PI / 8f;
-            var point = origin + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * 2f;
-            if (!NavMesh.SamplePosition(point, out var hit, .4f, NavMesh.AllAreas) || Mathf.Abs(hit.position.y-origin.y) > .4f) continue;
-            if (!NavMesh.CalculatePath(origin, hit.position, NavMesh.AllAreas, baitPath) || baitPath.status != NavMeshPathStatus.PathComplete) continue;
+            float angle = (i % 16) * Mathf.PI / 8f;
+            float radius = 2f + i / 16;
+            var point = origin + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * radius;
+            if (!NavMesh.SamplePosition(point, out var hit, .6f, NavMesh.AllAreas)) continue;
             player.transform.position = hit.position;
-            player.transform.rotation = Quaternion.LookRotation(origin-hit.position);
-            foundBait = true; break;
+            player.transform.rotation = Quaternion.LookRotation(Vector3.ProjectOnPlane(origin - hit.position, Vector3.up));
+
+            // The ground snap may put the meat on a different surface from the player.
+            if (!(bool)previewDrop.Invoke(mission, dropArguments)) continue;
+            var baitPosition = (Vector3)dropArguments[2];
+            if (!agent.CalculatePath(baitPosition, baitPath) || baitPath.status != NavMeshPathStatus.PathComplete) continue;
+            var corners = baitPath.corners;
+            if (corners.Length == 0) continue;
+            var reachable = corners[corners.Length - 1] + Vector3.up * agent.baseOffset;
+            var offset = reachable - baitPosition;
+            float horizontalDistance = Vector3.ProjectOnPlane(offset, Vector3.up).magnitude + stoppingDistance;
+            float distanceAtStop = new Vector2(horizontalDistance, offset.y).magnitude;
+            closestEatingDistance = Mathf.Min(closestEatingDistance, distanceAtStop);
+            // A meat pivot can sit above the path. The alien must still be able to eat from its stopping distance.
+            if (distanceAtStop >= eatingDistance) continue;
+            foundBait = true;
+            break;
         }
-        Assert.That(foundBait, Is.True, "No same-floor reachable bait spot beside the alien.");
+        Assert.That(foundBait, Is.True,
+            $"No reachable bait spot beside the alien at {origin}. Closest distance at stop: {closestEatingDistance:F2} m.");
         Assert.That(mission.Act(actor, player.transform, -2, -1), Is.True);
         Assert.That(mission.Read(27).Stage, Is.EqualTo(2));
+        Assert.That(Vector3.Distance(mission.Read(27).Position, (Vector3)dropArguments[2]), Is.LessThan(.01f));
         mission.Actors[27].Present(mission.Read(27), false, .02f);
         Assert.That(heldMeatVisual.localPosition, Is.EqualTo(groundMeatPosition));
         Assert.That(Quaternion.Angle(heldMeatVisual.localRotation, groundMeatRotation), Is.LessThan(.01f));
