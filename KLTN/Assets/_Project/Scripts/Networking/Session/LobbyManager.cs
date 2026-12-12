@@ -337,7 +337,7 @@ namespace EchoProtocol.Networking
 
                 if (!await EnsureLobbyBindingAsync(runner, authority))
                 {
-                    ReportError("Cannot prepare backend authority for this lobby.");
+                    ReportError(authority.LastHostPreparationError ?? "Cannot prepare backend authority for this lobby.");
                     return;
                 }
                 if (!loading.IsCurrent(runner, loadingAttempt)) return;

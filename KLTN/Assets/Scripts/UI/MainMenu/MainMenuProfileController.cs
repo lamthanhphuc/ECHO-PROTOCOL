@@ -94,8 +94,11 @@ namespace EchoProtocol.UI.MainMenu
       CloseShop();
       CloseTopUp();
       CloseProfile();
-      UtilityBarStyle.MainMenu(GetComponentInParent<Canvas>()?.transform.Find("StorePanel") as RectTransform);
-      MainMenuLeaderboardController.Install(GetComponentInParent<Canvas>());
+      var canvas = GetComponentInParent<Canvas>();
+      var toolbar = canvas?.transform.Find("StorePanel") as RectTransform;
+      UtilityBarStyle.MainMenu(toolbar);
+      MainMenuLeaderboardController.Install(canvas);
+      EventGiftOverlay.Install(canvas, toolbar, webUrl, RefreshAfterEventGift);
       ShowPackageStatus("Loading credit packs…");
       RefreshPlayerProfile();
       RefreshPaymentCatalog();
@@ -629,6 +632,12 @@ namespace EchoProtocol.UI.MainMenu
       if (hasFocus && _started && AuthSession.IsAuthenticated) RefreshPlayerProfile();
     }
 
+    private void RefreshAfterEventGift()
+    {
+      if (_profileRefreshInProgress) _nextProfileRefreshAt = 0f;
+      else RefreshPlayerProfile();
+    }
+
     private void RefreshPlayerProfile()
     {
       if (_profileRefreshInProgress
@@ -763,7 +772,7 @@ namespace EchoProtocol.UI.MainMenu
 {
   // Shared profile presentation for Main Menu, Lobby and Store.
   [DisallowMultipleComponent]
-  public sealed class UtilityProfileOverlay : MonoBehaviour
+  public sealed partial class UtilityProfileOverlay : MonoBehaviour
   {
     public bool IsOpen => _root != null && _root.gameObject.activeInHierarchy;
     private RectTransform _root;
@@ -777,6 +786,7 @@ namespace EchoProtocol.UI.MainMenu
     private RectTransform _unlockOverlay, _unlockPanel;
     private CanvasGroup _profilePanelInput;
     private Button _unlockButton, _unlockClose;
+    private Button _walletHistory, _purchasedInventory;
     private TMP_Text _unlockTitle;
     private Text[] _statLabels;
     private Text[] _statValues;
@@ -853,7 +863,8 @@ namespace EchoProtocol.UI.MainMenu
       if (_root == null || !_root.gameObject.activeSelf) return;
       if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
       {
-        if (_unlockOverlay.gameObject.activeSelf) SetUnlocksOpen(false);
+        if (AccountRecordsOpen) BackFromAccountRecords();
+        else if (_unlockOverlay.gameObject.activeSelf) SetUnlocksOpen(false);
         else Close();
         return;
       }
@@ -865,6 +876,7 @@ namespace EchoProtocol.UI.MainMenu
     {
       if (_root == null) return;
       _requestVersion++;
+      CloseAccountRecords();
       SetUnlocksOpen(false);
       _root.gameObject.SetActive(false);
       foreach (var state in _locked)
@@ -965,6 +977,10 @@ namespace EchoProtocol.UI.MainMenu
       Decoration("PortraitTapeCorner", visuals != null ? visuals.agedTape : null, 213, 100, 115, 26, 17);
       Decoration("PortraitTapeBottom", visuals != null ? visuals.agedTape : null, 24, 441, 120, 25, 12);
       BuildUnlockPopup(bodyFont);
+      _walletHistory = SettingsMenuWidgets.Button("WalletHistory", _panel, 34, 622, 278, 32, "");
+      _walletHistory.onClick.AddListener(() => OpenAccountRecords(false));
+      _purchasedInventory = SettingsMenuWidgets.Button("PurchasedInventory", _panel, 34, 659, 278, 32, "");
+      _purchasedInventory.onClick.AddListener(() => OpenAccountRecords(true));
       Decoration("Fingerprint", visuals != null ? visuals.fingerprint : null, 1008, 507, 105, 160, 12);
       Decoration("SurveillancePhoto", visuals != null ? visuals.surveillanceStill : null, 1093, 524, 135, 115, 9);
       Decoration("PhotoTape", visuals != null ? visuals.agedTape : null, 1090, 514, 138, 23, 16);
@@ -1121,6 +1137,7 @@ namespace EchoProtocol.UI.MainMenu
       MenuViewportLayout.Fit(_panel, new Vector2(1280f, 760f), width, height);
       _unlockPanel.anchorMin = _unlockPanel.anchorMax = _panel.anchorMin;
       _unlockPanel.localScale = _panel.localScale;
+      FitAccountRecords(width, height);
       _screenSize = new Vector2Int(Screen.width, Screen.height);
       _safeArea = safe;
     }
@@ -1135,6 +1152,9 @@ namespace EchoProtocol.UI.MainMenu
         $"TOTAL EXPERIENCE  ·  {PlayerProfileSession.LifetimeExperiencePoints:N0} XP");
       _unlockTitle.text = GameLanguage.Choose("MỐC MỞ KHÓA", "LEVEL UNLOCKS");
       _unlockButton.GetComponentInChildren<TMP_Text>().text = _unlockTitle.text;
+      _walletHistory.GetComponentInChildren<TMP_Text>(true).text = GameLanguage.Choose("LỊCH SỬ CREDITS", "CREDIT HISTORY");
+      _purchasedInventory.GetComponentInChildren<TMP_Text>(true).text = GameLanguage.Choose("VẬT PHẨM ĐÃ MUA", "PURCHASED ITEMS");
+      if (AccountRecordsOpen) RenderAccountRecords();
       _unlockClose.GetComponentInChildren<TMP_Text>().text = GameLanguage.Choose("ĐÓNG", "CLOSE");
       var unlocks = PlayerProfileSession.LevelUnlocks;
       var rows = new System.Collections.Generic.List<string>();

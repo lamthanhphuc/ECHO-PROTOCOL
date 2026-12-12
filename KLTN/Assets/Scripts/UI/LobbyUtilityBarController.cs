@@ -1,4 +1,4 @@
-﻿using EchoProtocol.Auth;
+using EchoProtocol.Auth;
 using EchoProtocol.Profile;
 using EchoProtocol.UI.MainMenu;
 using TMPro;
@@ -65,6 +65,11 @@ namespace EchoProtocol.UI
             var canvas = GetComponentInParent<Canvas>();
             MainMenuLeaderboardController.Install(canvas,
                 transform.Find("LeaderboardButton")?.GetComponent<Button>());
+            EventGiftOverlay.Install(canvas, transform as RectTransform, webUrl,
+                () => AuthRuntime.EnsureExists()?.PlayerProfileService?.GetCurrentProfile(_ =>
+                {
+                    if (this != null) RefreshCredits();
+                }));
             if (creditsButton != null)
                 creditsButton.onClick.AddListener(OpenTopUp);
             if (_profileButton != null)

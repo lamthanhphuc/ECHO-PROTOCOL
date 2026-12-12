@@ -10,7 +10,7 @@ namespace EchoProtocol.UI
     {
         Gear, Microphone, Mouse, Audio, Keyboard, Monitor, Team, Interact, Run, Crouch,
         Flashlight, Inventory, Up, Down, Left, Right, Play, Exit, Dot, Pill, Shop, Web, Profile, Trophy, Radio, Warning, Age18, Credits,
-        OperatorHelmet, EquipmentCase, Paw
+        OperatorHelmet, EquipmentCase, Paw, Bell
     }
 
     /// <summary>Small vector icons, independent of installed fonts and texture resolution.</summary>
@@ -45,6 +45,14 @@ namespace EchoProtocol.UI
                 case SettingsIcon.Warning:
                     Stroke(50, 92, 6, 12, 6); Stroke(6, 12, 94, 12, 6); Stroke(94, 12, 50, 92, 6);
                     Stroke(50, 63, 50, 38, 7); Stroke(50, 26, 50, 22, 7); break;
+                case SettingsIcon.Bell:
+                    Arc(50, 55, 25, 0, 180, 6);
+                    Stroke(50, 80, 50, 88, 6);
+                    Stroke(25, 55, 25, 38, 6); Stroke(75, 55, 75, 38, 6);
+                    Stroke(25, 38, 17, 25, 6); Stroke(75, 38, 83, 25, 6);
+                    Stroke(17, 25, 83, 25, 6);
+                    Arc(50, 18, 10, 205, 335, 6);
+                    break;
                 case SettingsIcon.Gear:
                     Arc(50, 50, 28, 0, 360, 9);
                     for (int i = 0; i < 8; i++)
@@ -239,7 +247,9 @@ namespace EchoProtocol.UI
         public const float ButtonSize = 48f;
         public const float Gap = 8f;
         public const float CreditsWidth = 178f;
-        public const float ToolbarWidth = CreditsWidth + 4f * (ButtonSize + Gap);
+        private const float ButtonStride = ButtonSize + Gap;
+        internal const float InboxOffset = CreditsWidth + Gap;
+        public const float ToolbarWidth = CreditsWidth + 5f * ButtonStride;
         public const float RightMargin = 24f;
         public const float TopMargin = 20f;
         public const string WebsiteUrl = "https://web.3.1.238.6.sslip.io/";
@@ -272,9 +282,9 @@ namespace EchoProtocol.UI
         {
             if (root == null) return;
             Place(root.Find("CoinContainer") as RectTransform, 0f, CreditsWidth);
-            Place(root.Find("ProfileButton") as RectTransform, 186f, ButtonSize);
-            Place(root.Find("WebButton") as RectTransform, 298f, ButtonSize);
-            Place(root.Find("ShopButton") as RectTransform, 354f, ButtonSize);
+            Place(root.Find("ProfileButton") as RectTransform, InboxOffset + ButtonStride, ButtonSize);
+            Place(root.Find("WebButton") as RectTransform, InboxOffset + 3f * ButtonStride, ButtonSize);
+            Place(root.Find("ShopButton") as RectTransform, InboxOffset + 4f * ButtonStride, ButtonSize);
             Button(root.Find("ProfileButton")?.GetComponent<Button>(), SettingsIcon.Profile);
             Button(root.Find("ShopButton")?.GetComponent<Button>(), SettingsIcon.Shop);
             Button(root.Find("WebButton")?.GetComponent<Button>(), SettingsIcon.Web);
@@ -286,10 +296,10 @@ namespace EchoProtocol.UI
         {
             if (root == null) return;
             Place(root.Find("CreditsButton") as RectTransform, 0f, CreditsWidth);
-            EnsureButton(root, "ProfileButton", SettingsIcon.Profile, 186f);
-            EnsureButton(root, "LeaderboardButton", SettingsIcon.Trophy, 242f);
-            Place(root.Find("WebButton") as RectTransform, 298f, ButtonSize);
-            EnsureButton(root, "SettingsButton", SettingsIcon.Gear, 354f);
+            EnsureButton(root, "ProfileButton", SettingsIcon.Profile, InboxOffset + ButtonStride);
+            EnsureButton(root, "LeaderboardButton", SettingsIcon.Trophy, InboxOffset + 2f * ButtonStride);
+            Place(root.Find("WebButton") as RectTransform, InboxOffset + 3f * ButtonStride, ButtonSize);
+            EnsureButton(root, "SettingsButton", SettingsIcon.Gear, InboxOffset + 4f * ButtonStride);
             Button(root.Find("WebButton")?.GetComponent<Button>(), SettingsIcon.Web);
             Credits(root.Find("CreditsButton") as RectTransform);
             PositionAtSafeTopRight(root, ToolbarWidth);
@@ -406,7 +416,7 @@ namespace EchoProtocol.UI
                 tooltip.anchorMin = tooltip.anchorMax = new Vector2(0.5f, 0f);
                 tooltip.pivot = new Vector2(0.5f, 1f);
                 tooltip.anchoredPosition = new Vector2(0f, -9f);
-                tooltip.sizeDelta = new Vector2(132f, 31f);
+                tooltip.sizeDelta = new Vector2(icon == SettingsIcon.Bell ? 180f : 132f, 31f);
                 var image = tooltip.GetComponent<Image>();
                 image.color = new Color(0.035f, 0.047f, 0.051f, 0.97f);
                 image.raycastTarget = false;
@@ -590,6 +600,7 @@ namespace EchoProtocol.UI
                 SettingsIcon.Web => GameLanguage.Choose("TRANG WEB", "WEBSITE"),
                 SettingsIcon.Shop => GameLanguage.Choose("CỬA HÀNG", "SHOP"),
                 SettingsIcon.Gear => GameLanguage.Choose("CÀI ĐẶT", "SETTINGS"),
+                SettingsIcon.Bell => GameLanguage.Choose("THÔNG BÁO VÀ QUÀ", "ANNOUNCEMENTS AND GIFTS"),
                 _ => string.Empty
             };
         }

@@ -36,7 +36,8 @@ namespace EchoProtocol.UI
             || (_lobbyShop != null && _lobbyShop.gameObject.activeInHierarchy)
             || (_lobbyMenuCanvas != null
                 && (_lobbyMenuCanvas.GetComponent<MainMenu.MainMenuLeaderboardController>()?.IsOpen == true
-                    || _lobbyMenuCanvas.GetComponent<MainMenu.UtilityProfileOverlay>()?.IsOpen == true)));
+                    || _lobbyMenuCanvas.GetComponent<MainMenu.UtilityProfileOverlay>()?.IsOpen == true
+                    || _lobbyMenuCanvas.GetComponent<MainMenu.EventGiftOverlay>()?.IsOpen == true)));
 
         [System.Serializable]
         private sealed class ChatWordsEnvelope { public ChatWordsData data; }
