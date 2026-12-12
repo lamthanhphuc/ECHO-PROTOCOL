@@ -167,8 +167,14 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         await using var verify = scope.CreateDbContext();
         Assert.All(await verify.PlayerProfiles.ToListAsync(), x => { Assert.Equal(424, x.ExperiencePoints); Assert.Equal(2, x.Level); });
         Assert.All(await verify.MatchRewardGrants.ToListAsync(), x => Assert.Equal(320, x.CurrencyAmount));
-        var telemetry = await new EconomyAdminService(verify, new FixedTimeProvider(Now)).GetAsync(seed.HostId, default);
+        var telemetry = await new EconomyAdminService(verify, new FixedTimeProvider(Now))
+            .GetAsync(seed.HostId, default, includeRewardAudit: true);
         var json = JsonSerializer.SerializeToElement(telemetry.Data);
+        var audit = json.GetProperty("RewardAudit");
+        Assert.Equal(1, audit.GetProperty("Complete").GetInt32());
+        Assert.Equal(350, audit.GetProperty("Experience").GetInt64());
+        Assert.Equal(2, audit.GetProperty("XpSamples").GetInt32());
+        Assert.Equal(640, Assert.Single(audit.GetProperty("Groups").EnumerateArray()).GetProperty("Credits").GetInt64());
         var cohort = Assert.Single(json.GetProperty("RewardTelemetry").GetProperty("Cohorts").EnumerateArray());
         Assert.Equal(1, cohort.GetProperty("Matches").GetInt32());
         Assert.Equal(JsonValueKind.Null, cohort.GetProperty("SuggestedReferenceMinutes").ValueKind);
@@ -3291,7 +3297,8 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         public AppDbContext CreateDbContext() => new(_options);
 
         public async Task<MatchSeed> SeedMatchAsync(bool legacyBindings = false, bool testOnly = false,
-            string? mapId = null, string? rewardPolicyVersion = null)
+            string? mapId = null, string? rewardPolicyVersion = null, bool lobby = false, string difficulty = "NORMAL",
+            DateTime? startedAtUtc = null, string? matchPurpose = null)
         {
             var hostId = Guid.NewGuid();
             var playerId = Guid.NewGuid();
@@ -3321,7 +3328,7 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
                              "CreatedAtUtc", "UpdatedAtUtc", "StartedAtUtc", "MapId", "Difficulty", "MatchDataPolicy", "RewardPolicyVersion")
                         VALUES ({matchId}, {$"integration-{matchId:N}"}, {hostId}, {4}, {nameof(MatchAuthorityStatus.InMatch)},
                                 {DateTime.UtcNow.AddMinutes(10)}, {Now.AddMinutes(-3).UtcDateTime}, {Now.AddMinutes(-2).UtcDateTime},
-                                {Now.AddMinutes(-2).UtcDateTime}, {mapId}, 'NORMAL',
+                                {Now.AddMinutes(-2).UtcDateTime}, {mapId}, {difficulty},
                                 {(testOnly ? RemoteFixedBalanceContract.TestOnly : RemoteFixedBalanceContract.Standard)}, {rewardPolicyVersion})
                         """);
                 foreach (var binding in new[] { CreateBinding(matchId, hostId, 1), CreateBinding(matchId, playerId, 2) })
@@ -3343,7 +3350,7 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
                 HostUserId = hostId,
                 MaxPlayers = 4,
                 MapId = testOnly ? "SciFi" : mapId,
-                Difficulty = testOnly || mapId != null ? "NORMAL" : null,
+                Difficulty = testOnly || mapId != null ? difficulty : null,
                 ResolutionMode = testOnly ? "FIXED" : null,
                 BalanceSource = testOnly ? "REMOTE_FIXED" : null,
                 BalanceProtocolVersion = testOnly ? "RFB-1" : null,
@@ -3352,11 +3359,12 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
                     ? RemoteFixedBalanceContract.ComputeHash(RemoteFixedBalanceTests.ValidSnapshot)
                     : null,
                 MatchDataPolicy = testOnly ? RemoteFixedBalanceContract.TestOnly : RemoteFixedBalanceContract.Standard,
-                Status = MatchAuthorityStatus.InMatch,
+                MatchPurpose = matchPurpose,
+                Status = lobby ? MatchAuthorityStatus.Lobby : MatchAuthorityStatus.InMatch,
                 LeaseExpiresAtUtc = DateTime.UtcNow.AddMinutes(10),
                 CreatedAtUtc = Now.AddMinutes(-3).UtcDateTime,
                 UpdatedAtUtc = Now.AddMinutes(-2).UtcDateTime,
-                StartedAtUtc = Now.AddMinutes(-2).UtcDateTime,
+                StartedAtUtc = lobby ? null : startedAtUtc ?? Now.AddMinutes(-2).UtcDateTime,
                 Players =
                 [
                     CreateBinding(matchId, hostId, 1),
@@ -3367,9 +3375,11 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
             return new MatchSeed(matchId, hostId, playerId);
         }
 
-        public async Task<MatchSeed> SeedRewardMatchAsync(bool testOnly = false, string? mapId = null, bool legacyBindings = false)
+        public async Task<MatchSeed> SeedRewardMatchAsync(bool testOnly = false, string? mapId = null,
+            bool legacyBindings = false, string difficulty = "NORMAL", string? matchPurpose = null)
         {
-            var seed = await SeedMatchAsync(legacyBindings: legacyBindings, testOnly: testOnly, mapId: mapId);
+            var seed = await SeedMatchAsync(legacyBindings: legacyBindings, testOnly: testOnly, mapId: mapId,
+                difficulty: difficulty, matchPurpose: matchPurpose);
             await using var db = CreateDbContext();
             if (legacyBindings)
             {

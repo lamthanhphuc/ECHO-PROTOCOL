@@ -20,6 +20,8 @@ public sealed class InventoryItemResponse
     public Guid? WalletTransactionId { get; init; }
     public int? PricePaid { get; init; }
     public Guid? PaymentOrderId { get; init; }
+    public decimal? PaymentAmount { get; init; }
+    public string? PaymentCurrency { get; init; }
     public DateTime AcquiredAtUtc { get; init; }
     public DateTime? ExpiresAtUtc { get; init; }
     public bool IsUsable { get; init; }

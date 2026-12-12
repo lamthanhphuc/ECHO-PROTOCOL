@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace EchoProtocol.Api.Services;
 
-public sealed class AdminDashboardService(AppDbContext db)
+public sealed class AdminDashboardService(AppDbContext db, TimeProvider? clock = null)
 {
     internal static IQueryable<RoomSession> ActiveRooms(AppDbContext db, DateTime now) =>
         db.RoomSessions.AsNoTracking().Where(room => room.ClosedAtUtc == null
@@ -22,9 +22,13 @@ public sealed class AdminDashboardService(AppDbContext db)
                 && room.CurrentMatchId == match.MatchId && room.MatchPublished)));
     }
 
-    public async Task<AdminDashboardResponse> GetAsync(CancellationToken ct)
+    internal static IQueryable<MatchAuthorityBinding> WithoutResult(IQueryable<MatchAuthorityBinding> matches) =>
+        matches.Where(match => match.Status == MatchAuthorityStatus.Ended
+            && match.StartedAtUtc != null && match.Result == null);
+
+    public async Task<AdminDashboardResponse> GetAsync(CancellationToken ct, int? days = null)
     {
-        var now = DateTime.UtcNow;
+        var now = (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime;
         var activeRooms = ActiveRooms(db, now);
         var activeMatches = LiveMatches(db, now);
 
@@ -58,6 +62,25 @@ public sealed class AdminDashboardService(AppDbContext db)
                 jobs.Count(job => job.Status == "FAILED")))
             .SingleOrDefaultAsync(ct) ?? new AdminProfileProcessingSummary(0, 0, 0, 0);
         return new AdminDashboardResponse(now, onlinePlayers, activeRoomCount, activeMatchCount,
-            registeredPlayers, recentRooms, processing);
+            registeredPlayers, recentRooms, processing, days.HasValue ? await ActivityAsync(now, days.Value, ct) : null);
+    }
+
+    private async Task<AdminDashboardActivity> ActivityAsync(DateTime now, int days, CancellationToken ct)
+    {
+        var from = now.AddHours(7).Date.AddHours(-7).AddDays(1 - days);
+        var started = db.MatchAuthorityBindings.AsNoTracking()
+            .Where(match => match.StartedAtUtc >= from && match.StartedAtUtc <= now);
+        var counts = await started.GroupBy(_ => 1)
+            .Select(matches => new
+            {
+                Started = matches.Count(),
+                WithResult = matches.Count(match => match.Result != null),
+                MissingResult = matches.Count(match => match.Status == MatchAuthorityStatus.Ended && match.Result == null)
+            }).SingleOrDefaultAsync(ct);
+        var players = await db.MatchPlayerBindings.AsNoTracking()
+            .Where(player => (player.Participated || player.ResultPlayer != null)
+                && started.Any(match => match.MatchId == player.MatchId))
+            .Select(player => player.UserId).Distinct().CountAsync(ct);
+        return new(from, players, counts?.Started ?? 0, counts?.WithResult ?? 0, counts?.MissingResult ?? 0);
     }
 }

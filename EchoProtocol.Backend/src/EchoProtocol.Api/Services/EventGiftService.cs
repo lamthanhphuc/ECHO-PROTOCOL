@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Data;
 using EchoProtocol.Api.Common;
 using EchoProtocol.Api.Data;
 using EchoProtocol.Api.Entities;
@@ -18,17 +19,50 @@ public sealed record EventGiftView(Guid Id, string TitleVi, string TitleEn, int 
 
 public sealed record EventGiftReceipt(Guid ReceiptId, int Credits, bool AlreadyClaimed);
 
+public sealed record EventGiftCampaignTotals(int AccountsInPeriod, long CreditsInPeriod, long CreditsIssued);
+
+public sealed record AdminEventGiftReport(EventGiftView[] Gifts, int AccountsInPeriod,
+    IReadOnlyDictionary<Guid, EventGiftCampaignTotals> Campaigns);
+
 public sealed class EventGiftService(AppDbContext db, TimeProvider clock)
 {
     public const string NotOpen = "EVENT_GIFT_NOT_OPEN";
     public const string SoldOut = "EVENT_GIFT_SOLD_OUT";
     public const string Changed = "EVENT_GIFT_CHANGED";
 
-    public async Task<ServiceResult<EventGiftView[]>> GetAdminAsync(CancellationToken ct)
+    public async Task<ServiceResult<EventGiftView[]>> GetAdminAsync(CancellationToken ct) =>
+        ServiceResult<EventGiftView[]>.Success(await ReadAdminGiftsAsync(clock.GetUtcNow().UtcDateTime, ct));
+
+    public async Task<ServiceResult<AdminEventGiftReport>> GetAdminReportAsync(int days, CancellationToken ct)
     {
         var now = clock.GetUtcNow().UtcDateTime;
+        var from = ShopCatalogService.RentalDay(now).Start.AddDays(1 - days);
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        var gifts = await ReadAdminGiftsAsync(now, ct);
+        var receipts = db.WalletTransactions.AsNoTracking()
+            .Where(receipt => receipt.Type == WalletTransactionType.EVENT_GIFT && receipt.CreatedAtUtc <= now
+                && db.EventGifts.Any(gift => gift.Id == receipt.ReferenceId));
+        var accountsInPeriod = await receipts.Where(receipt => receipt.CreatedAtUtc >= from)
+            .Select(receipt => receipt.Wallet.UserId).Distinct().CountAsync(ct);
+        var campaigns = await receipts.GroupBy(receipt => receipt.ReferenceId)
+            .Select(group => new
+            {
+                Id = group.Key,
+                AccountsInPeriod = group.Where(receipt => receipt.CreatedAtUtc >= from)
+                    .Select(receipt => receipt.Wallet.UserId).Distinct().Count(),
+                CreditsInPeriod = group.Where(receipt => receipt.CreatedAtUtc >= from).Sum(receipt => (long)receipt.Amount),
+                CreditsIssued = group.Sum(receipt => (long)receipt.Amount)
+            })
+            .ToDictionaryAsync(row => row.Id,
+                row => new EventGiftCampaignTotals(row.AccountsInPeriod, row.CreditsInPeriod, row.CreditsIssued), ct);
+        await transaction.CommitAsync(ct);
+        return ServiceResult<AdminEventGiftReport>.Success(new(gifts, accountsInPeriod, campaigns));
+    }
+
+    private async Task<EventGiftView[]> ReadAdminGiftsAsync(DateTime now, CancellationToken ct)
+    {
         var gifts = await db.EventGifts.AsNoTracking().OrderByDescending(x => x.StartsAtUtc).ThenBy(x => x.Id).ToArrayAsync(ct);
-        return ServiceResult<EventGiftView[]>.Success(gifts.Select(x => View(x, now)).ToArray());
+        return gifts.Select(gift => View(gift, now)).ToArray();
     }
 
     public async Task<ServiceResult<EventGiftView[]>> GetPlayerAsync(Guid user, CancellationToken ct)

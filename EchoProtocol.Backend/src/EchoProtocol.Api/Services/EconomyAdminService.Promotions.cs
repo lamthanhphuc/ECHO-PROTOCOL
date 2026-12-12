@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using EchoProtocol.Api.Common;
 using EchoProtocol.Api.Entities;
+using EchoProtocol.Api.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace EchoProtocol.Api.Services;
@@ -16,15 +17,40 @@ public sealed partial class EconomyAdminService
         var items = await db.ShopItems.AsNoTracking()
             .Where(x => x.Category == ShopItemCategories.CharacterOutfit || x.Category == ShopItemCategories.PetSkin)
             .OrderBy(x => x.ItemName).Select(x => new { x.ItemId, x.ItemName, x.Price }).ToArrayAsync(ct);
-        var rows = await db.ShopPromotions.AsNoTracking().Include(x => x.ShopItem)
-            .OrderByDescending(x => x.StartsAtUtc).ToArrayAsync(ct);
-        var promotions = rows.Select(x => new
-        {
-            x.Id, x.ShopItemId, x.ShopItem.ItemName, x.Price, OriginalPrice = x.ShopItem.Price,
-            x.StartsAtUtc, x.EndsAtUtc, x.Version,
-            State = now >= x.EndsAtUtc ? "ENDED" : x.Price >= x.ShopItem.Price ? "UNAVAILABLE"
-                : now < x.StartsAtUtc ? "UPCOMING" : "OPEN"
-        });
+        var purchases = db.PurchaseTransactions.AsNoTracking().Where(purchase =>
+            purchase.Status == PurchaseTransactionStatus.COMPLETED && purchase.CreatedAtUtc <= now);
+        var attributed = purchases.Where(purchase => purchase.ShopPromotionId != null)
+            .GroupBy(purchase => purchase.ShopPromotionId)
+            .Select(group => new
+            {
+                Id = group.Key, Purchases = group.Count(),
+                CreditsPaid = group.Sum(purchase => (long)purchase.PriceAtPurchase),
+                CreditsDiscounted = group.Where(purchase => purchase.OriginalPriceAtPurchase > purchase.PriceAtPurchase)
+                    .Sum(purchase => (long?)purchase.OriginalPriceAtPurchase - purchase.PriceAtPurchase) ?? 0L
+            });
+        var promotions = await (
+            from offer in db.ShopPromotions.AsNoTracking()
+            join totals in attributed on (Guid?)offer.Id equals totals.Id into activity
+            from totals in activity.DefaultIfEmpty()
+            let observedEnd = offer.EndsAtUtc < now ? offer.EndsAtUtc : now
+            let baselineStart = offer.StartsAtUtc - (observedEnd - offer.StartsAtUtc)
+            orderby offer.StartsAtUtc descending, offer.Id
+            select new
+            {
+                offer.Id, offer.ShopItemId, offer.ShopItem.ItemName, offer.Price, OriginalPrice = offer.ShopItem.Price,
+                offer.StartsAtUtc, offer.EndsAtUtc, offer.Version,
+                State = now >= offer.EndsAtUtc ? "ENDED" : offer.Price >= offer.ShopItem.Price ? "UNAVAILABLE"
+                    : now < offer.StartsAtUtc ? "UPCOMING" : "OPEN",
+                PurchasesWithOffer = (int?)totals!.Purchases ?? 0,
+                CreditsPaid = (long?)totals!.CreditsPaid ?? 0L,
+                CreditsDiscounted = (long?)totals!.CreditsDiscounted ?? 0L,
+                PurchasesBefore = now <= offer.StartsAtUtc ? (int?)null : purchases.Count(purchase =>
+                    purchase.ShopItemId == offer.ShopItemId && purchase.CreatedAtUtc >= baselineStart
+                    && purchase.CreatedAtUtc < offer.StartsAtUtc),
+                PurchasesDuring = now <= offer.StartsAtUtc ? (int?)null : purchases.Count(purchase =>
+                    purchase.ShopItemId == offer.ShopItemId && purchase.CreatedAtUtc >= offer.StartsAtUtc
+                    && purchase.CreatedAtUtc < offer.EndsAtUtc)
+            }).ToArrayAsync(ct);
         return ServiceResult<object>.Success(new { items, promotions });
     }
 

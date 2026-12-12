@@ -21,13 +21,53 @@ public sealed record ReviewShopPrice([Required] bool? Approve, [Required, String
 
 public sealed partial class EconomyAdminService(AppDbContext db, TimeProvider clock)
 {
-    public async Task<ServiceResult<object>> GetAsync(Guid admin, CancellationToken ct)
+    public async Task<ServiceResult<object>> GetAsync(Guid admin, CancellationToken ct,
+        bool includeRewardAudit = false, bool includeItemUsage = false)
     {
         var now = clock.GetUtcNow().UtcDateTime;
         var (start, end) = ShopCatalogService.RentalDay(now);
-        var soldToday = await ShopCatalogService.DailyRentalPurchases(db, start, end)
-            .GroupBy(purchase => purchase.ShopItemId).Select(group => new { ItemId = group.Key, Count = group.Count() })
-            .ToDictionaryAsync(x => x.ItemId, x => x.Count, ct);
+        var rentalFrom = start.AddDays(-29);
+        var rentals = ShopCatalogService.DailyRentalPurchases(db, rentalFrom, end).AsNoTracking();
+        var rentalCounts = await rentals.GroupBy(purchase => purchase.ShopItemId)
+            .Select(group => new
+            {
+                ItemId = group.Key,
+                SoldToday = group.Count(purchase => purchase.CreatedAtUtc >= start),
+                CompletedLast30Days = group.Count(purchase => purchase.Status == PurchaseTransactionStatus.COMPLETED
+                    && purchase.CreatedAtUtc <= now),
+                CreditsSpent = group.Where(purchase => purchase.Status == PurchaseTransactionStatus.COMPLETED
+                    && purchase.CreatedAtUtc <= now).Sum(purchase => (long)purchase.PriceAtPurchase)
+            }).ToArrayAsync(ct);
+        var soldToday = rentalCounts.Where(row => row.SoldToday > 0).ToDictionary(row => row.ItemId, row => row.SoldToday);
+        var rentalsLast30Days = rentalCounts.Where(row => row.CompletedLast30Days > 0)
+            .ToDictionary(row => row.ItemId, row => row.CompletedLast30Days);
+        const int repeatWindowDays = 7;
+        var matureBy = now.AddDays(-repeatWindowDays);
+        var completedRentals = rentals.Where(purchase => purchase.Status == PurchaseTransactionStatus.COMPLETED
+            && purchase.CreatedAtUtc <= now);
+        var earlierRentals = db.PurchaseTransactions.AsNoTracking().Where(purchase => purchase.ExpiresAtUtc != null
+            && purchase.Status == PurchaseTransactionStatus.COMPLETED && purchase.CreatedAtUtc < rentalFrom);
+        var repeatCounts = await completedRentals.GroupBy(purchase => new { purchase.ShopItemId, purchase.UserId })
+            .Select(group => new { group.Key.ShopItemId, group.Key.UserId, FirstAt = group.Min(purchase => purchase.CreatedAtUtc) })
+            .Where(first => first.FirstAt <= matureBy && !earlierRentals.Any(purchase => purchase.ShopItemId == first.ShopItemId
+                && purchase.UserId == first.UserId))
+            .Select(first => new
+            {
+                first.ShopItemId,
+                Repeated = completedRentals.Any(purchase => purchase.ShopItemId == first.ShopItemId
+                    && purchase.UserId == first.UserId && purchase.CreatedAtUtc > first.FirstAt
+                    && purchase.CreatedAtUtc <= first.FirstAt.AddDays(repeatWindowDays))
+            })
+            .GroupBy(first => first.ShopItemId)
+            .Select(group => new { ItemId = group.Key, Observed = group.Count(), Repeated = group.Count(first => first.Repeated) })
+            .ToDictionaryAsync(row => row.ItemId, ct);
+        var rentalStats = rentalCounts.Where(row => row.CompletedLast30Days > 0).ToDictionary(row => row.ItemId,
+            row =>
+            {
+                var repeat = repeatCounts.GetValueOrDefault(row.ItemId);
+                return new { row.CreditsSpent, Observed = repeat?.Observed ?? 0, Repeated = repeat?.Repeated ?? 0 };
+            });
+
         var items = await db.ShopItems.AsNoTracking().OrderBy(x => x.ItemName).ThenBy(x => x.ItemId)
             .Select(x => new { x.ItemId, x.ItemName, x.Category, x.Price, x.RequiredLevel, x.IsActive, x.UpdatedAtUtc, x.SaleStartsAtUtc, x.SaleEndsAtUtc, x.DailyRentalLimit }).ToArrayAsync(ct);
         var availabilityHistory = await db.AdminModerationActions.AsNoTracking()
@@ -37,17 +77,34 @@ public sealed partial class EconomyAdminService(AppDbContext db, TimeProvider cl
             .ThenByDescending(x => x.ProposedAtUtc).Take(100).ToArrayAsync(ct);
         var recentBatches = await db.ShopSaleBatches.AsNoTracking().OrderByDescending(x => x.StartsAtUtc)
             .ThenBy(x => x.Id).Take(100).ToArrayAsync(ct);
-        var saleBatches = recentBatches.Select(x => new
+        var batchIds = recentBatches.Select(batch => batch.Id).ToArray();
+        var batchPurchases = await db.PurchaseTransactions.AsNoTracking()
+            .Where(purchase => purchase.ShopSaleBatchId != null && batchIds.Contains(purchase.ShopSaleBatchId.Value)
+                && purchase.Status == PurchaseTransactionStatus.COMPLETED && purchase.CreatedAtUtc <= now)
+            .GroupBy(purchase => purchase.ShopSaleBatchId!.Value)
+            .Select(group => new { BatchId = group.Key, Purchases = group.Count(),
+                CreditsCollected = group.Sum(purchase => (long)purchase.PriceAtPurchase) })
+            .ToDictionaryAsync(row => row.BatchId, ct);
+        var saleBatches = recentBatches.Select(batch =>
         {
-            x.Id, x.ShopItemId, x.StartsAtUtc, x.EndsAtUtc, x.EndedEarlyAtUtc, x.ReturnToRegularSale,
-            x.Quantity, x.SoldCount, State = x.StateAt(now)
+            var totals = batchPurchases.GetValueOrDefault(batch.Id);
+            return new
+            {
+                batch.Id, batch.ShopItemId, batch.StartsAtUtc, batch.EndsAtUtc, batch.EndedEarlyAtUtc, batch.ReturnToRegularSale,
+                batch.Quantity, batch.SoldCount, State = batch.StateAt(now),
+                Purchases = totals?.Purchases ?? 0, CreditsCollected = totals?.CreditsCollected ?? 0
+            };
         }).ToArray();
         var rewards = await db.RewardConfigurations.AsNoTracking()
             .SingleOrDefaultAsync(x => x.Id == RewardConfiguration.SharedId, ct)
             ?? new RewardConfiguration { PolicyKey = RewardPolicyV3.PolicyVersion };
-        return ServiceResult<object>.Success(new { items, proposals, availabilityHistory, saleBatches, ToolRentalSoldToday = soldToday, Rewards = rewards,
+        return ServiceResult<object>.Success(new { items, proposals, availabilityHistory, saleBatches,
+            ToolRentalSoldToday = soldToday, ToolRentalCountLast30Days = rentalsLast30Days,
+            ToolRentalStatsLast30Days = rentalStats, Rewards = rewards,
             RewardPolicy = rewards.PolicyKey, MaximumCurrencyPerMatch = rewards.Maximum,
-            RewardTelemetry = await RewardTelemetryAsync(ct), WalletTelemetry = await WalletTelemetryAsync(ct) });
+            RewardTelemetry = await RewardTelemetryAsync(ct), WalletTelemetry = await WalletTelemetryAsync(ct),
+            RewardAudit = includeRewardAudit ? await RewardAuditAsync(now, ct) : null,
+            ItemUsage = includeItemUsage ? await ItemUsageAsync(now, ct) : null });
     }
 
     private async Task<object> RewardTelemetryAsync(CancellationToken ct)

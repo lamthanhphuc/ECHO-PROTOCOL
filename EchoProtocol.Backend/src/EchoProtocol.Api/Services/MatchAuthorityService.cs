@@ -220,6 +220,8 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
             var offlineStart = disconnected > started ? disconnected : started;
             binding.GameplayDisconnectedMilliseconds = checked(binding.GameplayDisconnectedMilliseconds
                 + Math.Max(0L, (long)(now - offlineStart).TotalMilliseconds));
+            if (binding.Participated && disconnected >= started)
+                AddConnectionEvent(matchId, binding.UserId, MatchConnectionKind.PlayerReconnected, now);
         }
         binding.DisconnectedAtUtc = null;
         if (userBinding is null)
@@ -365,6 +367,12 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
             {
                 room.HostUserId = newHostUserId;
                 room.LeaseExpiresAtUtc = match.LeaseExpiresAtUtc;
+            }
+            if (!alreadyHost && match.Status == MatchAuthorityStatus.InMatch)
+            {
+                if (previousHost?.Participated == true)
+                    AddConnectionEvent(matchId, previousHost.UserId, MatchConnectionKind.PlayerDisconnected, now);
+                AddConnectionEvent(matchId, newHostUserId, MatchConnectionKind.HostTransferred, now);
             }
 
             await _db.SaveChangesAsync(cancellationToken);
@@ -846,6 +854,121 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
         CancellationToken cancellationToken) =>
         WithMatchLockAsync(matchId, () => MarkPlayerDisconnectedAsyncCore(hostUserId, matchId, fusionActorNumber, expectedUserId, cancellationToken), cancellationToken);
 
+    public Task<ServiceResult<bool>> RecordConnectionObservationAsync(Guid userId, Guid matchId,
+        MatchConnectionObservationRequest request, CancellationToken ct) => WithMatchLockAsync(matchId, async () =>
+    {
+        if (request.EventId == Guid.Empty || request.Kind is not (MatchConnectionKind.PlayerLeft
+            or MatchConnectionKind.HandoffSnapshotFailed or MatchConnectionKind.HandoffAuthorityRejected
+            or MatchConnectionKind.HandoffRestoreFailed))
+            return Failure<bool>("Invalid connection observation", ErrorCodes.ValidationError);
+
+        var roster = await _db.MatchPlayerBindings.AsNoTracking()
+            .Where(player => player.MatchId == matchId && player.UserId == userId && player.Participated
+                && player.KickedAtUtc == null && player.Match!.StartedAtUtc != null)
+            .Select(player => new { player.Match!.Status, player.Match.EndedAtUtc, player.Match.LeaseExpiresAtUtc, player.Match.HostUserId })
+            .SingleOrDefaultAsync(ct);
+        if (roster is null || request.Kind == MatchConnectionKind.HandoffSnapshotFailed && roster.HostUserId != userId)
+            return Failure<bool>("Only a participant of the started match can report observations", ErrorCodes.MatchAuthorityForbidden);
+
+        var observations = _db.MatchConnectionEvents.Where(item => item.MatchId == matchId && item.UserId == userId);
+        var previous = await observations.AsNoTracking().SingleOrDefaultAsync(item => item.EventId == request.EventId, ct);
+        if (previous != null)
+            return previous.Kind == request.Kind
+                ? ServiceResult<bool>.Success(true)
+                : Failure<bool>("Observation identifier was already used", ErrorCodes.MatchPlayerBindingConflict);
+
+        var now = UtcNow();
+        var lastRelevantTime = roster.Status == MatchAuthorityStatus.Ended ? roster.EndedAtUtc : roster.LeaseExpiresAtUtc;
+        if (lastRelevantTime == null || lastRelevantTime < now.AddMinutes(-5))
+            return Failure<bool>("Observation window has ended", ErrorCodes.MatchAlreadyEnded);
+
+        if (await observations.CountAsync(item => item.Kind == MatchConnectionKind.PlayerLeft
+            || item.Kind == MatchConnectionKind.HandoffSnapshotFailed || item.Kind == MatchConnectionKind.HandoffAuthorityRejected
+            || item.Kind == MatchConnectionKind.HandoffRestoreFailed, ct) >= 64)
+            return Failure<bool>("Too many observations for this participant", ErrorCodes.ValidationError);
+
+        AddConnectionEvent(matchId, userId, request.Kind.Value, now, request.EventId);
+        await _db.SaveChangesAsync(ct);
+        return ServiceResult<bool>.Success(true);
+    }, ct);
+
+    public Task<ServiceResult<bool>> RecordClientTimingAsync(Guid userId, Guid matchId,
+        MatchClientTimingRequest request, CancellationToken ct) => WithMatchLockAsync(matchId, async () =>
+    {
+        if (request.AttemptId == Guid.Empty || request.Kind is null || !Enum.IsDefined(request.Kind.Value)
+            || (request.Outcome == null ? request.DurationMilliseconds != null
+                : !Enum.IsDefined(request.Outcome.Value) || request.DurationMilliseconds is null or < 0 or > 900000))
+            return Failure<bool>("Invalid match timing", ErrorCodes.ValidationError);
+
+        var now = UtcNow();
+        var player = await _db.MatchPlayerBindings.AsNoTracking()
+            .Where(item => item.MatchId == matchId && item.UserId == userId && item.Participated
+                && item.Match!.StartedAtUtc != null)
+            .Select(item => new { item.KickedAtUtc, item.Match!.EndedAtUtc, item.Match.LeaseExpiresAtUtc })
+            .SingleOrDefaultAsync(ct);
+        if (player == null)
+            return Failure<bool>("Only a participant may report match timings", ErrorCodes.MatchAuthorityForbidden);
+
+        var timings = _db.MatchClientTimings.Where(item => item.MatchId == matchId && item.UserId == userId);
+        var row = await timings.SingleOrDefaultAsync(item => item.AttemptId == request.AttemptId, ct);
+        if (row != null && (row.Kind != request.Kind || row.FinishedAtUtc != null
+                && request.Outcome != null && (row.Outcome != request.Outcome || row.DurationMilliseconds != request.DurationMilliseconds)))
+            return Failure<bool>("Timing identifier was already used", ErrorCodes.MatchPlayerBindingConflict);
+        if (row?.FinishedAtUtc != null || row != null && request.Outcome == null)
+            return ServiceResult<bool>.Success(true);
+
+        if (player.KickedAtUtc != null || (player.EndedAtUtc ?? player.LeaseExpiresAtUtc) < now.AddMinutes(-5))
+            return Failure<bool>("The timing window has ended", ErrorCodes.MatchAlreadyEnded);
+
+        Guid? reconnectEvidence = null;
+        if (request.Kind == MatchClientTimingKind.Reconnect && request.Outcome == MatchClientTimingOutcome.Succeeded)
+        {
+            var earliest = now.AddMilliseconds(-request.DurationMilliseconds!.Value).AddSeconds(-30);
+            if (row?.StartedAtUtc is { } started && started.AddSeconds(-3) > earliest)
+                earliest = started.AddSeconds(-3);
+
+            reconnectEvidence = await _db.MatchConnectionEvents.AsNoTracking()
+                .Where(item => item.MatchId == matchId && item.UserId == userId
+                    && item.Kind == MatchConnectionKind.PlayerReconnected
+                    && item.RecordedAtUtc >= earliest && item.RecordedAtUtc <= now
+                    && !timings.Any(timing => timing.ReconnectEvidenceEventId == item.EventId))
+                .OrderByDescending(item => item.RecordedAtUtc).ThenBy(item => item.EventId)
+                .Select(item => (Guid?)item.EventId).FirstOrDefaultAsync(ct);
+            if (reconnectEvidence == null)
+                return Failure<bool>("The authority has not confirmed a reconnect for this timing", ErrorCodes.MatchAuthorityForbidden);
+        }
+
+        if (row == null)
+        {
+            if (await timings.CountAsync(ct) >= 128)
+                return Failure<bool>("Too many timings for this participant", ErrorCodes.ValidationError);
+
+            row = new MatchClientTiming
+            {
+                MatchId = matchId, UserId = userId, AttemptId = request.AttemptId, Kind = request.Kind.Value,
+                RecordedAtUtc = now, StartedAtUtc = request.Outcome == null ? now : null
+            };
+            _db.MatchClientTimings.Add(row);
+        }
+        if (request.Outcome != null)
+        {
+            row.FinishedAtUtc = now;
+            row.Outcome = request.Outcome;
+            row.DurationMilliseconds = request.DurationMilliseconds;
+            row.ReconnectEvidenceEventId = reconnectEvidence;
+        }
+        await _db.SaveChangesAsync(ct);
+        return ServiceResult<bool>.Success(true);
+    }, ct);
+
+    private void AddConnectionEvent(Guid matchId, Guid userId, MatchConnectionKind kind, DateTime now, Guid? eventId = null)
+    {
+        _db.MatchConnectionEvents.Add(new MatchConnectionEvent
+        {
+            MatchId = matchId, UserId = userId, EventId = eventId ?? Guid.NewGuid(), Kind = kind, RecordedAtUtc = now
+        });
+    }
+
     private async Task<ServiceResult<MatchPlayerBindingResponse>> MarkPlayerDisconnectedAsyncCore(
         Guid hostUserId,
         Guid matchId,
@@ -918,6 +1041,8 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
             // so the API response reports the committed disconnect state.
             player.DisconnectedAtUtc = now;
             player.LastSeenAtUtc = now;
+            _db.Entry(player).Property(item => item.DisconnectedAtUtc).OriginalValue = now;
+            _db.Entry(player).Property(item => item.LastSeenAtUtc).OriginalValue = now;
         }
         else
         {
@@ -925,9 +1050,10 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
             player.DisconnectedAtUtc = now;
             player.LastSeenAtUtc = now;
             if (match.Status == MatchAuthorityStatus.InMatch) player.HadGameplayDisconnect = true;
-            await _db.SaveChangesAsync(cancellationToken);
         }
 
+        if (match.Status == MatchAuthorityStatus.InMatch && player.Participated && player.KickedAtUtc is null)
+            AddConnectionEvent(matchId, player.UserId, MatchConnectionKind.PlayerDisconnected, now);
 
         if (match.Players.All(item => item.DisconnectedAtUtc.HasValue))
         {
@@ -935,9 +1061,9 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
             match.EndedAtUtc = now;
             match.UpdatedAtUtc = now;
             match.LeaseExpiresAtUtc = now;
-            await _db.SaveChangesAsync(cancellationToken);
         }
 
+        await _db.SaveChangesAsync(cancellationToken);
         return ServiceResult<MatchPlayerBindingResponse>.Success(Map(player), "Player marked disconnected");
     }
 

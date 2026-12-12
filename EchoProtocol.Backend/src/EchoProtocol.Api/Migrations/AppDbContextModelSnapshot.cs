@@ -915,6 +915,21 @@ namespace EchoProtocol.Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EchoProtocol.Api.Entities.GameActivityDay", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("ObservedOn")
+                        .HasColumnType("date");
+
+                    b.HasKey("UserId", "ObservedOn");
+
+                    b.HasIndex("ObservedOn");
+
+                    b.ToTable("GameActivityDays");
+                });
+
             modelBuilder.Entity("EchoProtocol.Api.Entities.GameAnnouncement", b =>
                 {
                     b.Property<Guid>("Id")
@@ -988,6 +1003,97 @@ namespace EchoProtocol.Api.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("GameAnnouncementReads");
+                });
+
+            modelBuilder.Entity("EchoProtocol.Api.Entities.GameClientQualityWindow", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("WindowId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("BuildId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("ClientFrames")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ClientMilliseconds")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("CreateFailures")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("HostFrames")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("HostMilliseconds")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("JoinAttempts")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("JoinFailures")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("MatchInterruptions")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("PingMilliseconds")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("PingSamples")
+                        .HasColumnType("integer");
+
+                    b.Property<int[]>("PingValues")
+                        .HasColumnType("integer[]");
+
+                    b.Property<int>("ReconnectFailures")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Version")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("UserId", "SessionId", "WindowId");
+
+                    b.HasIndex("RecordedAtUtc", "Version");
+
+                    b.HasIndex("UserId", "RecordedAtUtc");
+
+                    b.ToTable("GameClientQualityWindows");
+                });
+
+            modelBuilder.Entity("EchoProtocol.Api.Entities.GameClientSession", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("FirstSeenAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("LastSeenAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("ObservedMilliseconds")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("UserId", "SessionId");
+
+                    b.HasIndex("FirstSeenAtUtc");
+
+                    b.ToTable("GameClientSessions");
                 });
 
             modelBuilder.Entity("EchoProtocol.Api.Entities.InventoryItem", b =>
@@ -1160,6 +1266,77 @@ namespace EchoProtocol.Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EchoProtocol.Api.Entities.MatchClientTiming", b =>
+                {
+                    b.Property<Guid>("MatchId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AttemptId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("DurationMilliseconds")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("FinishedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<string>("Outcome")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<Guid?>("ReconnectEvidenceEventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("StartedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("MatchId", "UserId", "AttemptId");
+
+                    b.HasIndex("RecordedAtUtc", "Kind");
+
+                    b.HasIndex("MatchId", "UserId", "ReconnectEvidenceEventId")
+                        .IsUnique();
+
+                    b.ToTable("MatchClientTimings");
+                });
+
+            modelBuilder.Entity("EchoProtocol.Api.Entities.MatchConnectionEvent", b =>
+                {
+                    b.Property<Guid>("MatchId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("MatchId", "UserId", "EventId");
+
+                    b.HasIndex("MatchId", "RecordedAtUtc");
+
+                    b.ToTable("MatchConnectionEvents");
+                });
+
             modelBuilder.Entity("EchoProtocol.Api.Entities.MatchPlayerBinding", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1207,11 +1384,14 @@ namespace EchoProtocol.Api.Migrations
                     b.HasIndex("JoinProofId")
                         .IsUnique();
 
-                    b.HasIndex("UserId");
-
                     b.HasIndex("MatchId", "FusionActorNumber")
                         .IsUnique()
                         .HasFilter("\"DisconnectedAtUtc\" IS NULL");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("UserId", "MatchId")
+                        .HasFilter("\"Participated\"");
 
                     b.ToTable("MatchPlayerBindings", (string)null);
                 });
@@ -3811,6 +3991,15 @@ namespace EchoProtocol.Api.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("EchoProtocol.Api.Entities.GameActivityDay", b =>
+                {
+                    b.HasOne("EchoProtocol.Api.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("EchoProtocol.Api.Entities.GameAnnouncement", b =>
                 {
                     b.HasOne("EchoProtocol.Api.Entities.EventGift", null)
@@ -3827,6 +4016,24 @@ namespace EchoProtocol.Api.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("EchoProtocol.Api.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EchoProtocol.Api.Entities.GameClientQualityWindow", b =>
+                {
+                    b.HasOne("EchoProtocol.Api.Entities.GameClientSession", null)
+                        .WithMany()
+                        .HasForeignKey("UserId", "SessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EchoProtocol.Api.Entities.GameClientSession", b =>
+                {
                     b.HasOne("EchoProtocol.Api.Entities.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")
@@ -3879,6 +4086,24 @@ namespace EchoProtocol.Api.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("HostUser");
+                });
+
+            modelBuilder.Entity("EchoProtocol.Api.Entities.MatchClientTiming", b =>
+                {
+                    b.HasOne("EchoProtocol.Api.Entities.MatchAuthorityBinding", null)
+                        .WithMany()
+                        .HasForeignKey("MatchId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EchoProtocol.Api.Entities.MatchConnectionEvent", b =>
+                {
+                    b.HasOne("EchoProtocol.Api.Entities.MatchAuthorityBinding", null)
+                        .WithMany()
+                        .HasForeignKey("MatchId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("EchoProtocol.Api.Entities.MatchPlayerBinding", b =>

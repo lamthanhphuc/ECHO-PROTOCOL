@@ -37,6 +37,13 @@ internal static class MatchEligibility
         return ForResult(result.Match, false);
     }
 
+    internal static readonly Expression<Func<MatchAuthorityBinding, bool>> ForProductionBindings = match =>
+        (match.MatchPurpose == null || match.MatchPurpose == Production) &&
+        (match.MatchDataPolicy == RemoteFixedBalanceContract.Standard ||
+         (match.MapId == MatchContentCatalog.SalvageMap &&
+          (match.RewardPolicyVersion == SalvageRewardPolicy.PolicyVersion ||
+           match.RewardPolicyVersion == SalvageDailyRewardPolicy.PolicyVersion)));
+
     internal static readonly Expression<Func<MatchResult, bool>> ForProductionResults = result =>
         result.SalvageUsedDebugCheats != true &&
         (result.Eligibility == Eligible || result.Eligibility == null) &&

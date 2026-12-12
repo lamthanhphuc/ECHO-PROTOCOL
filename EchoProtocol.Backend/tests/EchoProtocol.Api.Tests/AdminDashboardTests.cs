@@ -90,4 +90,61 @@ public sealed class AdminDashboardTests
         Assert.Equal(result.ActiveMatches, livePage.TotalItems);
         Assert.Equal(matchId, Assert.Single(livePage.Items).MatchId);
     }
+
+    [Fact]
+    public async Task ActivityCountsStartedMatchesAndDistinctParticipantsWithinVietnamDay()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var now = new DateTime(2026, 12, 10, 19, 0, 0, DateTimeKind.Utc);
+        var startOfDay = now.AddHours(-2);
+        var host = Guid.NewGuid();
+        var guest = Guid.NewGuid();
+        db.Users.AddRange(
+            new User { Id = host, Username = "period-host", Email = "period-host@test.invalid", PasswordHash = "hash" },
+            new User { Id = guest, Username = "period-guest", Email = "period-guest@test.invalid", PasswordHash = "hash" });
+        var missing = Match("missing", startOfDay, MatchAuthorityStatus.Ended);
+        var complete = Match("complete", startOfDay.AddMinutes(5), MatchAuthorityStatus.Ended);
+        var live = Match("live", startOfDay.AddHours(1), MatchAuthorityStatus.InMatch);
+        db.MatchAuthorityBindings.AddRange(missing, complete, live,
+            Match("lobby", null, MatchAuthorityStatus.Ended),
+            Match("previous", startOfDay.AddSeconds(-1), MatchAuthorityStatus.Ended));
+        db.MatchPlayerBindings.AddRange(Participation(missing, host, 1, true),
+            Participation(complete, host, 1, true), Participation(live, guest, 1, false));
+        db.MatchResults.Add(new MatchResult
+        {
+            MatchId = complete.MatchId, SubmittedByUserId = host, Outcome = MatchOutcome.WIN,
+            StartedAtUtc = complete.StartedAtUtc!.Value, EndedAtUtc = now, SubmittedAtUtc = now,
+            DurationSeconds = 6900, ObjectiveCompletion = 1, PlayerCount = 1, PayloadHash = new('a', 64)
+        });
+        await db.SaveChangesAsync();
+
+        var dashboard = await new AdminDashboardService(db, new FixedClock(now)).GetAsync(default, days: 1);
+        Assert.Equal(new AdminDashboardActivity(startOfDay, 1, 3, 1, 1), dashboard.Activity);
+        var controller = new AdminController(new AdminQueryService(db), NullLogger<AdminController>.Instance);
+        var filtered = Assert.IsType<OkObjectResult>(await controller.MatchLogs(
+            new AdminMatchesQuery { MissingResultOnly = true, StartedFrom = new DateTime(2026, 12, 11) },
+            db, default));
+        var page = Assert.IsType<ApiResponse<AdminPagedResponse<AdminMatchResponse>>>(filtered.Value).Data!;
+        Assert.Equal(missing.MatchId, Assert.Single(page.Items).MatchId);
+
+        MatchAuthorityBinding Match(string room, DateTime? start, MatchAuthorityStatus status) => new()
+        {
+            MatchId = Guid.NewGuid(), HostUserId = host, MaxPlayers = 4, FusionSessionName = room, Status = status,
+            StartedAtUtc = start, CreatedAtUtc = start ?? now, UpdatedAtUtc = now, LeaseExpiresAtUtc = now.AddMinutes(1)
+        };
+
+        MatchPlayerBinding Participation(MatchAuthorityBinding match, Guid player, int actor, bool joined) => new()
+        {
+            Id = Guid.NewGuid(), MatchId = match.MatchId, UserId = player, FusionActorNumber = actor,
+            JoinProofId = Guid.NewGuid(), BoundAtUtc = match.CreatedAtUtc, LastSeenAtUtc = now, Participated = joined
+        };
+    }
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
 }

@@ -17,6 +17,10 @@ public class AppDbContext : DbContext
     public DbSet<RewardConfiguration> RewardConfigurations => Set<RewardConfiguration>();
     public DbSet<SalvageCheckpoint> SalvageCheckpoints => Set<SalvageCheckpoint>();
     public DbSet<User> Users => Set<User>();
+    public DbSet<GameActivityDay> GameActivityDays => Set<GameActivityDay>();
+    public DbSet<GameClientSession> GameClientSessions => Set<GameClientSession>();
+    public DbSet<GameClientQualityWindow> GameClientQualityWindows => Set<GameClientQualityWindow>();
+    public DbSet<MatchClientTiming> MatchClientTimings => Set<MatchClientTiming>();
     public DbSet<RefreshSession> RefreshSessions => Set<RefreshSession>();
     public DbSet<PlayerProfile> PlayerProfiles => Set<PlayerProfile>();
     public DbSet<AdminExperienceGrant> AdminExperienceGrants => Set<AdminExperienceGrant>();
@@ -29,6 +33,7 @@ public class AppDbContext : DbContext
     public DbSet<AdminModerationAction> AdminModerationActions => Set<AdminModerationAction>();
     public DbSet<ChatWordPolicy> ChatWordPolicies => Set<ChatWordPolicy>();
     public DbSet<MatchPlayerBinding> MatchPlayerBindings => Set<MatchPlayerBinding>();
+    public DbSet<MatchConnectionEvent> MatchConnectionEvents => Set<MatchConnectionEvent>();
     public DbSet<MatchResult> MatchResults => Set<MatchResult>();
     public DbSet<MatchResultPlayer> MatchResultPlayers => Set<MatchResultPlayer>();
     public DbSet<MatchRewardGrant> MatchRewardGrants => Set<MatchRewardGrant>();
@@ -68,6 +73,36 @@ public class AppDbContext : DbContext
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<GameClientSession>(entity =>
+        {
+            entity.HasKey(item => new { item.UserId, item.SessionId });
+            entity.HasIndex(item => item.FirstSeenAtUtc);
+            entity.HasOne<User>().WithMany().HasForeignKey(item => item.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<GameClientQualityWindow>(entity =>
+        {
+            entity.HasKey(item => new { item.UserId, item.SessionId, item.WindowId });
+            entity.HasIndex(item => new { item.UserId, item.RecordedAtUtc });
+            entity.HasIndex(item => new { item.RecordedAtUtc, item.Version });
+            entity.Property(item => item.Version).HasMaxLength(32);
+            entity.HasOne<GameClientSession>().WithMany().HasForeignKey(item => new { item.UserId, item.SessionId })
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<MatchClientTiming>(entity =>
+        {
+            entity.HasKey(item => new { item.MatchId, item.UserId, item.AttemptId });
+            entity.HasIndex(item => new { item.RecordedAtUtc, item.Kind });
+            entity.HasIndex(item => new { item.MatchId, item.UserId, item.ReconnectEvidenceEventId }).IsUnique();
+            entity.Property(item => item.Kind).HasConversion<string>().HasMaxLength(24);
+            entity.Property(item => item.Outcome).HasConversion<string>().HasMaxLength(24);
+            entity.HasOne<MatchAuthorityBinding>().WithMany().HasForeignKey(item => item.MatchId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<GameActivityDay>(entity =>
+        {
+            entity.HasKey(item => new { item.UserId, item.ObservedOn });
+            entity.HasIndex(item => item.ObservedOn);
+            entity.HasOne<User>().WithMany().HasForeignKey(item => item.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
         modelBuilder.Entity<ProgressionCosmeticGrant>(entity =>
         {
             entity.HasKey(g => new { g.UserId, g.RewardKey });
@@ -484,6 +519,8 @@ public class AppDbContext : DbContext
                 .IsUnique()
                 .HasFilter("\"DisconnectedAtUtc\" IS NULL");
             entity.HasIndex(e => e.JoinProofId).IsUnique();
+            entity.HasIndex(e => e.UserId);
+            entity.HasIndex(e => new { e.UserId, e.MatchId }).HasFilter("\"Participated\"");
             entity.HasOne(e => e.Match)
                 .WithMany(e => e.Players)
                 .HasForeignKey(e => e.MatchId)
@@ -501,6 +538,15 @@ public class AppDbContext : DbContext
             entity.HasIndex(x=>new {x.OwnerId,x.SavedAtUtc});
             entity.HasOne<MatchAuthorityBinding>().WithOne().HasForeignKey<SalvageCheckpoint>(x=>x.MatchId).OnDelete(DeleteBehavior.Restrict);
         });
+        modelBuilder.Entity<MatchConnectionEvent>(entity =>
+        {
+            entity.HasKey(item => new { item.MatchId, item.UserId, item.EventId });
+            entity.Property(item => item.Kind).HasConversion<string>().HasMaxLength(32);
+            entity.HasIndex(item => new { item.MatchId, item.RecordedAtUtc });
+            entity.HasOne<MatchAuthorityBinding>().WithMany().HasForeignKey(item => item.MatchId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
         modelBuilder.Entity<MatchResult>(entity =>
         {
             entity.ToTable(t =>

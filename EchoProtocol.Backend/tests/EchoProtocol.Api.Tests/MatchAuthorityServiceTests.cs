@@ -1028,6 +1028,40 @@ public sealed class MatchAuthorityServiceTests
         Assert.True((await service.BindPlayerAsync(hostId, matchId,
             new BindMatchPlayerRequest { FusionActorNumber = 2, JoinProof = reconnectProof.Data!.Proof }, CancellationToken.None)).IsSuccess);
         Assert.Equal(45_000, boundPlayer.GameplayDisconnectedMilliseconds);
+        Assert.Equal(new[] { MatchConnectionKind.PlayerDisconnected, MatchConnectionKind.PlayerReconnected },
+            (await db.MatchConnectionEvents.Where(item => item.UserId == playerId).Select(item => item.Kind).ToArrayAsync()).Order());
+    }
+
+    [Fact]
+    public async Task ConnectionObservationsRequireParticipationAndKeepClientAndAuthorityEvidenceSeparate()
+    {
+        await using var db = CreateDb();
+        var service = CreateService(db);
+        var host = Guid.NewGuid();
+        var client = Guid.NewGuid();
+        const string room = "connection-observation";
+        var created = await service.CreateAsync(host,
+            new CreateMatchAuthorityRequest { FusionSessionName = room, MaxPlayers = 4 }, default);
+        var matchId = created.Data!.MatchId;
+        await BindAsync(service, host, host, matchId, room, 1);
+        await BindAsync(service, host, client, matchId, room, 2);
+        var choice = new MatchConnectionObservationRequest(Guid.NewGuid(), MatchConnectionKind.PlayerLeft);
+        Assert.False((await service.RecordConnectionObservationAsync(client, matchId, choice, default)).IsSuccess);
+        Assert.True((await service.StartAsync(host, matchId, default)).IsSuccess);
+        Assert.False((await service.RecordConnectionObservationAsync(Guid.NewGuid(), matchId, choice, default)).IsSuccess);
+        Assert.False((await service.RecordConnectionObservationAsync(client, matchId,
+            choice with { Kind = MatchConnectionKind.PlayerReconnected }, default)).IsSuccess);
+        Assert.True((await service.RecordConnectionObservationAsync(client, matchId, choice, default)).IsSuccess);
+        Assert.True((await service.RecordConnectionObservationAsync(client, matchId, choice, default)).IsSuccess);
+        Assert.False((await service.RecordConnectionObservationAsync(client, matchId,
+            choice with { Kind = MatchConnectionKind.HandoffRestoreFailed }, default)).IsSuccess);
+        Assert.False((await service.RecordConnectionObservationAsync(client, matchId,
+            new MatchConnectionObservationRequest(Guid.NewGuid(), MatchConnectionKind.HandoffSnapshotFailed), default)).IsSuccess);
+        Assert.True((await service.RecordConnectionObservationAsync(host, matchId,
+            new MatchConnectionObservationRequest(Guid.NewGuid(), MatchConnectionKind.HandoffSnapshotFailed), default)).IsSuccess);
+        Assert.Equal(2, await db.MatchConnectionEvents.CountAsync());
+        Assert.All(await db.MatchPlayerBindings.ToArrayAsync(), item => Assert.Null(item.DisconnectedAtUtc));
+        Assert.Equal(host, (await db.MatchAuthorityBindings.SingleAsync()).HostUserId);
     }
 
     [Fact]
@@ -1365,6 +1399,9 @@ public sealed class MatchAuthorityServiceTests
         Assert.Equal(nextHostId, takeover.Data!.HostUserId);
         Assert.Contains(takeover.Data.Players, player => player.UserId == hostId && player.Disconnected);
         Assert.Contains(takeover.Data.Players, player => player.UserId == nextHostId && !player.Disconnected);
+        var timeline = await db.MatchConnectionEvents.ToArrayAsync();
+        Assert.Contains(timeline, entry => entry.UserId == hostId && entry.Kind == MatchConnectionKind.PlayerDisconnected);
+        Assert.Contains(timeline, entry => entry.UserId == nextHostId && entry.Kind == MatchConnectionKind.HostTransferred);
         Assert.Equal(
             Now.UtcDateTime.AddSeconds(45),
             takeover.Data.LeaseExpiresAtUtc);

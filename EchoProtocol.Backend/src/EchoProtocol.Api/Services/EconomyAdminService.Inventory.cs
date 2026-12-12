@@ -12,6 +12,22 @@ public sealed record ChangeInventoryGrant(Guid ItemId, bool Grant,
 
 public sealed partial class EconomyAdminService
 {
+    private async Task<object> ItemUsageAsync(DateTime now, CancellationToken ct)
+    {
+        // GetCurrentAsync exposes four cosmetic slots and the single team-tool slot.
+        string[] slots = [LoadoutService.CharacterSlot, ShopItemCategories.CharacterOutfit,
+            ShopItemCategories.Pet, ShopItemCategories.PetSkin, "TEAM_TOOL_1"];
+        return await db.InventoryItems.AsNoTracking()
+            .Where(item => item.User.Role == UserRole.PLAYER && (item.ExpiresAtUtc == null || item.ExpiresAtUtc > now))
+            .GroupBy(item => item.ShopItemId)
+            .Select(group => new
+            {
+                ItemId = group.Key, Holders = group.Count(),
+                Equipped = group.Count(item => item.LoadoutItems.Any(loadout => slots.Contains(loadout.SlotId)))
+            })
+            .ToDictionaryAsync(row => row.ItemId, row => new { row.Holders, row.Equipped }, ct);
+    }
+
     public async Task<ServiceResult<object>> GetUserInventoryAsync(Guid user, CancellationToken ct)
     {
         if (!await db.Users.AnyAsync(x => x.Id == user, ct))

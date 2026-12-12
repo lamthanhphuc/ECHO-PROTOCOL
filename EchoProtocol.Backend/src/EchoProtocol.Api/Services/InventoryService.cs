@@ -1,6 +1,7 @@
 using EchoProtocol.Api.Common;
 using EchoProtocol.Api.Data;
 using EchoProtocol.Api.DTOs.Inventory;
+using EchoProtocol.Api.Enums;
 using EchoProtocol.Api.Services.Interfaces;
 using Microsoft.EntityFrameworkCore;
 
@@ -23,11 +24,17 @@ public sealed class InventoryService : IInventoryService
         CancellationToken cancellationToken = default)
     {
         var now = _clock.GetUtcNow().UtcDateTime;
-        var items = await _db.InventoryItems.AsNoTracking()
-            .Where(inventory => inventory.UserId == userId)
-            .OrderBy(inventory => inventory.AcquiredAtUtc)
-            .ThenBy(inventory => inventory.InventoryItemId)
-            .Select(inventory => new InventoryItemResponse
+        var items = await (
+            from inventory in _db.InventoryItems.AsNoTracking()
+            where inventory.UserId == userId
+            orderby inventory.AcquiredAtUtc, inventory.InventoryItemId
+            let paymentOrderId = _db.PaymentFulfillments
+                .Where(payment => payment.InventoryItemId == inventory.InventoryItemId && payment.PaymentOrder.UserId == userId)
+                .OrderBy(payment => payment.CompletedAtUtc).ThenBy(payment => payment.PaymentOrderId)
+                .Select(payment => (Guid?)payment.PaymentOrderId).FirstOrDefault()
+            join order in _db.PaymentOrders on paymentOrderId equals (Guid?)order.PaymentOrderId into orders
+            from payment in orders.DefaultIfEmpty()
+            select new InventoryItemResponse
             {
                 InventoryItemId = inventory.InventoryItemId,
                 ItemId = inventory.ShopItemId,
@@ -38,8 +45,9 @@ public sealed class InventoryService : IInventoryService
                 PurchaseId = inventory.PurchaseId,
                 WalletTransactionId = inventory.PurchaseTransaction == null ? null : inventory.PurchaseTransaction.WalletTransactionId,
                 PricePaid = inventory.PurchaseTransaction == null ? null : inventory.PurchaseTransaction.PriceAtPurchase,
-                PaymentOrderId = _db.PaymentFulfillments.Where(x => x.InventoryItemId == inventory.InventoryItemId && x.PaymentOrder.UserId == userId)
-                    .Select(x => (Guid?)x.PaymentOrderId).FirstOrDefault(),
+                PaymentOrderId = paymentOrderId,
+                PaymentAmount = payment != null && inventory.Source == InventoryAcquisitionSource.PAYMENT ? payment.Amount : null,
+                PaymentCurrency = payment != null && inventory.Source == InventoryAcquisitionSource.PAYMENT ? payment.Currency : null,
                 ExpiresAtUtc = inventory.ExpiresAtUtc,
                 IsUsable = inventory.ExpiresAtUtc == null || inventory.ExpiresAtUtc > now,
                 AcquiredAtUtc = inventory.AcquiredAtUtc

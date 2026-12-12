@@ -83,6 +83,17 @@ public sealed class MatchAuthorityController : ControllerBase
         Respond(await _service.TakeoverAsync(
             UserId(), matchId, request, cancellationToken));
 
+    [HttpPost("{matchId:guid}/connection-observations")]
+    public async Task<IActionResult> ObserveConnection(Guid matchId,
+        [FromBody] MatchConnectionObservationRequest request,
+        [FromServices] MatchAuthorityService authority, CancellationToken cancellationToken) =>
+        Respond(await authority.RecordConnectionObservationAsync(UserId(), matchId, request, cancellationToken));
+
+    [HttpPost("{matchId:guid}/client-timings")]
+    public async Task<IActionResult> ReportClientTiming(Guid matchId, [FromBody] MatchClientTimingRequest request,
+        [FromServices] MatchAuthorityService authority, CancellationToken cancellationToken) =>
+        Respond(await authority.RecordClientTimingAsync(UserId(), matchId, request, cancellationToken));
+
     [HttpPost("{matchId:guid}/authority/relinquish")]
     public async Task<IActionResult> Relinquish(
         Guid matchId,

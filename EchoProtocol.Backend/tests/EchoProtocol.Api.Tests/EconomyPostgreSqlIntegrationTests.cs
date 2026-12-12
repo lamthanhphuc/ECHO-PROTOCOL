@@ -220,18 +220,30 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         var credited = Order(seed.PlayerId, "finance-credited", 20000, 500, PaymentOrderStatus.PAID);
         var pending = Order(seed.HostId, "finance-paid", 30000, 750, PaymentOrderStatus.PAID);
         var unpaid = Order(seed.PlayerId, "finance-unpaid", 50000, 1000, PaymentOrderStatus.PENDING_PAYMENT);
+        unpaid.CreatedAtUtc = paidAt;
+        var failed = Order(seed.PlayerId, "finance-failed", 20000, 500, PaymentOrderStatus.FAILED);
+        failed.CreatedAtUtc = paidAt;
+        var from = now.AddHours(7).Date.AddDays(-6).AddHours(-7);
+        var beforeRange = Order(seed.PlayerId, "finance-before-range", 40000, 900, PaymentOrderStatus.PAID);
+        beforeRange.PaidAtUtc = from.AddSeconds(-1);
         var item = new ShopItem { ItemId = Guid.NewGuid(), ItemName = "Shop report item", Category = "CHARACTER",
             Price = 25, RequiredLevel = 1, IsActive = true, CreatedAtUtc = paidAt, UpdatedAtUtc = paidAt };
-        db.PaymentOrders.AddRange(credited, pending, unpaid);
+        db.PaymentOrders.AddRange(credited, pending, unpaid, failed, beforeRange);
         db.ShopItems.Add(item);
         await db.SaveChangesAsync();
         var clock = new FixedTimeProvider(Now);
-        var grant = await new PaymentFulfillmentService(db, Options.Create(new PaymentCatalogSettings()), clock)
-            .FulfillAsync(credited.PaymentOrderId);
+        var fulfillment = new PaymentFulfillmentService(db, Options.Create(new PaymentCatalogSettings()), clock);
+        var grant = await fulfillment.FulfillAsync(credited.PaymentOrderId);
         Assert.True(grant.IsSuccess, grant.Message);
+        Assert.True((await fulfillment.FulfillAsync(credited.PaymentOrderId)).IsSuccess);
         var purchase = await new PurchaseService(db, clock).PurchaseAsync(seed.HostId,
             new PurchaseRequest { ItemId = item.ItemId, IdempotencyKey = "finance-purchase", ExpectedPrice = 25 });
         Assert.True(purchase.IsSuccess, purchase.Message);
+        var rejectedPurchase = await new PurchaseService(db, clock).PurchaseAsync(seed.PlayerId,
+            new PurchaseRequest { ItemId = item.ItemId, IdempotencyKey = "finance-wrong-price", ExpectedPrice = 24 });
+        Assert.False(rejectedPurchase.IsSuccess);
+        item.Price = 100;
+        item.IsActive = false;
         var playerWallet = await db.Wallets.SingleAsync(wallet => wallet.UserId == seed.PlayerId);
         db.WalletTransactions.Add(new WalletTransaction {
             Id = Guid.NewGuid(), WalletId = playerWallet.Id, Type = WalletTransactionType.EVENT_GIFT,
@@ -252,14 +264,450 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         var detail = await query.GetPaymentAsync(pending.PaymentOrderId);
         Assert.Equal(750, detail.Data!.Order.WalletCreditAmount);
 
-        var report = JsonSerializer.SerializeToElement(await AdminFinanceReport.GetAsync(db, now, 7, null, default));
+        var report = JsonSerializer.SerializeToElement(await AdminFinanceReport.GetAsync(db, now, 7, null, default, details: true));
+        Assert.Equal(from, report.GetProperty("FromUtc").GetDateTime());
         var total = Assert.Single(report.GetProperty("paidTotals").EnumerateArray());
         Assert.Equal(50000m, total.GetProperty("Amount").GetDecimal());
+        Assert.Equal(2, total.GetProperty("Orders").GetInt32());
         Assert.Equal(500, report.GetProperty("creditsAdded").GetInt64());
         Assert.Equal(25, report.GetProperty("creditsSpent").GetInt64());
         Assert.Equal(1, report.GetProperty("awaitingCreditsCount").GetInt32());
         Assert.Equal(seed.PlayerId, Assert.Single(report.GetProperty("withoutPurchase").EnumerateArray()).GetProperty("UserId").GetGuid());
-        Assert.Equal(item.ItemId, Assert.Single(report.GetProperty("topItems").EnumerateArray()).GetProperty("ItemId").GetGuid());
+        var topItem = Assert.Single(report.GetProperty("topItems").EnumerateArray());
+        Assert.Equal(item.ItemId, topItem.GetProperty("ItemId").GetGuid());
+        Assert.Equal("CHARACTER", topItem.GetProperty("Category").GetString());
+        Assert.Equal(25, topItem.GetProperty("CreditsSpent").GetInt64());
+        var detailReport = report.GetProperty("detail");
+        var creditTime = detailReport.GetProperty("creditPostingTime");
+        Assert.Equal(1, creditTime.GetProperty("Samples").GetInt32());
+        Assert.Equal(60d, creditTime.GetProperty("AverageSeconds").GetDouble());
+        var paymentSuccess = detailReport.GetProperty("paymentSuccess");
+        Assert.Equal(0, paymentSuccess.GetProperty("Successful").GetInt32());
+        Assert.Equal(1, paymentSuccess.GetProperty("Resolved").GetInt32());
+        var day = Assert.Single(detailReport.GetProperty("paidByDay").EnumerateArray());
+        Assert.Equal(now.AddHours(7).Date, day.GetProperty("Day").GetDateTime().Date);
+        Assert.Equal(50000m, day.GetProperty("Amount").GetDecimal());
+        Assert.Equal(new[] { "FAILED", "PENDING_PAYMENT" },
+            detailReport.GetProperty("paymentStatuses").EnumerateArray().Select(row => row.GetProperty("Status").GetString()!).Order().ToArray());
+        var wallet = detailReport.GetProperty("walletByDay").EnumerateArray().ToArray();
+        Assert.Equal(540, wallet.Sum(row => row.GetProperty("Inflow").GetInt64()));
+        Assert.Equal(25, wallet.Sum(row => row.GetProperty("Outflow").GetInt64()));
+        Assert.Equal(await db.Wallets.SumAsync(row => (long)row.Balance), detailReport.GetProperty("walletBalance").GetInt64());
+
+        var empty = JsonSerializer.SerializeToElement(await AdminFinanceReport.GetAsync(db, now, 7, Guid.NewGuid(), default, details: true));
+        Assert.Empty(empty.GetProperty("paidTotals").EnumerateArray());
+        Assert.Equal(0, empty.GetProperty("purchaseCount").GetInt32());
+        Assert.Empty(empty.GetProperty("detail").GetProperty("walletByDay").EnumerateArray());
+        Assert.Equal(0, empty.GetProperty("detail").GetProperty("creditPostingTime").GetProperty("Samples").GetInt32());
+        Assert.Equal(JsonValueKind.Null, empty.GetProperty("detail").GetProperty("creditPostingTime").GetProperty("AverageSeconds").ValueKind);
+
+        var immediate = Order(seed.PlayerId, "finance-immediate", 10000, 250, PaymentOrderStatus.PAID);
+        immediate.PaidAtUtc = now;
+        var creditedLater = Order(seed.PlayerId, "finance-credited-later", 10000, 250, PaymentOrderStatus.PAID);
+        db.PaymentOrders.AddRange(immediate, creditedLater);
+        await db.SaveChangesAsync();
+        Assert.True((await fulfillment.FulfillAsync(immediate.PaymentOrderId)).IsSuccess);
+        Assert.True((await fulfillment.FulfillAsync(beforeRange.PaymentOrderId)).IsSuccess);
+        var later = new PaymentFulfillmentService(db, Options.Create(new PaymentCatalogSettings()),
+            new FixedTimeProvider(Now.AddSeconds(1)));
+        Assert.True((await later.FulfillAsync(creditedLater.PaymentOrderId)).IsSuccess);
+        immediate.CreatedAtUtc = paidAt;
+        pending.CreatedAtUtc = pending.PaidAtUtc!.Value;
+        await db.SaveChangesAsync();
+        var playerReport = JsonSerializer.SerializeToElement(
+            await AdminFinanceReport.GetAsync(db, now, 7, seed.PlayerId, default, details: true));
+        var playerDetail = playerReport.GetProperty("detail");
+        Assert.Equal(1, playerDetail.GetProperty("paymentSuccess").GetProperty("Successful").GetInt32());
+        Assert.Equal(2, playerDetail.GetProperty("paymentSuccess").GetProperty("Resolved").GetInt32());
+        var allPayments = JsonSerializer.SerializeToElement(
+            await AdminFinanceReport.GetAsync(db, now, 7, null, default, details: true));
+        Assert.Equal(2, allPayments.GetProperty("detail").GetProperty("paymentSuccess").GetProperty("Successful").GetInt32());
+        Assert.Equal(3, allPayments.GetProperty("detail").GetProperty("paymentSuccess").GetProperty("Resolved").GetInt32());
+        var playerCreditTime = playerDetail.GetProperty("creditPostingTime");
+        Assert.Equal(2, playerCreditTime.GetProperty("Samples").GetInt32());
+        Assert.Equal(30d, playerCreditTime.GetProperty("AverageSeconds").GetDouble());
+
+        var freeItems = Enumerable.Range(1, 8).Select(index => new ShopItem
+        {
+            ItemId = Guid.NewGuid(), ItemName = $"Free item {index}", Category = "CHARACTER",
+            Price = 0, RequiredLevel = 1, IsActive = true, CreatedAtUtc = paidAt, UpdatedAtUtc = paidAt
+        }).ToArray();
+        db.ShopItems.AddRange(freeItems);
+        await db.SaveChangesAsync();
+        foreach (var freeItem in freeItems)
+        {
+            var freePurchase = await new PurchaseService(db, clock).PurchaseAsync(seed.HostId,
+                new PurchaseRequest { ItemId = freeItem.ItemId, IdempotencyKey = $"finance-{freeItem.ItemId:N}", ExpectedPrice = 0 });
+            Assert.True(freePurchase.IsSuccess, freePurchase.Message);
+        }
+        var fullReport = JsonSerializer.SerializeToElement(await AdminFinanceReport.GetAsync(db, now, 7, null, default, details: true));
+        Assert.Equal(8, fullReport.GetProperty("topItems").GetArrayLength());
+        var perItem = fullReport.GetProperty("itemSpending").EnumerateArray().ToArray();
+        Assert.Equal(9, perItem.Length);
+        Assert.Equal(25, perItem.Single(row => row.GetProperty("ItemId").GetGuid() == item.ItemId)
+            .GetProperty("CreditsSpent").GetInt64());
+        Assert.Equal(8, perItem.Count(row => row.GetProperty("CreditsSpent").GetInt64() == 0));
+        Assert.Equal(0, fullReport.GetProperty("rentalCreditsSpent").GetInt64());
+        var overview = JsonSerializer.SerializeToElement(await AdminFinanceReport.GetAsync(db, now, 7, null, default));
+        Assert.Equal(8, overview.GetProperty("topItems").GetArrayLength());
+        Assert.Equal(JsonValueKind.Null, overview.GetProperty("itemSpending").ValueKind);
+    }
+
+    [Fact, Trait("Category", "M4PostgreSqlIntegration")]
+    public async Task AdminItemUsageCountsEffectivePlayerEntitlementsAndSavedLoadouts()
+    {
+        await using var scope = await PostgresScope.CreateAsync();
+        var players = await scope.SeedRewardMatchAsync();
+        var staff = await scope.SeedMatchAsync();
+        await using var db = scope.CreateDbContext();
+        var now = Now.UtcDateTime;
+        (await db.Users.SingleAsync(user => user.Id == staff.HostId)).Role = UserRole.ADMIN;
+        (await db.Users.SingleAsync(user => user.Id == players.PlayerId)).Status = UserStatus.LOCKED;
+
+        ShopItem Item(string name, string category, bool listed = true) => new()
+        {
+            ItemId = Guid.NewGuid(), ItemName = name, Category = category, Price = 30, RequiredLevel = 1,
+            IsActive = listed, CreatedAtUtc = now.AddDays(-2), UpdatedAtUtc = now
+        };
+        var permanent = Item("Retired character", "CHARACTER", listed: false);
+        var rented = Item("Rental tool", "TEAM_TOOL");
+        var revoked = Item("Granted character", "CHARACTER");
+        var unowned = Item("Unowned pet", "PET");
+        db.ShopItems.AddRange(permanent, rented, revoked, unowned);
+
+        void Hold(Guid user, ShopItem item, InventoryAcquisitionSource source,
+            string? slot = null, DateTime? expires = null)
+        {
+            var holdingId = Guid.NewGuid();
+            db.InventoryItems.Add(new InventoryItem
+            {
+                InventoryItemId = holdingId, UserId = user, ShopItemId = item.ItemId, Source = source,
+                AcquiredAtUtc = now.AddDays(-1), ExpiresAtUtc = expires
+            });
+            if (slot != null)
+                db.PlayerLoadoutItems.Add(new PlayerLoadoutItem { UserId = user, SlotId = slot,
+                    InventoryItemId = holdingId, EquippedAtUtc = now.AddHours(-1), UpdatedAtUtc = now.AddHours(-1) });
+        }
+        Hold(players.HostId, permanent, InventoryAcquisitionSource.PURCHASE, "CHARACTER");
+        Hold(players.PlayerId, permanent, InventoryAcquisitionSource.PAYMENT);
+        Hold(staff.HostId, permanent, InventoryAcquisitionSource.ADMIN_GRANT, "CHARACTER");
+        Hold(players.HostId, rented, InventoryAcquisitionSource.PURCHASE, "TEAM_TOOL_1", now);
+        Hold(players.PlayerId, rented, InventoryAcquisitionSource.PURCHASE, "TEAM_TOOL_2", now.AddHours(1));
+        Hold(players.PlayerId, revoked, InventoryAcquisitionSource.ADMIN_GRANT, "CHARACTER");
+        await db.SaveChangesAsync();
+
+        async Task<JsonElement> ReadUsage(DateTimeOffset time)
+        {
+            var report = await new EconomyAdminService(db, new FixedTimeProvider(time))
+                .GetAsync(staff.HostId, default, includeItemUsage: true);
+            return JsonSerializer.SerializeToElement(report.Data).GetProperty("ItemUsage");
+        }
+
+        static void AssertUsage(JsonElement stats, ShopItem item, int holders, int equipped)
+        {
+            var row = stats.GetProperty(item.ItemId.ToString());
+            Assert.Equal(holders, row.GetProperty("Holders").GetInt32());
+            Assert.Equal(equipped, row.GetProperty("Equipped").GetInt32());
+        }
+
+        var current = await ReadUsage(Now);
+        AssertUsage(current, permanent, holders: 2, equipped: 1);
+        AssertUsage(current, rented, holders: 1, equipped: 0);
+        AssertUsage(current, revoked, holders: 1, equipped: 1);
+        Assert.False(current.TryGetProperty(unowned.ItemId.ToString(), out _));
+
+        var beforeExpiry = await ReadUsage(Now.AddSeconds(-1));
+        AssertUsage(beforeExpiry, rented, holders: 2, equipped: 1);
+        var service = new EconomyAdminService(db, new FixedTimeProvider(Now));
+        var change = await service.ChangeInventoryGrantAsync(staff.HostId, players.PlayerId,
+            new ChangeInventoryGrant(revoked.ItemId, false, "Revoke the fixture entitlement."), default);
+        Assert.True(change.IsSuccess, change.Message);
+        Assert.False((await ReadUsage(Now)).TryGetProperty(revoked.ItemId.ToString(), out _));
+        var defaultReport = await service.GetAsync(staff.HostId, default);
+        Assert.Equal(JsonValueKind.Null, JsonSerializer.SerializeToElement(defaultReport.Data).GetProperty("ItemUsage").ValueKind);
+    }
+
+    [Fact, Trait("Category", "M4PostgreSqlIntegration")]
+    public async Task AdminRewardAuditSeparatesMissingReceiptsFromPendingAndCountsRecordedXp()
+    {
+        await using var scope = await PostgresScope.CreateAsync();
+        var exploration = await scope.SeedRewardMatchAsync(mapId: "SciFi");
+        var partial = await scope.SeedRewardMatchAsync(mapId: "SciFi");
+        var purge = await scope.SeedRewardMatchAsync(mapId: "Scene_B", difficulty: "HARD");
+        var pending = await scope.SeedRewardMatchAsync(mapId: "Scene_A");
+        var qa = await scope.SeedRewardMatchAsync(testOnly: true);
+        await using var db = scope.CreateDbContext();
+        var now = Now.UtcDateTime;
+
+        async Task Settle(MatchSeed seed, params (Guid UserId, int Credits, long Xp, string Progression, DateTime Processed)[] receipts)
+        {
+            var result = await db.MatchResults.SingleAsync(result => result.MatchId == seed.MatchId);
+            result.RewardStatus = MatchRewardStatus.Completed;
+            foreach (var receipt in receipts)
+            {
+                var walletId = await db.Wallets.Where(wallet => wallet.UserId == receipt.UserId).Select(wallet => wallet.Id).SingleAsync();
+                db.MatchRewardGrants.Add(new MatchRewardGrant
+                {
+                    Id = Guid.NewGuid(), MatchId = seed.MatchId, UserId = receipt.UserId, WalletId = walletId,
+                    CurrencyAmount = receipt.Credits, ExperiencePointsAwarded = receipt.Xp, PolicyVersion = "REWARD_V1",
+                    ProgressionPolicyVersion = receipt.Progression, ProcessedAtUtc = receipt.Processed
+                });
+            }
+        }
+        await Settle(exploration, (exploration.HostId, 0, 0, "PROGRESSION_V1", now),
+            (exploration.PlayerId, 70, 40, "PROGRESSION_V1", now));
+        await Settle(partial, (partial.HostId, 30, 0, "LEGACY_UNVERSIONED", now),
+            (partial.PlayerId, 500, 500, "PROGRESSION_V1", now.AddSeconds(1)));
+        await Settle(purge, (purge.HostId, 20, 70, "PROGRESSION_V1", now),
+            (purge.PlayerId, 30, 90, "PROGRESSION_V1", now));
+        await Settle(qa, (qa.HostId, 0, 30, "TEST_ONLY_NO_PROGRESS_V1", now));
+        foreach (var userId in new[] { exploration.PlayerId, partial.PlayerId, qa.HostId })
+        {
+            var reward = db.MatchRewardGrants.Local.Single(row => row.UserId == userId);
+            reward.LevelBefore = 2;
+            reward.LevelAfter = 4;
+        }
+        AdminExperienceGrant AdminGrant(Guid userId) => new()
+        {
+            Id = Guid.NewGuid(), UserId = userId, AdminUserId = exploration.HostId,
+            Amount = 100, ExperienceBefore = 200, ExperienceAfter = 300,
+            LevelBefore = 3, LevelAfter = 4, Reason = "Progression report fixture", CreatedAtUtc = now
+        };
+        db.AdminExperienceGrants.AddRange(AdminGrant(exploration.PlayerId), AdminGrant(exploration.PlayerId), AdminGrant(purge.PlayerId));
+        db.ProgressionCosmeticGrants.AddRange(
+            new ProgressionCosmeticGrant { UserId = exploration.PlayerId, RewardKey = "level15_badge", GrantedAtUtc = now },
+            new ProgressionCosmeticGrant { UserId = purge.PlayerId, RewardKey = "level15_badge", GrantedAtUtc = now.AddDays(-31) },
+            new ProgressionCosmeticGrant { UserId = partial.PlayerId, RewardKey = "level20_frame", GrantedAtUtc = now.AddSeconds(1) });
+        await db.SaveChangesAsync();
+
+        var service = new EconomyAdminService(db, new FixedTimeProvider(Now));
+        var data = JsonSerializer.SerializeToElement((await service.GetAsync(exploration.HostId, default, includeRewardAudit: true)).Data);
+        var audit = data.GetProperty("RewardAudit");
+        Assert.Equal(2, audit.GetProperty("Complete").GetInt32());
+        Assert.Equal(1, audit.GetProperty("Pending").GetInt32());
+        Assert.Equal(1, audit.GetProperty("Missing").GetInt32());
+        var missing = Assert.Single(audit.GetProperty("MissingMatches").EnumerateArray());
+        Assert.Equal(partial.MatchId, missing.GetProperty("MatchId").GetGuid());
+        Assert.Equal(2, missing.GetProperty("Expected").GetInt32());
+        Assert.Equal(1, missing.GetProperty("Received").GetInt32());
+        Assert.NotEqual(pending.MatchId, missing.GetProperty("MatchId").GetGuid());
+        Assert.Equal(200, audit.GetProperty("Experience").GetInt64());
+        Assert.Equal(4, audit.GetProperty("XpSamples").GetInt32());
+        var groups = audit.GetProperty("Groups").EnumerateArray().ToArray();
+        Assert.Equal(2, groups.Length);
+        var sciFiRow = Assert.Single(groups, row => row.GetProperty("MapId").GetString() == "SciFi");
+        Assert.Equal("EXPEDITION", sciFiRow.GetProperty("Mode").GetString());
+        Assert.Equal(100, sciFiRow.GetProperty("Credits").GetInt64());
+        Assert.Equal(3, sciFiRow.GetProperty("Receipts").GetInt32());
+        Assert.Equal(2, sciFiRow.GetProperty("XpSamples").GetInt32());
+        var purgeRow = Assert.Single(groups, row => row.GetProperty("Mode").GetString() == "PURGE");
+        Assert.Equal("HARD", purgeRow.GetProperty("Difficulty").GetString());
+        Assert.Equal(50, purgeRow.GetProperty("Credits").GetInt64());
+
+        var progression = audit.GetProperty("Progression");
+        var experience = progression.GetProperty("experienceTotals");
+        Assert.Equal(200, experience.GetProperty("Gameplay").GetInt64());
+        Assert.Equal(300, experience.GetProperty("Admin").GetInt64());
+        var milestones = progression.GetProperty("milestones").EnumerateArray()
+            .ToDictionary(row => row.GetProperty("Level").GetInt32());
+        Assert.Equal(new[] { 3, 4 }, milestones.Keys);
+        Assert.Equal(1, milestones[3].GetProperty("Players").GetInt32());
+        Assert.Equal(2, milestones[4].GetProperty("Players").GetInt32());
+        Assert.Equal(1, milestones[4].GetProperty("MatchPlayers").GetInt32());
+        Assert.Equal(2, milestones[4].GetProperty("AdminPlayers").GetInt32());
+        var cosmetic = Assert.Single(progression.GetProperty("cosmetics").EnumerateArray());
+        Assert.Equal("Dấu ấn thám hiểm", cosmetic.GetProperty("Name").GetString());
+        Assert.Equal(1, cosmetic.GetProperty("InPeriod").GetInt32());
+        Assert.Equal(2, cosmetic.GetProperty("Received").GetInt32());
+
+        var later = new EconomyAdminService(db, new FixedTimeProvider(Now.AddDays(31)));
+        var outside = JsonSerializer.SerializeToElement((await later.GetAsync(exploration.HostId, default, includeRewardAudit: true)).Data)
+            .GetProperty("RewardAudit");
+        Assert.Empty(outside.GetProperty("Groups").EnumerateArray());
+        Assert.Equal(0, outside.GetProperty("XpSamples").GetInt32());
+        Assert.Equal(0, outside.GetProperty("Missing").GetInt32());
+        Assert.Empty(outside.GetProperty("Progression").GetProperty("milestones").EnumerateArray());
+    }
+
+    [Fact, Trait("Category", "M4PostgreSqlIntegration")]
+    public async Task ProgressionExperienceTotalsIncludeRecordsBeyondWalletAndEventSampleLimits()
+    {
+        await using var scope = await PostgresScope.CreateAsync();
+        var seed = await scope.SeedRewardMatchAsync(mapId: "SciFi");
+        var demo = await scope.SeedRewardMatchAsync(mapId: "SciFi", matchPurpose: "PRODUCTION");
+        await using var db = scope.CreateDbContext();
+        var now = Now.UtcDateTime;
+        var cutoff = now.AddDays(-30);
+        var demoResult = await db.MatchResults.SingleAsync(row => row.MatchId == demo.MatchId);
+        demoResult.Eligibility = "DEMO_REWARDED_V1";
+        demoResult.RewardStatus = MatchRewardStatus.Completed;
+        var demoWalletId = await db.Wallets.Where(row => row.UserId == demo.PlayerId).Select(row => row.Id).SingleAsync();
+        db.MatchRewardGrants.Add(new MatchRewardGrant
+        {
+            Id = Guid.NewGuid(), UserId = demo.PlayerId, MatchId = demo.MatchId, WalletId = demoWalletId,
+            ExperiencePointsAwarded = 18, PolicyVersion = "REWARD_V1", ProgressionPolicyVersion = "PROGRESSION_V1",
+            ProcessedAtUtc = now
+        });
+        var result = await db.MatchResults.SingleAsync(row => row.MatchId == seed.MatchId);
+        result.RewardStatus = MatchRewardStatus.Completed;
+        var wallet = await db.Wallets.SingleAsync(row => row.UserId == seed.PlayerId);
+        wallet.UpdatedAt = now.AddDays(-1);
+        var sampledWallet = await db.Wallets.SingleAsync(row => row.UserId == seed.HostId);
+        sampledWallet.UpdatedAt = now.AddSeconds(1);
+        db.MatchRewardGrants.Add(new MatchRewardGrant
+        {
+            Id = Guid.NewGuid(), UserId = seed.PlayerId, MatchId = seed.MatchId, WalletId = wallet.Id,
+            ExperiencePointsAwarded = 42, PolicyVersion = "REWARD_V1", ProgressionPolicyVersion = "PROGRESSION_V1",
+            ProcessedAtUtc = now
+        });
+        AdminExperienceGrant Grant(DateTime time, int amount) => new()
+        {
+            Id = Guid.NewGuid(), AdminUserId = seed.HostId, UserId = seed.PlayerId, Amount = amount,
+            ExperienceAfter = amount, LevelBefore = 1, LevelAfter = 1, Reason = "XP report fixture", CreatedAtUtc = time
+        };
+        db.AdminExperienceGrants.AddRange(Grant(cutoff, 7), Grant(cutoff.AddSeconds(-1), 50), Grant(now.AddSeconds(1), 100));
+        await db.SaveChangesAsync();
+
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            WITH added AS (
+                INSERT INTO "Users" ("Id", "Email", "Username", "PasswordHash", "Role", "Status", "CreatedAt", "UpdatedAt")
+                SELECT gen_random_uuid(), 'xp-fixture-' || seq || '@example.test', 'xp-fixture-' || seq, 'fixture',
+                    'PLAYER', 'ACTIVE', {now}, {now}
+                FROM generate_series(1, 2000) AS seq
+                RETURNING "Id"
+            )
+            INSERT INTO "Wallets" ("Id", "UserId", "Balance", "UpdatedAt")
+            SELECT gen_random_uuid(), "Id", 0, {now} FROM added
+            """);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "AdminExperienceGrants" ("Id", "UserId", "AdminUserId", "Amount", "ExperienceBefore",
+                "ExperienceAfter", "LevelBefore", "LevelAfter", "Reason", "CreatedAtUtc")
+            SELECT gen_random_uuid(), {seed.HostId}, {seed.HostId}, 1, 0, 1, 1, 1, 'XP report fixture', {now}
+            FROM generate_series(1, 20001)
+            """);
+
+        var service = new EconomyAdminService(db, new FixedTimeProvider(Now));
+        var data = JsonSerializer.SerializeToElement((await service.GetAsync(seed.HostId, default, includeRewardAudit: true)).Data);
+        var sampled = data.GetProperty("WalletTelemetry");
+        Assert.True(sampled.GetProperty("PlayersTruncated").GetBoolean());
+        var sampledXp = sampled.GetProperty("ExperienceSources");
+        Assert.True(sampledXp.GetProperty("AdminTruncated").GetBoolean());
+        Assert.Equal(20000, sampledXp.GetProperty("Admin").GetInt64());
+        Assert.Equal(0, sampledXp.GetProperty("Gameplay").GetInt64());
+
+        var totals = data.GetProperty("RewardAudit").GetProperty("Progression").GetProperty("experienceTotals");
+        Assert.Equal(60, totals.GetProperty("Gameplay").GetInt64());
+        var rewardAudit = data.GetProperty("RewardAudit");
+        Assert.Equal(42, rewardAudit.GetProperty("Experience").GetInt64());
+        Assert.Equal(1, rewardAudit.GetProperty("XpSamples").GetInt32());
+        Assert.Equal(20008, totals.GetProperty("Admin").GetInt64());
+    }
+
+    [Fact, Trait("Category", "M4PostgreSqlIntegration")]
+    public async Task FinanceRanksConfirmedTopUpPackagesAndClassifiesPayersAcrossPeriods()
+    {
+        await using var scope = await PostgresScope.CreateAsync();
+        var seed = await scope.SeedMatchAsync();
+        await using var db = scope.CreateDbContext();
+        var firstPayer = seed.PlayerId;
+        var returningPayer = seed.HostId;
+        var now = Now.UtcDateTime;
+        var from = now.AddHours(7).Date.AddDays(-6).AddHours(-7);
+
+        PaymentOrder Order(Guid user, string reference, DateTime time, int? credits, PaymentOrderStatus status)
+        {
+            var id = Guid.NewGuid();
+            return new PaymentOrder
+            {
+                PaymentOrderId = id, UserId = user, Provider = "PAYOS", Purpose = "WALLET_CREDIT",
+                ProviderOrderId = id.ToString("N"),
+                ProviderTransactionId = status == PaymentOrderStatus.PAID ? id.ToString("N") : null,
+                ProductReference = reference, Amount = 25000, Currency = "VND", WalletCreditAmount = credits,
+                FulfillmentKind = credits.HasValue ? PaymentFulfillmentKind.WALLET_CREDIT : null,
+                Status = status, IdempotencyKey = id.ToString("N"), RequestFingerprint = new string('c', 64),
+                CreatedAtUtc = time.AddMinutes(-5), UpdatedAtUtc = time,
+                PaidAtUtc = status == PaymentOrderStatus.PAID ? time : null
+            };
+        }
+
+        const string legacy = "WALLET_COIN_250";
+        const string changed = "HISTORICAL_PACK";
+        var user = await db.Users.SingleAsync(user => user.Id == firstPayer);
+        user.CreatedAt = from.AddHours(-26);
+        var usdOrder = Order(firstPayer, changed, from.AddMinutes(1), 500, PaymentOrderStatus.PAID);
+        usdOrder.Currency = "USD";
+        usdOrder.Amount = 10;
+        db.PaymentOrders.AddRange(
+            Order(firstPayer, legacy, from.AddDays(-1), null, PaymentOrderStatus.FAILED),
+            Order(returningPayer, changed, from.AddSeconds(-1), 300, PaymentOrderStatus.PAID),
+            Order(firstPayer, changed, from, 400, PaymentOrderStatus.PAID),
+            usdOrder,
+            Order(firstPayer, changed, from.AddMinutes(2), 900, PaymentOrderStatus.PENDING_PAYMENT),
+            Order(returningPayer, legacy, now.AddMinutes(-2), null, PaymentOrderStatus.PAID),
+            Order(returningPayer, legacy, now, null, PaymentOrderStatus.PAID),
+            Order(returningPayer, legacy, now.AddSeconds(1), null, PaymentOrderStatus.PAID));
+        await db.SaveChangesAsync();
+
+        async Task<JsonElement> Activity(Guid? userId)
+        {
+            var report = await AdminFinanceReport.GetAsync(db, now, 7, userId, default, details: true);
+            return JsonSerializer.SerializeToElement(report);
+        }
+
+        var all = await Activity(null);
+        var totals = all.GetProperty("paidTotals").EnumerateArray().ToDictionary(row => row.GetProperty("Currency").GetString()!);
+        Assert.Equal(75000m, totals["VND"].GetProperty("Amount").GetDecimal());
+        Assert.Equal(3, totals["VND"].GetProperty("Orders").GetInt32());
+        Assert.Equal(2, totals["VND"].GetProperty("Payers").GetInt32());
+        Assert.Equal(10m, totals["USD"].GetProperty("Amount").GetDecimal());
+        Assert.Equal(1, totals["USD"].GetProperty("Payers").GetInt32());
+        var activity = all.GetProperty("detail").GetProperty("topUpActivity");
+        var repeatTime = activity.GetProperty("RepeatTopUpTime");
+        Assert.Equal(3, repeatTime.GetProperty("Samples").GetInt64());
+        Assert.Equal(((now - from).TotalSeconds + 61) / 3, repeatTime.GetProperty("AverageSeconds").GetDouble());
+        var playerTotals = activity.GetProperty("PayerTopUps").EnumerateArray()
+            .ToDictionary(row => (row.GetProperty("UserId").GetGuid(), row.GetProperty("Currency").GetString()));
+        Assert.Equal(3, playerTotals.Count);
+        Assert.Equal(25000m, playerTotals[(firstPayer, "VND")].GetProperty("LifetimeAmount").GetDecimal());
+        Assert.Equal(10m, playerTotals[(firstPayer, "USD")].GetProperty("LifetimeAmount").GetDecimal());
+        Assert.Equal(75000m, playerTotals[(returningPayer, "VND")].GetProperty("LifetimeAmount").GetDecimal());
+        Assert.Equal(50000m, playerTotals[(returningPayer, "VND")].GetProperty("PeriodAmount").GetDecimal());
+        var firstTime = activity.GetProperty("FirstTopUpTime");
+        Assert.Equal(1, firstTime.GetProperty("Samples").GetInt32());
+        Assert.Equal(TimeSpan.FromHours(26).TotalSeconds, firstTime.GetProperty("AverageSeconds").GetDouble());
+        Assert.Equal(1, activity.GetProperty("FirstTime").GetInt32());
+        Assert.Equal(1, activity.GetProperty("Repeat").GetInt32());
+        var leaders = activity.GetProperty("TopPackages").EnumerateArray().ToArray();
+        Assert.Equal(new[] { changed, legacy }, leaders.Select(row => row.GetProperty("ProductReference").GetString()));
+        Assert.All(leaders, row => Assert.Equal(2, row.GetProperty("Orders").GetInt32()));
+        Assert.Equal(400, leaders[0].GetProperty("MinCredits").GetInt32());
+        Assert.Equal(500, leaders[0].GetProperty("MaxCredits").GetInt32());
+        Assert.Equal(JsonValueKind.Null, leaders[1].GetProperty("MinCredits").ValueKind);
+        var filteredReport = await Activity(returningPayer);
+        Assert.Equal(1, Assert.Single(filteredReport.GetProperty("paidTotals").EnumerateArray()).GetProperty("Payers").GetInt32());
+        var filtered = filteredReport.GetProperty("detail").GetProperty("topUpActivity");
+        var returningTime = filtered.GetProperty("FirstTopUpTime");
+        Assert.Equal(0, returningTime.GetProperty("Samples").GetInt32());
+        Assert.Equal(JsonValueKind.Null, returningTime.GetProperty("AverageSeconds").ValueKind);
+        Assert.Equal(0, filtered.GetProperty("FirstTime").GetInt32());
+        Assert.Equal(1, filtered.GetProperty("Repeat").GetInt32());
+        Assert.Equal(legacy, Assert.Single(filtered.GetProperty("TopPackages").EnumerateArray())
+            .GetProperty("ProductReference").GetString());
+        var todayReport = JsonSerializer.SerializeToElement(
+            await AdminFinanceReport.GetAsync(db, now, 1, firstPayer, default, details: true));
+        Assert.Empty(todayReport.GetProperty("paidTotals").EnumerateArray());
+        var today = todayReport.GetProperty("detail").GetProperty("topUpActivity");
+        Assert.Equal(JsonValueKind.Null, today.GetProperty("RepeatTopUpTime").GetProperty("AverageSeconds").ValueKind);
+        var historical = today.GetProperty("PayerTopUps").EnumerateArray().ToArray();
+        Assert.Equal(2, historical.Length);
+        Assert.All(historical, row => Assert.Equal(0m, row.GetProperty("PeriodAmount").GetDecimal()));
+
+        var emptyReport = await Activity(Guid.NewGuid());
+        Assert.Empty(emptyReport.GetProperty("paidTotals").EnumerateArray());
+        var empty = emptyReport.GetProperty("detail").GetProperty("topUpActivity");
+        Assert.Empty(empty.GetProperty("TopPackages").EnumerateArray());
+        Assert.Equal(0, empty.GetProperty("FirstTime").GetInt32());
+        Assert.Equal(0, empty.GetProperty("Repeat").GetInt32());
     }
 
     [Fact, Trait("Category", "M4PostgreSqlIntegration")]
@@ -305,6 +753,8 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
             promotionId = offer.Promotion.Id;
         }
 
+        var previousBuyer = await scope.SeedRewardMatchAsync();
+        Assert.True((await Buy(previousBuyer.HostId, 100, Now.AddMinutes(-30))).IsSuccess);
         var purchased = await Buy(seed.HostId, 70, Now, promotionId);
         Assert.True(purchased.IsSuccess, purchased.Message);
         Assert.Equal(30, purchased.Data!.WalletBalance);
@@ -320,6 +770,30 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         Assert.Equal(70, history.PriceAtPurchase);
         Assert.Equal(promotionId, history.ShopPromotionId);
         Assert.Null((await verify.PurchaseTransactions.SingleAsync(x => x.UserId == seed.PlayerId)).OriginalPriceAtPurchase);
+
+        async Task<JsonElement> Report(DateTimeOffset at)
+        {
+            var result = await new EconomyAdminService(verify, new FixedTimeProvider(at)).GetPromotionsAsync(default);
+            return Assert.Single(JsonSerializer.SerializeToElement(result.Data).GetProperty("promotions").EnumerateArray());
+        }
+
+        var upcoming = await Report(Now.AddSeconds(-1));
+        Assert.Equal(0, upcoming.GetProperty("PurchasesWithOffer").GetInt32());
+        Assert.Equal(0, upcoming.GetProperty("CreditsPaid").GetInt64());
+        Assert.Equal(JsonValueKind.Null, upcoming.GetProperty("PurchasesBefore").ValueKind);
+        var liveReport = await Report(Now.AddMinutes(1));
+        Assert.Equal(0, liveReport.GetProperty("PurchasesBefore").GetInt32());
+        Assert.Equal(1, liveReport.GetProperty("PurchasesDuring").GetInt32());
+        Assert.Equal(70, liveReport.GetProperty("CreditsPaid").GetInt64());
+
+        var laterBuyer = await scope.SeedRewardMatchAsync();
+        Assert.True((await Buy(laterBuyer.HostId, 60, Now.AddMinutes(2), promotionId)).IsSuccess);
+        var ended = await Report(Now.AddHours(2));
+        Assert.Equal(1, ended.GetProperty("PurchasesBefore").GetInt32());
+        Assert.Equal(2, ended.GetProperty("PurchasesDuring").GetInt32());
+        Assert.Equal(2, ended.GetProperty("PurchasesWithOffer").GetInt32());
+        Assert.Equal(130, ended.GetProperty("CreditsPaid").GetInt64());
+        Assert.Equal(70, ended.GetProperty("CreditsDiscounted").GetInt64());
     }
 
     [Fact, Trait("Category", "M4PostgreSqlIntegration")]
@@ -377,6 +851,53 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         var after = new GameAnnouncementService(db, new FixedTimeProvider(Now.AddHours(1)));
         Assert.Equal("[]", JsonSerializer.Serialize((await after.GetPlayerAsync(seed.PlayerId, default)).Data));
         Assert.False((await after.MarkReadAsync(seed.HostId, id, 2, default)).IsSuccess);
+    }
+
+    [Fact, Trait("Category", "M4PostgreSqlIntegration")]
+    public async Task EventGiftAdminReportCountsDistinctAccountsAndActualCreditsAcrossCampaigns()
+    {
+        await using var scope = await PostgresScope.CreateAsync();
+        var seed = await scope.SeedRewardMatchAsync();
+        await using var db = scope.CreateDbContext();
+        var midnight = new DateTimeOffset(2026, 12, 12, 17, 0, 0, TimeSpan.Zero);
+        var now = midnight.AddHours(2);
+        var settings = new SaveEventGift("Quà cuối tuần", "Weekend gift", 50, 5, midnight.AddDays(-2), now.AddDays(1), null);
+        var setup = new EventGiftService(db, new FixedTimeProvider(midnight.AddDays(-2)));
+        var first = await setup.SaveAsync(null, seed.HostId, settings, default);
+        var second = await setup.SaveAsync(null, seed.HostId, settings with
+        {
+            TitleVi = "Quà nhiệm vụ", TitleEn = "Mission gift", Credits = 20
+        }, default);
+        var empty = await setup.SaveAsync(null, seed.HostId, settings with { TitleVi = "Chưa có lượt nhận" }, default);
+        Assert.True(first.IsSuccess, first.Message);
+        Assert.True(second.IsSuccess, second.Message);
+        Assert.True(empty.IsSuccess, empty.Message);
+        var firstGift = first.Data!.Id;
+        var secondGift = second.Data!.Id;
+        var before = new EventGiftService(db, new FixedTimeProvider(midnight.AddSeconds(-1)));
+        Assert.True((await before.ClaimAsync(seed.HostId, firstGift, 1, default)).IsSuccess);
+        var atBoundary = new EventGiftService(db, new FixedTimeProvider(midnight));
+        Assert.True((await atBoundary.SaveAsync(firstGift, seed.HostId,
+            settings with { Credits = 75, ExpectedVersion = 1 }, default)).IsSuccess);
+        Assert.True((await atBoundary.ClaimAsync(seed.PlayerId, firstGift, 2, default)).IsSuccess);
+        Assert.True((await atBoundary.ClaimAsync(seed.PlayerId, firstGift, 2, default)).Data!.AlreadyClaimed);
+        var atReport = new EventGiftService(db, new FixedTimeProvider(now));
+        Assert.True((await atReport.ClaimAsync(seed.PlayerId, secondGift, 1, default)).IsSuccess);
+        var later = new EventGiftService(db, new FixedTimeProvider(now.AddSeconds(1)));
+        Assert.True((await later.ClaimAsync(seed.HostId, secondGift, 1, default)).IsSuccess);
+
+        var daily = (await atReport.GetAdminReportAsync(1, default)).Data!;
+        Assert.Equal(1, daily.AccountsInPeriod);
+        Assert.Equal(new EventGiftCampaignTotals(1, 75, 125), daily.Campaigns[firstGift]);
+        Assert.Equal(new EventGiftCampaignTotals(1, 20, 20), daily.Campaigns[secondGift]);
+        Assert.Contains(daily.Gifts, gift => gift.Id == empty.Data!.Id);
+        Assert.False(daily.Campaigns.ContainsKey(empty.Data!.Id));
+
+        var weekly = (await atReport.GetAdminReportAsync(7, default)).Data!;
+        Assert.Equal(2, weekly.AccountsInPeriod);
+        Assert.Equal(new EventGiftCampaignTotals(2, 125, 125), weekly.Campaigns[firstGift]);
+        Assert.Equal(new EventGiftCampaignTotals(1, 20, 20), weekly.Campaigns[secondGift]);
+        Assert.Equal(75, weekly.Gifts.Single(gift => gift.Id == firstGift).Credits);
     }
 
     [Fact, Trait("Category", "M4PostgreSqlIntegration")]
@@ -466,7 +987,7 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
     {
         await using var scope = await PostgresScope.CreateAsync();
         var seed = await scope.SeedRewardMatchAsync();
-        var tool = Guid.NewGuid();
+        var tool = Guid.Parse("12000000-0000-0000-0000-000000000001");
         var legacy = Guid.NewGuid();
         var rentalMatchId = Guid.NewGuid();
         var beforeMidnight = new DateTimeOffset(2026, 12, 8, 16, 59, 0, TimeSpan.Zero);
@@ -476,7 +997,7 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         {
             db.ShopItems.AddRange(new[] { tool, legacy }.Select(id => new ShopItem
             {
-                ItemId = id, ItemName = $"Tool {id}", Category = "TEAM_TOOL", Price = 30, DailyRentalLimit = 1,
+                ItemId = id, ItemName = id == tool ? "Field Scanner" : "Legacy tool", Category = "TEAM_TOOL", Price = 30, DailyRentalLimit = 1,
                 IsActive = true, RequiredLevel = 1, CreatedAtUtc = beforeMidnight.UtcDateTime, UpdatedAtUtc = beforeMidnight.UtcDateTime
             }));
             db.InventoryItems.Add(new InventoryItem { InventoryItemId = Guid.NewGuid(), UserId = seed.HostId, ShopItemId = legacy,
@@ -555,7 +1076,10 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
             Assert.Equal(0, sale.Remaining);
             Assert.Equal(midnight.AddDays(1).UtcDateTime, sale.ResetsAtUtc);
             var admin = new EconomyAdminService(db, expiryClock);
-            Assert.True((await admin.UpdateToolRentalAsync(seed.HostId, new(tool, 35, 2, beforeMidnight), default)).IsSuccess);
+            Assert.True((await admin.UpdateToolRentalAsync(seed.HostId, new(tool, 35, 20, beforeMidnight), default)).IsSuccess);
+            var updated = (await catalog.GetItemsAsync("TEAM_TOOL", 1, 100)).Data!.Items.Single(x => x.ItemId == tool).DailyRental!;
+            Assert.Equal(20, updated.Quantity);
+            Assert.Equal(19, updated.Remaining);
         }
 
         Assert.Equal(ErrorCodes.ShopPriceChanged, (await Buy(buyer, "old-price", expires)).ErrorCode);
@@ -573,6 +1097,40 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
 
         var request = new ChangeInventoryGrant(tool, true, "Verified replacement for expired rental.");
         var activeAdmin = new EconomyAdminService(verify, expiryClock);
+        var rentalReport = JsonSerializer.SerializeToElement((await activeAdmin.GetAsync(seed.HostId, default)).Data);
+        Assert.Equal(2, rentalReport.GetProperty("ToolRentalSoldToday").GetProperty(tool.ToString()).GetInt32());
+        Assert.Equal(3, rentalReport.GetProperty("ToolRentalCountLast30Days").GetProperty(tool.ToString()).GetInt32());
+        Assert.False(rentalReport.GetProperty("ToolRentalCountLast30Days").TryGetProperty(legacy.ToString(), out _));
+        var tooEarly = rentalReport.GetProperty("ToolRentalStatsLast30Days").GetProperty(tool.ToString());
+        Assert.Equal(95, tooEarly.GetProperty("CreditsSpent").GetInt64());
+        Assert.Equal(0, tooEarly.GetProperty("Observed").GetInt32());
+        Assert.Equal(0, tooEarly.GetProperty("Repeated").GetInt32());
+
+        var matureAdmin = new EconomyAdminService(verify, new FixedTimeProvider(expires.AddDays(7)));
+        var matureReport = JsonSerializer.SerializeToElement((await matureAdmin.GetAsync(seed.HostId, default)).Data);
+        var mature = matureReport.GetProperty("ToolRentalStatsLast30Days").GetProperty(tool.ToString());
+        Assert.Equal(95, mature.GetProperty("CreditsSpent").GetInt64());
+        Assert.Equal(2, mature.GetProperty("Observed").GetInt32());
+        Assert.Equal(1, mature.GetProperty("Repeated").GetInt32());
+
+        var filteredAdmin = new EconomyAdminService(verify, new FixedTimeProvider(expires.AddDays(29)));
+        var filtered = JsonSerializer.SerializeToElement((await filteredAdmin.GetAsync(seed.HostId, default)).Data)
+            .GetProperty("ToolRentalStatsLast30Days").GetProperty(tool.ToString());
+        Assert.Equal(65, filtered.GetProperty("CreditsSpent").GetInt64());
+        Assert.Equal(1, filtered.GetProperty("Observed").GetInt32());
+        Assert.Equal(0, filtered.GetProperty("Repeated").GetInt32());
+
+        var finance = JsonSerializer.SerializeToElement(
+            await AdminFinanceReport.GetAsync(verify, expires.UtcDateTime, 7, buyer, default, details: true));
+        Assert.Equal(65, finance.GetProperty("rentalCreditsSpent").GetInt64());
+        var spending = Assert.Single(finance.GetProperty("itemSpending").EnumerateArray());
+        Assert.Equal(tool, spending.GetProperty("ItemId").GetGuid());
+        Assert.Equal(65, spending.GetProperty("CreditsSpent").GetInt64());
+        Assert.Equal(65, spending.GetProperty("RentalCredits").GetInt64());
+        var outsideRentalPeriod = new EconomyAdminService(verify, new FixedTimeProvider(expires.AddDays(30)));
+        var expiredPeriod = JsonSerializer.SerializeToElement((await outsideRentalPeriod.GetAsync(seed.HostId, default)).Data);
+        Assert.False(expiredPeriod.GetProperty("ToolRentalCountLast30Days").TryGetProperty(tool.ToString(), out _));
+        Assert.False(expiredPeriod.GetProperty("ToolRentalStatsLast30Days").TryGetProperty(tool.ToString(), out _));
         Assert.False((await activeAdmin.ChangeInventoryGrantAsync(seed.HostId, buyer, request, default)).IsSuccess);
         var later = new FixedTimeProvider(expires.AddHours(24));
         var grantingAdmin = new EconomyAdminService(verify, later);
@@ -684,6 +1242,11 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         Assert.Equal(ErrorCodes.ShopSaleChanged, (await Buy(other.User, "expired-offer", endsEarly, batchId)).ErrorCode);
         Assert.True((await Buy(other.User, "regular-after-sale", endsEarly, null)).IsSuccess);
         Assert.Equal(1, await verify.PurchaseTransactions.CountAsync(x => x.ShopSaleBatchId == batchId));
+        var report = JsonSerializer.SerializeToElement((await adminEnding.GetAsync(seed.HostId, default)).Data);
+        var batchReport = Assert.Single(report.GetProperty("saleBatches").EnumerateArray());
+        Assert.Equal(1, batchReport.GetProperty("Purchases").GetInt32());
+        Assert.Equal(60, batchReport.GetProperty("CreditsCollected").GetInt64());
+        Assert.Equal("ENDED", batchReport.GetProperty("State").GetString());
     }
 
     [Fact, Trait("Category", "M4PostgreSqlIntegration")]

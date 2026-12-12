@@ -73,6 +73,61 @@ public sealed class InventoryServiceTests
         Assert.Equal("test://inventory/first", item.AssetReference);
         Assert.Equal(InventoryAcquisitionSource.PURCHASE, item.Source);
         Assert.Equal(purchase.Data!.PurchaseId, item.PurchaseId);
+        Assert.Equal(100, item.PricePaid);
+        Assert.Null(item.PaymentAmount);
+    }
+
+    [Fact, Trait("Category", "M4InventoryUnit")]
+    public async Task PaidInventoryShowsTheOrderThatGrantedOwnership()
+    {
+        await using var harness = await InventoryHarness.CreateAsync();
+        var holding = await harness.Db.InventoryItems.SingleAsync(item => item.UserId == harness.FirstUserId);
+        holding.Source = InventoryAcquisitionSource.PAYMENT;
+        var first = AddPayment(20_000, Now);
+        AddPayment(25_000, Now.AddDays(1));
+        await harness.Db.SaveChangesAsync();
+        harness.Db.ChangeTracker.Clear();
+
+        var inventory = await new InventoryService(harness.Db).GetCurrentAsync(harness.FirstUserId);
+        var owned = Assert.Single(inventory.Data!.Items);
+        Assert.Equal(first.PaymentOrderId, owned.PaymentOrderId);
+        Assert.Equal(20_000m, owned.PaymentAmount);
+        Assert.Equal("VND", owned.PaymentCurrency);
+        Assert.Null(owned.PricePaid);
+
+        PaymentOrder AddPayment(decimal amount, DateTimeOffset paidAt)
+        {
+            var reference = Guid.NewGuid().ToString("N");
+            var order = new PaymentOrder
+            {
+                PaymentOrderId = Guid.NewGuid(),
+                UserId = holding.UserId,
+                Provider = "PAYOS",
+                ProviderOrderId = reference,
+                ProviderTransactionId = reference,
+                Purpose = "INVENTORY_ITEM",
+                ProductReference = "TEST_COSMETIC",
+                Amount = amount,
+                Currency = "VND",
+                Status = PaymentOrderStatus.FULFILLED,
+                IdempotencyKey = reference,
+                RequestFingerprint = reference,
+                CreatedAtUtc = paidAt.UtcDateTime,
+                UpdatedAtUtc = paidAt.UtcDateTime,
+                PaidAtUtc = paidAt.UtcDateTime,
+                FulfilledAtUtc = paidAt.UtcDateTime,
+                FulfillmentReference = reference
+            };
+            harness.Db.PaymentFulfillments.Add(new PaymentFulfillment
+            {
+                PaymentOrder = order,
+                InventoryItem = holding,
+                Kind = PaymentFulfillmentKind.INVENTORY_ITEM,
+                FulfillmentReference = reference,
+                CompletedAtUtc = paidAt.UtcDateTime
+            });
+            return order;
+        }
     }
 
     private static ClaimsPrincipal Principal(Guid userId) => new(new ClaimsIdentity(

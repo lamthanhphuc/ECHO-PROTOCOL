@@ -73,6 +73,7 @@ public sealed class AdminMatchesQuery : AdminPagedQuery
     public Guid? UserId { get; set; }
     public MatchAuthorityStatus? Status { get; set; }
     public bool FlaggedOnly { get; set; }
+    public bool MissingResultOnly { get; set; }
     public string? Maps { get; set; }
     public string? Difficulties { get; set; }
     public string? PlayerCounts { get; set; }
@@ -90,7 +91,9 @@ public sealed record AdminDashboardRoom(Guid RoomInstanceId, string FusionSessio
 
 public sealed record AdminDashboardResponse(DateTime ObservedAtUtc, int OnlinePlayersEstimate,
     int ActiveRooms, int ActiveMatches, int RegisteredPlayers, IReadOnlyList<AdminDashboardRoom> RecentRooms,
-    AdminProfileProcessingSummary ProfileProcessing);
+    AdminProfileProcessingSummary ProfileProcessing, AdminDashboardActivity? Activity = null);
+
+public sealed record AdminDashboardActivity(DateTime FromUtc, int Players, int Started, int WithResult, int MissingResult);
 
 public sealed record AdminProfileProcessingSummary(int Pending, int Processing, int ExpiredLeases, int Failed);
 
@@ -137,7 +140,11 @@ public sealed class AdminMatchDetailResponse
 {
     public AdminMatchResponse Match { get; init; } = null!;
     public IReadOnlyList<AdminMatchPlayerResponse> Players { get; init; } = [];
+    public IReadOnlyList<AdminMatchConnectionEvent> ConnectionEvents { get; init; } = [];
+    public bool MoreConnectionEvents { get; init; }
 }
+
+public sealed record AdminMatchConnectionEvent(Guid EventId, Guid UserId, string Kind, DateTime RecordedAtUtc);
 
 public sealed class AdminMatchPlayerResponse
 {

@@ -20,8 +20,13 @@ public sealed class AdminController(
     ILogger<AdminController> logger) : ControllerBase
 {
     [HttpGet("dashboard")]
-    public async Task<IActionResult> Dashboard([FromServices] AdminDashboardService dashboard, CancellationToken ct) =>
-        Ok(ApiResponse<AdminDashboardResponse>.Ok(await dashboard.GetAsync(ct)));
+    public async Task<IActionResult> Dashboard([FromServices] AdminDashboardService dashboard, CancellationToken ct,
+        [FromQuery] int? days = null)
+    {
+        if (days is { } period && period is not (1 or 7 or 30 or 90))
+            return BadRequest(ApiResponse<object>.Fail("Chọn khoảng thời gian 1, 7, 30 hoặc 90 ngày.", ErrorCodes.ValidationError));
+        return Ok(ApiResponse<AdminDashboardResponse>.Ok(await dashboard.GetAsync(ct, days)));
+    }
 
     private static readonly string[] ExplainedProfileJobErrors =
     [
@@ -73,13 +78,46 @@ public sealed class AdminController(
             new(items, query.Page, (int)Math.Ceiling(total / (double)query.PageSize), total, reasons)));
     }
 
+    [HttpGet("game-activity")]
+    public async Task<IActionResult> GameActivity([FromServices] AppDbContext db, [FromServices] TimeProvider clock,
+        CancellationToken ct, [FromQuery] int days = 30)
+    {
+        if (days is not (7 or 30 or 90))
+            return BadRequest(ApiResponse<object>.Fail("Khoảng ngày không hợp lệ.", ErrorCodes.ValidationError));
+        var report = await GameActivityService.ReadAsync(db, clock.GetUtcNow().UtcDateTime, days, ct);
+        return Ok(ApiResponse<AdminEngagementResponse>.Ok(report));
+    }
+
+    [HttpGet("game-activity/matches")]
+    public async Task<IActionResult> GameMatchAnalytics([FromServices] AppDbContext db, [FromServices] TimeProvider clock,
+        CancellationToken ct, [FromQuery] int days = 30, [FromQuery] string? map = null, [FromQuery] string? difficulty = null)
+    {
+        if (days is not (7 or 30 or 90)
+            || map != null && !MatchContentCatalog.IsSalvage(map) && !MatchContentCatalog.Entries.Any(entry => entry.Map == map)
+            || difficulty != null && !MatchContentCatalog.Difficulties.Contains(difficulty))
+            return BadRequest(ApiResponse<object>.Fail("Bộ lọc chưa hợp lệ.", ErrorCodes.ValidationError));
+        var report = await AdminMatchAnalyticsReport.ReadAsync(db, clock.GetUtcNow().UtcDateTime, days, map, difficulty, ct);
+        return Ok(ApiResponse<AdminMatchAnalyticsResponse>.Ok(report));
+    }
+
+    [HttpGet("game-activity/quality")]
+    public async Task<IActionResult> GameQuality([FromServices] AppDbContext db, [FromServices] TimeProvider clock,
+        CancellationToken ct, [FromQuery] int days = 30, [FromQuery] string? version = null, [FromQuery] Guid? build = null)
+    {
+        if (days is not (7 or 30 or 90) || version?.Length > 32)
+            return BadRequest(ApiResponse<object>.Fail("Bộ lọc chưa hợp lệ.", ErrorCodes.ValidationError));
+        return Ok(ApiResponse<AdminGameQualityResponse>.Ok(
+            await GameQualityReport.ReadAsync(db, clock.GetUtcNow().UtcDateTime, days, version, ct, build)));
+    }
+
     [HttpGet("finance")]
     public async Task<IActionResult> Finance([FromServices] AppDbContext db, [FromServices] TimeProvider clock,
-        [FromQuery] int days = 30, [FromQuery] Guid? userId = null, CancellationToken ct = default)
+        [FromQuery] int days = 30, [FromQuery] Guid? userId = null, CancellationToken ct = default,
+        [FromQuery] bool details = false)
     {
         if (days is not (1 or 7 or 30 or 90))
             return BadRequest(ApiResponse<object>.Fail("Chọn khoảng thời gian 1, 7, 30 hoặc 90 ngày.", ErrorCodes.ValidationError));
-        return Ok(ApiResponse<object>.Ok(await AdminFinanceReport.GetAsync(db, clock.GetUtcNow().UtcDateTime, days, userId, ct)));
+        return Ok(ApiResponse<object>.Ok(await AdminFinanceReport.GetAsync(db, clock.GetUtcNow().UtcDateTime, days, userId, ct, details)));
     }
 
     [HttpGet("remote-fixed/game-defaults")]
@@ -123,8 +161,9 @@ public sealed class AdminController(
         Execute(() => analytics.PlayerAsync(userId, page, ct), ct);
 
     [HttpGet("economy")]
-    public Task<IActionResult> Economy([FromServices] EconomyAdminService economy, CancellationToken ct) =>
-        WithAdmin(id => economy.GetAsync(id, ct), ct);
+    public Task<IActionResult> Economy([FromServices] EconomyAdminService economy, CancellationToken ct,
+        [FromQuery] bool rewardAudit = false, [FromQuery] bool itemUsage = false) =>
+        WithAdmin(id => economy.GetAsync(id, ct, rewardAudit, itemUsage), ct);
 
     [HttpGet("economy/history")]
     public Task<IActionResult> EconomyHistory([FromQuery] EconomyHistoryQuery query,
@@ -186,6 +225,16 @@ public sealed class AdminController(
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public Task<IActionResult> EventGifts([FromServices] EventGiftService gifts, CancellationToken ct) =>
         Execute(() => gifts.GetAdminAsync(ct), ct);
+
+    [HttpGet("event-gifts/report")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> EventGiftReport([FromServices] EventGiftService gifts,
+        [FromQuery] int days = 30, CancellationToken ct = default)
+    {
+        if (days is not (1 or 7 or 30 or 90))
+            return BadRequest(ApiResponse<object>.Fail("Chọn khoảng thời gian 1, 7, 30 hoặc 90 ngày.", ErrorCodes.ValidationError));
+        return await Execute(() => gifts.GetAdminReportAsync(days, ct), ct);
+    }
 
     [HttpPost("event-gifts")]
     public Task<IActionResult> CreateEventGift(SaveEventGift request, [FromServices] EventGiftService gifts, CancellationToken ct) =>
@@ -381,6 +430,8 @@ public sealed class AdminController(
                 .Where(entry => entry.TargetId == item.MatchId && (entry.Action == "FLAG_MATCH" || entry.Action == "CLEAR_MATCH"))
                 .OrderByDescending(entry => entry.CreatedAtUtc).ThenByDescending(entry => entry.Id)
                 .Select(entry => entry.Action).FirstOrDefault() == "FLAG_MATCH");
+        if (query.MissingResultOnly)
+            matches = AdminDashboardService.WithoutResult(matches);
 
         static string[] Values(string? value) => (value ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var maps = Values(query.Maps);
@@ -488,7 +539,19 @@ public sealed class AdminController(
                 DisconnectedAtUtc = item.DisconnectedAtUtc,
                 KickedAtUtc = item.KickedAtUtc
             }).ToArrayAsync(ct);
-        return Ok(ApiResponse<AdminMatchDetailResponse>.Ok(new() { Match = match, Players = players }));
+        const int connectionEventLimit = 100;
+        var connectionEvents = await db.MatchConnectionEvents.AsNoTracking().Where(item => item.MatchId == matchId)
+            .OrderByDescending(item => item.RecordedAtUtc).ThenBy(item => item.UserId).ThenBy(item => item.EventId)
+            .Take(connectionEventLimit + 1)
+            .Select(item => new { item.EventId, item.UserId, item.Kind, item.RecordedAtUtc }).ToArrayAsync(ct);
+        return Ok(ApiResponse<AdminMatchDetailResponse>.Ok(new()
+        {
+            Match = match,
+            Players = players,
+            ConnectionEvents = connectionEvents.Take(connectionEventLimit)
+                .Select(item => new AdminMatchConnectionEvent(item.EventId, item.UserId, item.Kind.ToString(), item.RecordedAtUtc)).ToArray(),
+            MoreConnectionEvents = connectionEvents.Length > connectionEventLimit
+        }));
     }
     [HttpGet("moderation/{targetId:guid}")]
     public Task<IActionResult> ModerationHistory(Guid targetId,
@@ -515,6 +578,16 @@ public sealed class AdminController(
     public Task<IActionResult> ListRooms([FromQuery] string? roomCode, [FromQuery] bool activeOnly,
         [FromServices] RoomSessionService rooms, CancellationToken ct) =>
         WithAdmin(adminId => rooms.ListForAdminAsync(adminId, ct, roomCode, activeOnly), ct);
+
+    [HttpGet("rooms/activity")]
+    public async Task<IActionResult> RoomActivity([FromServices] AppDbContext db, [FromServices] TimeProvider clock,
+        CancellationToken ct, [FromQuery] int days = 30)
+    {
+        if (days is not (7 or 30 or 90))
+            return BadRequest(ApiResponse<object>.Fail("Khoảng ngày không hợp lệ.", ErrorCodes.ValidationError));
+        var report = await AdminRoomActivityReport.ReadAsync(db, clock.GetUtcNow().UtcDateTime, days, ct);
+        return Ok(ApiResponse<AdminRoomActivityResponse>.Ok(report));
+    }
 
     [HttpGet("rooms/{roomInstanceId:guid}")]
     public Task<IActionResult> GetRoom(Guid roomInstanceId, [FromServices] RoomSessionService rooms, CancellationToken ct) =>
