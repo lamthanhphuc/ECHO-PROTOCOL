@@ -146,6 +146,7 @@ namespace EchoProtocol.Networking.Authority
         public bool supportsRelativeAdaptiveV02;
         public string gameVersion;
         public bool supportsGameplayTuning;
+        public bool supportsStandardRfb2;
         public string mapId;
         public string difficulty;
         public string resolutionMode;

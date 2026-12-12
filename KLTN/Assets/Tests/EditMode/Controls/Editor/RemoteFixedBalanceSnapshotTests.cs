@@ -98,9 +98,9 @@ namespace EchoProtocol.Networking.Tests
         private static (
             MatchAuthorityDto Context,
             LockedBalanceDto Locked,
-            Guid MatchId) LockedExample()
+            Guid MatchId) LockedExample(string json = ValidJson)
         {
-            var bytes = Encoding.UTF8.GetBytes(ValidJson);
+            var bytes = Encoding.UTF8.GetBytes(json);
             var hash = Hash(bytes);
             var matchId = Guid.NewGuid();
 
@@ -205,6 +205,20 @@ namespace EchoProtocol.Networking.Tests
                     "NORMAL",
                     out _),
                 Is.False);
+        }
+
+        [TestCase("STANDARD", false)]
+        [TestCase("TEST_ONLY", true)]
+        public void LockedRfb2Balance_AcceptsOfficialAndPreviouslyLockedMatches(string policy, bool isTestOnly)
+        {
+            var json = ValidJson.Replace("RFB-1", "RFB-2").TrimEnd('}') + "},\"gameplay\":[]," +
+                "\"content\":{\"gameVersion\":\"0.1.1\",\"mode\":\"EXPEDITION\",\"monster\":\"STALKER\",\"route\":\"DEFAULT_ROUTE\"}}";
+            var data = LockedExample(json);
+            data.Context.matchDataPolicy = policy;
+
+            Assert.That(RemoteFixedBalanceSnapshot.TryDecodeLocked(data.Context, data.Locked, data.MatchId,
+                "SciFi", "NORMAL", out var snapshot), Is.True);
+            Assert.That(snapshot.IsTestOnly, Is.EqualTo(isTestOnly));
         }
 
         [Test]

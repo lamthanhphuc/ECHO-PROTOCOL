@@ -132,11 +132,11 @@ namespace EchoProtocol.Networking
         public long V02SlowUntilTick => Object != null && Object.IsValid && Runner != null && ExternalSlowTimer.IsRunning
             ? Runner.Tick.Raw + System.Math.Max(0, ExternalSlowTimer.RemainingTicks(Runner) ?? 0) : 0;
         private bool UsesPurgeStamina => SceneManager.GetActiveScene().name == AlienHuntMission.SceneName;
+        public const float PurgeDefaultMaxStamina = 250f;
         public float MaxStamina => BaseMaxStamina + EchoProtocol.Salvage.SalvageRunState.PowerBonus(gameObject, EchoProtocol.Salvage.SalvagePower.Stamina);
-        private float BaseMaxStamina => UsesPurgeStamina
-            ? 250f
-            : Object != null && Object.IsValid && RemoteFixedMaxStamina > 0f
-                ? RemoteFixedMaxStamina : _maxStamina;
+        private float BaseMaxStamina => Object != null && Object.IsValid && RemoteFixedMaxStamina > 0f
+            ? RemoteFixedMaxStamina
+            : UsesPurgeStamina ? PurgeDefaultMaxStamina : _maxStamina;
         private float SprintStaminaDrain => HasRemoteFixedBalance && RemoteFixedStaminaDrain > 0f
             ? RemoteFixedStaminaDrain : UsesPurgeStamina ? 22f : _sprintStaminaDrainPerSecond;
         private float StaminaRegen => BaseStaminaRegen * EchoProtocol.Salvage.SalvageRunState.PowerMultiplier(gameObject, EchoProtocol.Salvage.SalvagePower.Recovery);

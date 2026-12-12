@@ -165,6 +165,7 @@ namespace EchoProtocol.Networking.Authority
                     supportsRelativeAdaptiveV02 = true,
                     balanceProtocolVersion = "RFB-1",
                     supportsGameplayTuning = true,
+                    supportsStandardRfb2 = true,
                     gameVersion = UnityEngine.Application.version
                 });
 

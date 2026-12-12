@@ -122,8 +122,7 @@ namespace EchoProtocol.Networking.Authority
                 && TryDecode(
                     locked.snapshotPayloadBase64,
                     context.balanceHash,
-                    out var decoded) && decoded.MatchesContent(expectedMap)
-                && (decoded.schemaVersion != "RFB-2" || context.matchDataPolicy == "TEST_ONLY")))
+                    out var decoded) && decoded.MatchesContent(expectedMap)))
                 return false;
 
             decoded.IsTestOnly = context.matchDataPolicy == "TEST_ONLY";
