@@ -74,8 +74,8 @@ namespace EchoProtocol.AI.Common.AED
                 .OrderBy(x => x.Id, StringComparer.Ordinal).Select(x => x.Id).FirstOrDefault() ?? episode.Id;
         }
 
-        public static AEDV02ResolvedOpportunity AttributableReliefEpisode(AEDV02Key key,
-            IEnumerable<AEDV02ResolvedOpportunity> source)
+        public static AEDV02ResolvedOpportunity? AttributableReliefEpisode(AEDV02Key key,
+            IEnumerable<AEDV02ResolvedOpportunity>? source)
         {
             var rows = source?.ToArray() ?? Array.Empty<AEDV02ResolvedOpportunity>();
             string axis = AEDV02PilotOpportunities.ReliefAxis(key);
@@ -85,7 +85,7 @@ namespace EchoProtocol.AI.Common.AED
                 .ThenBy(x => x.UserId).ThenBy(x => CanonicalReliefId(x, rows), StringComparer.Ordinal).FirstOrDefault();
         }
 
-        public static bool ReliefEvidenceAvailable(IEnumerable<AEDV02ResolvedOpportunity> source, AEDV02Key key, Guid user)
+        public static bool ReliefEvidenceAvailable(IEnumerable<AEDV02ResolvedOpportunity>? source, AEDV02Key key, Guid user)
         {
             var rows = source?.Where(x => x?.IsValid() == true && x.UserId == user).ToArray()
                 ?? Array.Empty<AEDV02ResolvedOpportunity>();
