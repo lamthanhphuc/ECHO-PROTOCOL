@@ -1,5 +1,15 @@
 import { expect, test } from "@playwright/test";
 
+test("link previews use the runtime public origin and a reachable image", async ({ request, baseURL }) => {
+  const response = await request.get("/", { headers: { "User-Agent": "facebookexternalhit/1.1" } });
+  expect(response.ok()).toBeTruthy();
+  const url = new URL("/media/facility.webp", baseURL).href;
+  expect(await response.text()).toContain(`property="og:image" content="${url}"`);
+  const image = await request.get(url);
+  expect(image.status()).toBe(200);
+  expect(image.headers()["content-type"]).toContain("image/webp");
+});
+
 test("landing navigation, maps and gallery work by keyboard and pointer", async ({ page }) => {
   await page.goto("/");
   const header = page.locator("header");

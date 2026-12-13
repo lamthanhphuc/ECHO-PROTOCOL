@@ -16,9 +16,27 @@ test("buy a catalog item, view the balance and equip it from the account invento
   const balance = page.getByRole("group", { name: "Số dư Credits" });
   await expect(balance).toContainText("100 Credits");
   await expect(balance.getByRole("link")).toHaveCount(0);
-  await page.getByRole("button", { name: "Mua", exact: true }).first().click();
+  const buy = page.getByRole("button", { name: "Mua", exact: true }).first();
+  const dialog = page.getByRole("dialog", { name: "Xác nhận mua vật phẩm" });
+  let posts = 0;
+  page.on("request", req => { if (req.method() === "POST" && req.url().endsWith("/api/bff/player/purchase")) posts++; });
+  await buy.click();
+  await expect(dialog).toContainText("Sở hữu vĩnh viễn");
+  await expect(dialog).toContainText("70 Credits");
+  await dialog.getByRole("button", { name: "Hủy" }).click();
+  await expect(buy).toBeFocused();
+  await buy.press("Enter");
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  expect(posts).toBe(0);
+  await expect(balance).toContainText("100 Credits");
+  await buy.click();
+  await dialog.getByRole("button", { name: "Xác nhận mua", exact: true }).press("Enter");
+  await page.keyboard.press("Enter");
   await expect(page.getByText("Đã sở hữu")).toBeVisible();
   await expect(balance).toContainText("70 Credits");
+  expect(posts).toBe(1);
   await page.goto("/inventory");
   await page.getByRole("link", { name: "Đã mua", exact: true }).click();
   await expect(page.getByText("Astronaut · Mặc định")).toHaveCount(0);
@@ -44,6 +62,7 @@ test("Credits checkout sends the current sale batch and the storefront refreshes
   await expect(page.getByText(/Còn 1 \/ 1 suất/)).toBeVisible();
   await expect(page.getByText(/Đợt bán còn \d/)).toBeVisible();
   await page.getByRole("button", { name: "Mua", exact: true }).last().click();
+  await page.getByRole("button", { name: "Xác nhận mua", exact: true }).click();
   await expect(page.getByText("Hết suất", { exact: true })).toBeVisible();
 });
 
@@ -206,12 +225,11 @@ test("admin configures a tool rental and the player buys it with Credits", async
   await expect(page.getByText(/Gói 24 giờ · Còn 20 \/ 20 suất hôm nay/)).toBeVisible();
   await expect.poll(() => page.getByRole("img", { name: "Field Scanner" }).evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(64);
   await expect(page.getByText(/Suất mới sau \d/)).toBeVisible();
-  page.once("dialog", async (dialog) => {
-    expect(dialog.message()).toMatch(/24 giờ.*25 Credits/);
-    expect(dialog.message()).toContain("Dự kiến hết hạn");
-    await dialog.accept();
-  });
   await page.getByRole("button", { name: "Thuê 24 giờ" }).click();
+  const rentalReview = page.getByRole("dialog", { name: "Xác nhận thuê 24 giờ" });
+  await expect(rentalReview).toContainText("Dự kiến hết hạn");
+  await expect(rentalReview).toContainText("25 Credits");
+  await rentalReview.getByRole("button", { name: "Xác nhận thuê", exact: true }).click();
   await expect(page.getByText(/Còn 19 \/ 20 suất hôm nay/)).toBeVisible();
   await expect(page.getByRole("group", { name: "Số dư Credits" })).toContainText("75 Credits");
   await expect(page.getByText(/Còn (24 giờ 0|23 giờ 59) phút · Đến/)).toBeVisible();

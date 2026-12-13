@@ -86,17 +86,17 @@ export function TimedOfferEditor({ route, title, createLabel, entry, close, save
   return <AdminDialog title={title} onDismiss={close} busy={busy}>
     <form aria-label={title} onSubmit={submit} className="grid gap-4">
       <fieldset disabled={busy} className="grid min-w-0 gap-3 sm:grid-cols-2">{children}</fieldset>
-      <fieldset disabled={busy}>
-        <legend className="mb-2 text-sm font-semibold">{route === "announcements" ? "Lịch áp dụng · Giờ Việt Nam" : "Lịch áp dụng"}</legend>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <VietnamDateTimeFields name="starts" label="Bắt đầu" value={vietnamDateTimeInput(entry?.startsAtUtc)} error={scheduleErrors.starts} required />
-          <VietnamDateTimeFields name="ends" label="Kết thúc" value={vietnamDateTimeInput(entry?.endsAtUtc)} error={scheduleErrors.ends} required />
+      <fieldset disabled={busy} className="min-w-0">
+        <legend className="text-sm font-semibold">Lịch áp dụng</legend>
+        <div className="mt-2 grid gap-3">
+          <VietnamDateTimeFields scheduleRow name="starts" label="Bắt đầu" value={vietnamDateTimeInput(entry?.startsAtUtc)} error={scheduleErrors.starts} required />
+          <VietnamDateTimeFields scheduleRow name="ends" label="Kết thúc" value={vietnamDateTimeInput(entry?.endsAtUtc)} error={scheduleErrors.ends} required />
         </div>
       </fieldset>
       {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
-      <div className="flex flex-wrap gap-2">
-        <button type="submit" className="button" disabled={busy}>{busy ? "Đang lưu…" : entry ? "Lưu thay đổi" : createLabel}</button>
+      <div className="flex flex-wrap justify-end gap-2 border-t border-[var(--line)] pt-4">
         <button type="button" className="button button-secondary" disabled={busy} onClick={close}>Hủy</button>
+        <button type="submit" className="button" disabled={busy}>{busy ? "Đang lưu…" : entry ? "Lưu thay đổi" : createLabel}</button>
       </div>
     </form>
     {confirmation}

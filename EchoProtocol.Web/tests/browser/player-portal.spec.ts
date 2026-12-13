@@ -76,6 +76,8 @@ test("wallet history keeps pagination and ledger filters on mobile and defers su
   await expect(page).toHaveURL("/wallet/history/purchases?page=2");
 
   await tabs.getByRole("link", { name: "Biến động số dư" }).click();
+  await expect(page.getByText("Số dư mở sổ", { exact: true })).toBeVisible();
+  await expect(page.getByText("200 Credits", { exact: true }).first()).toBeVisible();
   await page.getByText("Lọc biến động số dư").click();
   await page.getByRole("combobox", { name: "Loại giao dịch" }).selectOption("EVENT_GIFT");
   await page.getByLabel("Từ ngày", { exact: true }).fill("08/12/2026");

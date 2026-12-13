@@ -85,10 +85,16 @@ export function AnnouncementsPanel({ announcements, gifts, create }: {
           ? { title: "Tắt bảo trì", target: announcement.titleVi, impact: "Thông báo vẫn được hiển thị theo lịch. Người chơi có thể tạo phòng và bắt đầu trận nếu không có lịch bảo trì khác." }
           : null;
       }}>
-      <label className="admin-field">Tiêu đề tiếng Việt<input name="titleVi" className="input" maxLength={100} defaultValue={announcement?.titleVi} required /></label>
-      <label className="admin-field">Tiêu đề tiếng Anh<input name="titleEn" className="input" maxLength={100} defaultValue={announcement?.titleEn} required /></label>
-      <label className="admin-field">Nội dung tiếng Việt<textarea name="bodyVi" className="input" maxLength={320} rows={3} defaultValue={announcement?.bodyVi} required /></label>
-      <label className="admin-field">Nội dung tiếng Anh<textarea name="bodyEn" className="input" maxLength={320} rows={3} defaultValue={announcement?.bodyEn} required /></label>
+      <fieldset className="grid min-w-0 gap-3 rounded-lg border border-[var(--line)] p-3">
+        <legend className="px-1 text-sm font-semibold">Tiếng Việt</legend>
+        <label className="admin-field">Tiêu đề tiếng Việt<input name="titleVi" className="input" maxLength={100} defaultValue={announcement?.titleVi} required /></label>
+        <label className="admin-field">Nội dung tiếng Việt<textarea name="bodyVi" className="input" maxLength={320} rows={3} defaultValue={announcement?.bodyVi} required /></label>
+      </fieldset>
+      <fieldset className="grid min-w-0 gap-3 rounded-lg border border-[var(--line)] p-3">
+        <legend className="px-1 text-sm font-semibold">Tiếng Anh</legend>
+        <label className="admin-field">Tiêu đề tiếng Anh<input name="titleEn" className="input" maxLength={100} defaultValue={announcement?.titleEn} required /></label>
+        <label className="admin-field">Nội dung tiếng Anh<textarea name="bodyEn" className="input" maxLength={320} rows={3} defaultValue={announcement?.bodyEn} required /></label>
+      </fieldset>
       <div className="min-w-0">
         <label className="admin-field">Quà sự kiện liên kết
           <select name="eventGiftId" className="input" defaultValue={linkedGiftId} disabled={gifts === null}

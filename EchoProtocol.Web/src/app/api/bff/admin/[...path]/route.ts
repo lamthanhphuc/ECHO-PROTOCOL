@@ -1,3 +1,4 @@
+import { sameOrigin } from "@/lib/api/origin";
 import { NextResponse } from "next/server";
 import { backendRequest } from "@/lib/api/backend-client";
 import { routeErrorResponse } from "@/lib/api/route-response";
@@ -24,10 +25,8 @@ export async function POST(
   context: { params: Promise<{ path: string[] }> },
 ): Promise<NextResponse> {
   try {
-    const origin = request.headers.get("origin");
-    const expectedOrigin = process.env.WEB_PUBLIC_ORIGIN;
 
-    if (!expectedOrigin || origin !== expectedOrigin) {
+    if (!sameOrigin(request)) {
       return NextResponse.json(
         {
           success: false,

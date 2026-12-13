@@ -108,7 +108,7 @@ function PromotionEditor({ items, promotion, close, saved }: {
           {items.map(row => <option value={row.itemId} key={row.itemId}>{row.itemName}</option>)}
         </select>
       </label>}
-    <label className="admin-field">Giá ưu đãi (Credits)<input name="price" className="input" type="number" min={0} max={1000000}
+    <label className={base == null ? "admin-field sm:col-span-2" : "admin-field"}>Giá ưu đãi (Credits)<input name="price" className="input" type="number" min={0} max={1000000}
       value={price} onChange={event => setPrice(event.target.value)} required /></label>
     {base != null && <div className="rounded-lg border border-[var(--line)] bg-white/5 p-3 text-sm">
       <p>Giá thường hiện tại <strong className="tabular-nums">{formatNumber(base)} Credits</strong></p>

@@ -30,7 +30,7 @@ export function ChatWordsForm({ initialWords, updatedAtUtc }: { initialWords: st
 
   function addWord(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const word = newWord.trim();
+    const word = newWord.trim().normalize("NFC");
     if (!word || word.length > 50 || !/[\p{L}\p{N}]/u.test(word) || /[\p{C}]/u.test(word)) {
       setStatus("Nhập từ hoặc cụm từ hợp lệ, tối đa 50 ký tự.");
       setError(true);
@@ -59,8 +59,9 @@ export function ChatWordsForm({ initialWords, updatedAtUtc }: { initialWords: st
     setStatus("");
     try {
       const response = await fetch("/api/bff/admin/chat-words", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ words }),
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ words, expectedUpdatedAtUtc: savedAt }),
       });
+      if (response.status === 409) throw new Error("Danh sách đã thay đổi. Bản nháp vẫn còn ở đây. Sao chép thay đổi trước khi tải lại trang.");
       const result = await response.json() as SaveResponse;
       if (!response.ok || !result.success || !result.data) throw new Error("Không thể lưu danh sách.");
       setWords(result.data.words);
@@ -93,7 +94,7 @@ export function ChatWordsForm({ initialWords, updatedAtUtc }: { initialWords: st
         <input id="new-chat-word" value={newWord} onChange={(event) => setNewWord(event.target.value)}
           maxLength={50} disabled={saving} placeholder="Ví dụ: cụm từ cần chặn"
           className="min-w-0 flex-1 rounded border border-zinc-600 bg-zinc-950 px-3 py-2 text-zinc-100 placeholder:text-zinc-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-500" />
-        <button type="submit" disabled={saving || !newWord.trim()} className="button button-secondary">Thêm vào danh sách</button>
+        <button type="submit" disabled={saving || !newWord.trim().normalize("NFC")} className="button button-secondary">Thêm vào danh sách</button>
       </div>
       <p className="text-xs text-zinc-300">Mỗi mục tối đa 50 ký tự. Áp dụng cho cả chữ hoa và chữ thường.</p>
     </form>

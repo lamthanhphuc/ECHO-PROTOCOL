@@ -1,3 +1,5 @@
+import { TableRegion } from "@/components/ui/table-region";
+import { Suspense } from "react";
 import Link from "next/link";
 import { GameActivityTabs } from "@/components/admin/game-activity-tabs";
 import { MapJourneyPanels } from "@/components/admin/map-journey-panels";
@@ -12,7 +14,7 @@ import { matchConnectionLabels } from "@/lib/utils/match-connection-events";
 
 const maps = ["SciFi", "Scene_A", "Scene_B", "Salvage_SciFi"];
 const difficulties = ["EASY", "NORMAL", "HARD"];
-const periods = [7, 30, 90];
+const periods = [1, 7, 30, 90];
 const decimal = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 });
 const percent = new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 1 });
 
@@ -27,6 +29,39 @@ export default async function MatchAnalyticsPage({ searchParams }: { searchParam
   const map = typeof params.map === "string" && maps.includes(params.map) ? params.map : "";
   const difficulty = typeof params.difficulty === "string" && difficulties.includes(params.difficulty) ? params.difficulty : "";
   const query = queryString({ days, map: map || undefined, difficulty: difficulty || undefined });
+  return <>
+    <PageHeader title="Bản đồ và trận đấu"
+      description="Trận đấu chính thức" />
+    <GameActivityTabs active="matches" days={days} />
+    <Panel className="mb-4">
+      <form key={query} className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_2fr_1fr_auto]">
+        <label className="grid gap-1 text-sm">Khoảng thời gian
+          <select name="days" aria-label="Khoảng thời gian" className="input" defaultValue={days}>
+            {periods.map(period => <option key={period} value={period}>{period} ngày gần nhất</option>)}
+          </select>
+        </label>
+        <label className="grid gap-1 text-sm">Bản đồ
+          <select name="map" aria-label="Bản đồ" className="input" defaultValue={map}>
+            <option value="">Tất cả bản đồ</option>
+            {maps.map(item => <option key={item} value={item}>{matchMapLabel(item)}</option>)}
+          </select>
+        </label>
+        <label className="grid gap-1 text-sm">Độ khó
+          <select name="difficulty" aria-label="Độ khó" className="input" defaultValue={difficulty}>
+            <option value="">Tất cả độ khó</option>
+            {difficulties.map(item => <option key={item} value={item}>{matchDifficultyLabel(item)}</option>)}
+          </select>
+        </label>
+        <button type="submit" className="button button-secondary">Áp dụng</button>
+      </form>
+    </Panel>
+    <Suspense key={query} fallback={<Panel><p role="status">Đang tải số liệu trận đấu…</p></Panel>}>
+      <MatchReport query={query} map={map} difficulty={difficulty} />
+    </Suspense>
+  </>;
+}
+
+async function MatchReport({ query, map, difficulty }: { query: string; map: string; difficulty: string }) {
   const report = await adminApi.gameMatchAnalytics(query).catch(error => {
     if (error instanceof BackendApiError && error.status !== 403) return null;
     throw error;
@@ -53,37 +88,19 @@ export default async function MatchAnalyticsPage({ searchParams }: { searchParam
   const participation = report?.participation;
   const matchesWithPlayers = participation?.teamSizes.reduce((sum, row) => sum + row.matches, 0) ?? 0;
   return <>
-    <PageHeader title="Bản đồ và trận đấu" />
-    <GameActivityTabs active="matches" days={days} />
-    <Panel className="mb-4">
-      <form className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_2fr_1fr_auto]">
-        <label className="grid gap-1 text-sm">Khoảng thời gian
-          <select name="days" aria-label="Khoảng thời gian" className="input" defaultValue={days}>
-            {periods.map(period => <option key={period} value={period}>{period} ngày gần nhất</option>)}
-          </select>
-        </label>
-        <label className="grid gap-1 text-sm">Bản đồ
-          <select name="map" aria-label="Bản đồ" className="input" defaultValue={map}>
-            <option value="">Tất cả bản đồ</option>
-            {maps.map(item => <option key={item} value={item}>{matchMapLabel(item)}</option>)}
-          </select>
-        </label>
-        <label className="grid gap-1 text-sm">Độ khó
-          <select name="difficulty" aria-label="Độ khó" className="input" defaultValue={difficulty}>
-            <option value="">Tất cả độ khó</option>
-            {difficulties.map(item => <option key={item} value={item}>{matchDifficultyLabel(item)}</option>)}
-          </select>
-        </label>
-        <button type="submit" className="button button-secondary">Áp dụng</button>
-      </form>
-    </Panel>
-    {!report ? <Panel><p role="status">Chưa tải được báo cáo trận đấu.</p></Panel> :
+    {!report ? <Panel><div className="flex flex-wrap items-center justify-between gap-3">
+      <p role="status">Chưa tải được báo cáo trận đấu.</p>
+      <a className="button button-secondary" href={`/admin/activity/matches${query}`}>Thử lại</a>
+    </div></Panel> :
       <div className="space-y-4">
         {activity && <Panel>
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
             <h2 className="admin-section-title">Lượt chơi và kết quả theo bản đồ</h2>
             <p className="muted text-sm">
-              <strong className="text-[var(--text)]">{formatNumber(started)}</strong> trận bắt đầu
+              <Link className="admin-link" href={"/admin/matches" + queryString({
+                tab: "matches", reportScope: "officialStarts", observedAtUtc: report.observedAtUtc,
+                startedFrom: report.from, startedTo: report.through, maps: map, difficulties: difficulty,
+              })}><strong>{formatNumber(started)}</strong> trận bắt đầu</Link>
               <span className="mx-2">·</span>
               <strong className="text-[var(--text)]">{formatNumber(activity.players)}</strong> người chơi
             </p>
@@ -94,7 +111,7 @@ export default async function MatchAnalyticsPage({ searchParams }: { searchParam
                 {activity.singleStartPlayers != null && <p>{formatNumber(activity.singleStartPlayers)} người bắt đầu đúng một trận trong kỳ</p>}
                 {activity.secondMatchPlayers != null && <p><strong className="text-[var(--text)]">{formatNumber(activity.secondMatchPlayers)}</strong> người bắt đầu trận thứ hai</p>}
               </div>
-              <div className="mt-3 overflow-x-auto">
+              <TableRegion label="Lượt chơi và kết quả theo bản đồ" className="mt-3">
                 <table aria-label="Lượt chơi và kết quả theo bản đồ" className="text-sm [&_th]:!whitespace-normal">
                   <thead><tr>
                     <th scope="col">Bản đồ</th>
@@ -116,10 +133,10 @@ export default async function MatchAnalyticsPage({ searchParams }: { searchParam
                     </td>
                   </tr>)}</tbody>
                 </table>
-              </div>
+              </TableRegion>
               <details className="muted mt-3 text-sm">
                 <summary className="cursor-pointer">Cách tính</summary>
-                <p className="mt-2">Đếm trận bắt đầu trong kỳ và đếm mỗi người một lần trên từng bản đồ. Tổng số người chỉ đếm mỗi người một lần.</p>
+                <p className="mt-2">Loại trừ trận luyện tập, thử nghiệm và kết quả demo. Lượt chơi tính theo ngày bắt đầu, kết quả theo ngày kết thúc. Mỗi người được tính một lần trên từng bản đồ. Tổng số người chỉ đếm mỗi người một lần.</p>
                 <p className="mt-1">Tỷ trọng so với tất cả bản đồ trong cùng kỳ và độ khó. Tỷ lệ có kết quả chỉ tính trên các trận đã kết thúc trong nhóm trên.</p>
                 {activity.secondMatchPlayers != null && <p className="mt-1">Trận thứ hai được xác định từ toàn bộ lịch sử đã ghi nhận. Bộ lọc áp dụng cho trận thứ hai.</p>}
               </details>
@@ -130,7 +147,7 @@ export default async function MatchAnalyticsPage({ searchParams }: { searchParam
             {shares.length === 0 ? <p className="muted mt-2 text-sm">Chưa ghi nhận trận có độ khó xác định trong phạm vi đã chọn.</p>
               : <>
                 <p className="muted mt-2 text-sm">So với tổng số trận ở cùng độ khó trên tất cả bản đồ trong kỳ.</p>
-                <div className="mt-2 overflow-x-auto">
+                <TableRegion label="Tỷ trọng chọn bản đồ theo độ khó" className="mt-2">
                   <table aria-label="Tỷ trọng chọn bản đồ theo độ khó" className="text-sm [&_th]:!whitespace-normal">
                     <thead><tr>
                       <th scope="col">Độ khó</th><th scope="col">Bản đồ</th>
@@ -144,12 +161,12 @@ export default async function MatchAnalyticsPage({ searchParams }: { searchParam
                       <td className="text-right font-semibold">{percent.format(row.started / row.difficultyTotal)}</td>
                     </tr>)}</tbody>
                   </table>
-                </div>
+                </TableRegion>
               </>}
           </details>}
           {modeRows.length > 0 && <section className="mt-4 border-t border-[var(--line)] pt-4">
             <h3 className="font-semibold">Trận bắt đầu theo chế độ và độ khó</h3>
-            <div className="mt-2 overflow-x-auto">
+            <TableRegion label="Trận bắt đầu theo chế độ và độ khó" className="mt-2">
               <table aria-label="Trận bắt đầu theo chế độ và độ khó" className="text-sm [&_th]:!whitespace-normal">
                 <thead><tr>
                   <th scope="col">Chế độ</th>
@@ -171,7 +188,7 @@ export default async function MatchAnalyticsPage({ searchParams }: { searchParam
                   </tr>;
                 })}</tbody>
               </table>
-            </div>
+            </TableRegion>
           </section>}
         </Panel>}
         <MapJourneyPanels replay={report.replayByMap} departures={report.departuresByMap}
@@ -192,12 +209,12 @@ export default async function MatchAnalyticsPage({ searchParams }: { searchParam
           <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="admin-section-title">Kết quả theo bản đồ</h2>
             <Link className="admin-link text-sm" href={"/admin/matches" + queryString({
-              tab: "matches", outcomes: "WIN,LOSE", maps: map || undefined, difficulties: difficulty || undefined,
+              tab: "matches", reportScope: "officialResults", observedAtUtc: report.observedAtUtc, maps: map || undefined, difficulties: difficulty || undefined,
               endedFrom: report.from, endedTo: report.through,
             })}>Xem trận trong kỳ</Link>
           </div>
           {outcomes.length === 0 ? <p className="muted text-sm">Chưa có trận đủ điều kiện trong khoảng đã chọn.</p> :
-            <div className="overflow-x-auto">
+            <TableRegion label="Kết quả theo bản đồ">
               <table aria-label="Kết quả theo bản đồ" className="text-sm [&_th]:!whitespace-normal">
                 <thead><tr>
                   <th scope="col">Bản đồ và độ khó</th>
@@ -227,7 +244,7 @@ export default async function MatchAnalyticsPage({ searchParams }: { searchParam
                   <td className="text-right tabular-nums">{row.objectiveCompletion === null ? "—" : percent.format(row.objectiveCompletion)}</td>
                 </tr>)}</tbody>
               </table>
-            </div>}
+            </TableRegion>}
         </Panel>
         {participation && participation.players > 0 && <Panel>
           <h2 className="admin-section-title">Người tham gia các trận có kết quả</h2>
@@ -254,8 +271,8 @@ export default async function MatchAnalyticsPage({ searchParams }: { searchParam
           <h2 className="admin-section-title">Hoạt động trong trận</h2>
           {report.gameplay.length === 0 ? <p className="muted mt-2 text-sm">Chưa có lượt chơi đủ dữ liệu trong kỳ.</p> : <>
             <p className="muted mt-2 text-sm">Một người có thể có nhiều lượt chơi. Bảng tính các lượt có đủ dữ liệu trận.</p>
-            <div className="mt-3 overflow-x-auto">
-              <table className="text-sm">
+            <TableRegion label="Hoạt động trong trận" className="mt-3">
+              <table aria-label="Hoạt động trong trận" className="text-sm">
                 <thead><tr>
                   <th scope="col">Bản đồ và độ khó</th>
                   <th scope="col" className="text-right">Lượt chơi</th>
@@ -273,14 +290,14 @@ export default async function MatchAnalyticsPage({ searchParams }: { searchParam
                     <td key={index} className="text-right tabular-nums">{value === null ? "—" : formatNumber(value)}</td>)}
                 </tr>)}</tbody>
               </table>
-            </div>
+            </TableRegion>
           </>}
         </Panel>
         <Panel>
           <h2 className="admin-section-title">Tải bản đồ và kết nối lại</h2>
           {!report.timings?.length ? <p className="muted mt-2 text-sm">Chưa có lần đo trong phạm vi đã chọn.</p> :
-            <div className="mt-3 overflow-x-auto">
-              <table className="text-sm">
+            <TableRegion label="Tải bản đồ và kết nối lại" className="mt-3">
+              <table aria-label="Tải bản đồ và kết nối lại" className="text-sm">
                 <thead><tr>
                   <th scope="col">Thao tác</th>
                   <th scope="col" className="text-right">Số lần</th>
@@ -305,10 +322,10 @@ export default async function MatchAnalyticsPage({ searchParams }: { searchParam
                 </tr>)}</tbody>
               </table>
               <p className="muted mt-2 text-sm">Thời lượng tính trên lần thành công. Tỷ lệ tính trên lần có kết quả thành công hoặc thất bại.</p>
-            </div>}
+            </TableRegion>}
           {!!report.reconnectByMapAndDifficulty?.length && <details className="mt-4 border-t border-[var(--line)] pt-3">
             <summary className="cursor-pointer text-sm font-semibold">Kết nối lại theo bản đồ và độ khó</summary>
-            <div className="mt-3 overflow-x-auto">
+            <TableRegion label="Kết nối lại theo bản đồ và độ khó" className="mt-3">
               <table aria-label="Kết nối lại theo bản đồ và độ khó" className="text-sm [&_th]:!whitespace-normal">
                 <thead><tr>
                   <th scope="col">Bản đồ và độ khó</th>
@@ -338,7 +355,7 @@ export default async function MatchAnalyticsPage({ searchParams }: { searchParam
                       <td key={index} className="text-right whitespace-nowrap">{value == null ? "—" : decimal.format(value / 1000) + " giây"}</td>)}
                   </tr>)}</tbody>
               </table>
-            </div>
+            </TableRegion>
             <p className="muted mt-2 text-xs">P50 và P95 là mốc thời gian mà 50% và 95% lần kết nối lại thành công hoàn tất trong vòng đó.</p>
           </details>}
           {report.hostHandoff && <section className="mt-4 border-t border-[var(--line)] pt-4">

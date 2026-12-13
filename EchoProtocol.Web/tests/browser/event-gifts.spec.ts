@@ -40,6 +40,7 @@ test("admin opens an event gift, a game claim leaves a private receipt, and stoc
   await trigger.click();
   const create = page.getByRole("form", { name: "Tạo đợt phát quà" });
   await expect(create.getByRole("group", { name: "Lịch áp dụng", exact: true })).toBeVisible();
+  await expect(create.getByText(/Giờ Việt Nam .*UTC\+7/)).toHaveCount(0);
   await create.getByRole("button", { name: "Hủy", exact: true }).click();
   await expect(trigger).toBeFocused();
   await trigger.click();

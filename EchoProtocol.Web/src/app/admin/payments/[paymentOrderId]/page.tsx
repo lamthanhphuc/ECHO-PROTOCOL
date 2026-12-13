@@ -91,7 +91,7 @@ export default async function PaymentDetailPage({ params, searchParams }: {
           </div>
           {walletTransaction && <p className="mt-2 text-sm">+{formatNumber(walletTransaction.amount)} Credits · Số dư {formatNumber(walletTransaction.balanceBefore)} → {formatNumber(walletTransaction.balanceAfter)} Credits</p>}
           {creditPostingSeconds != null && Number.isFinite(creditPostingSeconds) && creditPostingSeconds >= 0 &&
-            <p className="muted mt-1 text-sm">Từ xác nhận đến cộng Credits · {financeFormat("vi").duration(creditPostingSeconds)}</p>}
+            <p className="muted mt-1 text-sm">Từ xác nhận đến cộng Credits · {financeFormat().duration(creditPostingSeconds)}</p>}
           {walletId && <Link className="mt-2 inline-block admin-link" href={"/admin/wallet-transactions/" + walletId + queryString({ from: detailHref })}>Xem giao dịch cộng Credits</Link>}
           {fulfillment?.kind === "INVENTORY_ITEM" && fulfillment.inventoryItemId && <Link className="mt-2 inline-block admin-link"
             href={`/admin/users/${encodeURIComponent(order.userId)}` + queryString({ tab: "inventory", inventoryItemId: fulfillment.inventoryItemId }) + "#inventory-item"}>

@@ -2,13 +2,13 @@ import Link from "next/link";
 import { Panel, StatCard } from "@/components/ui/panel";
 import type { AdminFinanceReport } from "@/lib/types/admin";
 import { formatMoney, formatNumber, queryString } from "@/lib/utils/format";
-import { financeCopy, financeFormat, type FinanceLanguage } from "./finance-copy";
+import { financeCopy, financeFormat } from "./finance-copy";
 
-export function FinanceSummaryCards({ report, lang, userId, detailed = false }: {
-  report: AdminFinanceReport; lang: FinanceLanguage; userId?: string; detailed?: boolean;
+export function FinanceSummaryCards({ report, userId, detailed = false }: {
+  report: AdminFinanceReport; userId?: string; detailed?: boolean;
 }) {
-  const copy = financeCopy(lang);
-  const { number, money } = financeFormat(lang);
+  const copy = financeCopy;
+  const { number, money } = financeFormat();
   const filters = { userId, fromUtc: report.fromUtc, toUtc: report.toUtc };
   const paid = "/admin/payments" + queryString({ ...filters, dateBy: "paid" });
   const topItem = report.topItems[0];

@@ -471,7 +471,10 @@ test("Adaptive opens the requested section and requires a fresh preview after ed
 
 test("chat word changes survive failed saves and reset on cancel or success", async ({ page }) => {
   let shouldFail = true;
+  let conflict = false;
   await page.route("**/api/bff/admin/chat-words", route => {
+    expect(route.request().postDataJSON().expectedUpdatedAtUtc).toBe(conflict ? "2026-12-08T10:00:00Z" : null);
+    if (conflict) return route.fulfill({ status: 409, json: { success: false } });
     const words = route.request().postDataJSON().words;
     return shouldFail
       ? route.fulfill({ status: 503, json: { success: false, message: "Lỗi lưu fixture" } })
@@ -504,4 +507,88 @@ test("chat word changes survive failed saves and reset on cancel or success", as
   await save.click();
   await expect(page.getByText("3/256 mục đang chặn")).toBeVisible();
   await expect(save).toBeDisabled();
+  conflict = true;
+  await page.getByLabel("Tìm trong danh sách").clear();
+  await page.getByRole("button", { name: "Bỏ chặn mục cũ" }).click();
+  await save.click();
+  await expect(page.getByText(/Bản nháp vẫn còn/)).toBeVisible();
+  await expect(save).toBeEnabled();
+});
+
+test("profile issues stay on the matches page even when the dashboard is unavailable", async ({ page, request }) => {
+  const api = "http://127.0.0.1:3422/__operations";
+  await page.setViewportSize({ width: 390, height: 844 });
+  await request.post(api);
+  await page.goto("/admin");
+  await expect(page.getByRole("link", { name: "1 người chơi đã đăng ký" })).toHaveAttribute("href", "/admin/users?role=PLAYER");
+  const alerts = page.locator('a[href^="/admin/matches/profile-jobs"]');
+  await expect(alerts).toHaveCount(0);
+  await request.post(api, { data: { profileIssues: true } });
+  await page.reload();
+  await expect(alerts).toHaveCount(0);
+  await page.goto("/admin/matches?tab=matches");
+  await expect(page.getByRole("link", { name: "Hồ sơ AI cần kiểm tra" })).toBeVisible();
+  await page.goto("/admin/matches/profile-jobs?status=failed");
+  await expect(page).toHaveURL("/admin/matches/profile-jobs?status=failed");
+  await expect(page.getByText("1 hồ sơ cần kiểm tra")).toBeVisible();
+  await expect(page.getByRole("link", { name: /Xem trận/ })).toHaveAttribute("href", /14000000-0000-0000-0000-000000000002/);
+  await page.goto("/admin/matches/profile-jobs?status=expired");
+  await expect(page).toHaveURL("/admin/matches/profile-jobs?status=expired");
+  await expect(page.getByText("1 hồ sơ cần kiểm tra")).toBeVisible();
+  await expect(page.getByText("Không tìm thấy trận")).toBeVisible();
+  await request.post(api, { data: { dashboardUnavailable: true } });
+  await page.goto("/admin");
+  await expect(page.getByText("Chưa tải được số liệu phòng, trận và người chơi.")).toBeVisible();
+  await expect(alerts).toHaveCount(0);
+});
+
+test("configuration impact compares only matching game defaults, including detail and fallback", async ({ page, request }) => {
+  const api = "http://127.0.0.1:3422/__configuration";
+  await request.post(api, { data: { balanceDefaults: true } });
+  await page.goto("/admin/remote-fixed?create=1&mapId=SciFi&gameVersion=0.1.1");
+  const impact = page.getByRole("region", { name: "So sánh với mặc định trong game" });
+  await expect(impact).toContainText("Không có khác biệt");
+  await page.getByLabel("Tốc độ tuần tra (m/s)").fill("7");
+  await expect(impact).toContainText("6.5");
+  await expect(impact.locator("dt")).toHaveCount(1);
+  await page.getByText("Thông số nâng cao", { exact: true }).click();
+  const detection = page.getByLabel("Thời gian phát hiện (giây)");
+  await detection.fill("2");
+  await expect(impact.locator("dt")).toHaveCount(1);
+  await detection.fill("3");
+  await expect(impact.locator("dt")).toHaveCount(2);
+  await page.getByLabel("Phiên bản game tương thích").selectOption("0.1.2");
+  await expect(impact).toContainText("Chưa có bộ mặc định khớp");
+  await expect(impact.locator("dt")).toHaveCount(0);
+  await request.post(api, { data: { balanceDefaults: true, webOff: true } });
+  await page.goto("/admin/remote-fixed/fixture-expedition");
+  await expect(impact).toContainText("Nguồn Web đang tắt");
+  await expect(impact.locator("dt")).toHaveText("Tốc độ tuần tra");
+  expect((await (await request.get(api)).json()).data).toEqual([]);
+});
+
+test("reward simulation compares the unsaved draft and clears stale results without saving", async ({ page, request }) => {
+  await request.post("http://127.0.0.1:3422/__commerce");
+  await page.setViewportSize({ width: 390, height: 844 });
+  const saves: string[] = [];
+  page.on("request", req => {
+    if (req.method() === "POST" && req.url().endsWith("/economy/rewards")) saves.push(req.url());
+  });
+  await page.goto("/admin/economy");
+  await page.getByText("Mô phỏng thưởng theo trận", { exact: true }).click();
+  const form = page.getByRole("form", { name: "Mô phỏng thưởng" });
+  await form.getByLabel("Kết quả").selectOption("LOSE");
+  await form.getByLabel("Thời gian tham gia (phút)").fill("2");
+  await page.getByLabel("Credits tối đa/phút", { exact: true }).fill("5");
+  await form.getByRole("button", { name: "Tính thử" }).click();
+  await expect(form).toContainText("8 Credits · 4 XP");
+  await expect(form).toContainText("10 Credits · 4 XP");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.getByLabel("Credits tối đa/phút", { exact: true }).fill("6");
+  await expect(form).not.toContainText("10 Credits");
+  await form.getByLabel("Kết quả").selectOption("WIN");
+  await form.getByRole("button", { name: "Tính thử" }).click();
+  await expect(form.getByRole("alert")).toContainText("Không tính được thưởng");
+  await expect(form).not.toContainText("0 Credits");
+  expect(saves).toEqual([]);
 });

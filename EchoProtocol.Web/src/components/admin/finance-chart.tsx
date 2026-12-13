@@ -1,12 +1,12 @@
-import { financeCopy, type FinanceLanguage } from "./finance-copy";
+import { financeCopy } from "./finance-copy";
 
 type Row = { day: string; values: number[] };
 
-export function FinanceChart({ title, rows, labels, format, lang, fromUtc, toUtc }: {
+export function FinanceChart({ title, rows, labels, format, fromUtc, toUtc }: {
   title: string; rows: Row[]; labels: string[]; format: (value: number) => string;
-  lang: FinanceLanguage; fromUtc: string; toUtc: string;
+  fromUtc: string; toUtc: string;
 }) {
-  const copy = financeCopy(lang);
+  const copy = financeCopy;
   if (!rows.length) return <p className="muted mt-2 text-sm">{copy.noActivity}</p>;
   const timeline = new Map(rows.map(row => [row.day.slice(0, 10), row.values]));
   const days: Row[] = [];

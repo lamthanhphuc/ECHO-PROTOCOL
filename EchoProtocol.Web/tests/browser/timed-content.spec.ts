@@ -28,6 +28,7 @@ test("admin creates a skin promotion and checkout preserves the discount on the 
   await page.getByRole("button", { name: "Tạo ưu đãi", exact: true }).click();
   const create = page.getByRole("form", { name: "Tạo ưu đãi" });
   await expect(create.getByRole("group", { name: "Lịch áp dụng", exact: true })).toBeVisible();
+  await expect(create.getByText(/Giờ Việt Nam .*UTC\+7/)).toHaveCount(0);
   await create.getByRole("combobox", { name: "Vật phẩm" }).selectOption({ label: "Limited Coat" });
   await expect(create.getByText("100 Credits", { exact: true })).toBeVisible();
   await create.getByLabel("Giá ưu đãi (Credits)").fill("100");
@@ -59,6 +60,9 @@ test("admin creates a skin promotion and checkout preserves the discount on the 
   await expect(page.getByText(/Giờ vàng còn \d/)).toBeVisible();
 
   const quote = "**/api/bff/player/purchase/quote?*";
+  await page.getByRole("button", { name: "Mua", exact: true }).last().click();
+  const confirm = page.getByRole("button", { name: "Xác nhận mua", exact: true });
+  await expect(confirm).toBeVisible();
   await page.route(quote, async (route) => {
     const response = await route.fetch();
     const result = await response.json();
@@ -68,13 +72,14 @@ test("admin creates a skin promotion and checkout preserves the discount on the 
   page.on("request", (sent) => {
     if (sent.method() === "POST" && sent.url().endsWith("/api/bff/player/purchase")) purchaseCount++;
   });
-  await page.getByRole("button", { name: "Mua", exact: true }).last().click();
+  await confirm.click();
   await expect(page.getByRole("status").filter({ hasText: "Giá hoặc số suất vừa thay đổi" })).toBeVisible();
   await expect(page.getByRole("link", { name: "100 Credits", exact: true }).or(
     page.getByRole("group", { name: "Số dư Credits" }).getByText("100 Credits", { exact: true }))).toBeVisible();
   expect(purchaseCount).toBe(0);
   await page.unroute(quote);
   await page.getByRole("button", { name: "Mua", exact: true }).last().click();
+  await confirm.click();
   await expect(page.getByRole("link", { name: "30 Credits", exact: true }).or(
     page.getByRole("group", { name: "Số dư Credits" }).getByText("30 Credits", { exact: true }))).toBeVisible();
   await page.goto("/inventory?source=purchased");

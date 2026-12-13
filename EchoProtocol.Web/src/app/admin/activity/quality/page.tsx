@@ -7,7 +7,7 @@ import type { AdminGameQualityBuild } from "@/lib/types/admin";
 import type { SearchParams } from "@/lib/types/common";
 import { formatNumber, queryString } from "@/lib/utils/format";
 
-const periods = [7, 30, 90];
+const periods = [1, 7, 30, 90];
 const decimal = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 });
 const percent = new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 1 });
 const issueGroups = [

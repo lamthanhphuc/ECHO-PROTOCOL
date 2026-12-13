@@ -1,5 +1,6 @@
 import { TableRegion } from "@/components/ui/table-region";
 import { RemoteFixedActivation } from "@/components/admin/remote-fixed-activation";
+import { FixedImpact } from "@/components/admin/fixed-impact";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { configurationLabel, fixedMatchSource } from "@/lib/utils/match-configuration";
@@ -30,8 +31,8 @@ export default async function RemoteFixedDetailPage({ params, searchParams }: { 
   const { version } = await params;
   const query = await searchParams;
   const includeArchived = param(query.includeArchived);
-  const [detail, gameplayFields, status, catalog] = await Promise.all([
-    adminApi.remoteFixedVersion(version), adminApi.remoteGameplayFields(), adminApi.remoteFixedStatus(), adminApi.matchContent(),
+  const [detail, gameplayFields, status, catalog, defaults] = await Promise.all([
+    adminApi.remoteFixedVersion(version), adminApi.remoteGameplayFields(), adminApi.remoteFixedStatus(), adminApi.matchContent(), adminApi.unityBalanceDefaults(),
   ]);
   if (detail.mapId === "Salvage_SciFi") {
     redirect("/admin/remote-fixed" + queryString({ tab: "versions", mapId: detail.mapId, version, includeArchived, page: param(query.page) }));
@@ -105,6 +106,13 @@ export default async function RemoteFixedDetailPage({ params, searchParams }: { 
           <p className="code mt-2 break-all">{detail.contentHash}</p>
         </details>
       </Panel>
+      {snapshot && <FixedImpact mapId={detail.mapId} difficulty={detail.difficulty} build={content?.gameVersion}
+        defaults={defaults} enabled={status.remoteFixedEnabled} fields={[
+          ...groups.flatMap(group => group.fields.map(([key, label]) => ({
+            key, label, value: (snapshot?.[group.key] as Record<string, number> | undefined)?.[key],
+          }))),
+          ...overrides.map(item => ({ ...item, label: gameplayLabel(visibleLabels.get(item.key) ?? item.key) })),
+        ]} />}
       <Panel><h2 className="admin-section-title mb-2">Áp dụng cấu hình</h2>
         {active && <div className="mb-4 border-b border-[var(--line)] pb-4 text-sm">
           <h3 className="font-semibold">So với bản đang kích hoạt</h3>

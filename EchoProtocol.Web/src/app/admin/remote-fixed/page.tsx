@@ -33,9 +33,9 @@ export default async function RemoteFixedPage({ searchParams }: { searchParams: 
   const publishVersion = param(raw.publish);
   if (creating || editVersion || publishVersion) {
     const copyVersion = publishVersion || editVersion || param(raw.copy);
-    const [gameplayFields, content, salvageDefaults, copy, unityDefaults] = await Promise.all([
+    const [gameplayFields, content, salvageDefaults, copy, unityDefaults, previewStatus] = await Promise.all([
       adminApi.remoteGameplayFields(), adminApi.matchContent(), adminApi.salvageDefaultRules(),
-      copyVersion ? adminApi.remoteFixedVersion(copyVersion) : null, adminApi.unityBalanceDefaults(),
+      copyVersion ? adminApi.remoteFixedVersion(copyVersion) : null, adminApi.unityBalanceDefaults(), adminApi.remoteFixedStatus(),
     ]);
     const draft = !publishVersion && editVersion ? copy : null;
     const publishing = publishVersion ? copy : null;
@@ -48,7 +48,7 @@ export default async function RemoteFixedPage({ searchParams }: { searchParams: 
       <Panel>{publishVersion && !publishing?.isActive ? <p role="alert">Bản đang áp dụng đã thay đổi. Hãy mở lại cấu hình từ danh sách.</p>
         : blocked ? <p role="alert">Chỉ có thể sửa bản nháp chưa từng áp dụng.</p>
         : <RemoteFixedCreateForm key={copyVersion} gameplayFields={gameplayFields} content={content} salvageDefaults={salvageRules}
-          initialScope={scope} unityDefaults={unityDefaults} copySnapshot={copy?.snapshotJson}
+          initialScope={scope} enabled={previewStatus.remoteFixedEnabled} unityDefaults={unityDefaults} copySnapshot={copy?.snapshotJson}
           draft={draft ?? undefined} publishing={publishing ?? undefined} />}</Panel>
     </>;
   }

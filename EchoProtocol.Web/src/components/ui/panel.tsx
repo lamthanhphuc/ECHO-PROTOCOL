@@ -8,9 +8,9 @@ export function Panel({ children, className = "" }: { children: ReactNode; class
 export function PageHeader({ eyebrow, title, description }: {
   eyebrow?: string; title: string; description?: string;
 }) {
-  return <header className="mb-4 min-w-0 sm:mb-6">
+  return <header className="mb-4 min-w-0 max-w-full [overflow-wrap:anywhere] sm:mb-6">
     {eyebrow && <p className="eyebrow mb-2">{eyebrow}</p>}
-    <h1 className="page-title break-words text-3xl font-semibold tracking-wide text-white md:text-4xl">{title}</h1>
+    <h1 className="page-title text-3xl font-semibold tracking-wide text-white md:text-4xl">{title}</h1>
     {description && <p className="muted mt-2 max-w-3xl text-sm">{description}</p>}
   </header>;
 }

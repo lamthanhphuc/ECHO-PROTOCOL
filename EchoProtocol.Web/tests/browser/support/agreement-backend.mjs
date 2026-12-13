@@ -65,7 +65,7 @@ let fixedWebEnabled = true;
 let fixedChanges = [];
 let auditRead = null;
 const paged = (items) => ({ items, page: 1, totalPages: 1 });
-const opsPlayer = () => ({ userId: opsPlayerId, username: "host-qa", displayName: "Host QA",
+const opsPlayer = () => ({ userId: opsPlayerId, username: ops.username ?? "host-qa", displayName: "Host QA",
   role: "PLAYER", status: ops.locked ? "LOCKED" : "ACTIVE", level: 3, walletBalance: ops.balance, totalMatches: 0, totalWins: 0,
   createdAtUtc: opsTime, isConnectedToSession: false, hasRecentGameHeartbeat: true, lastGameHeartbeatAtUtc: opsTime,
   lastSessionActivityAtUtc: "2026-12-08T06:50:00Z" });
@@ -243,8 +243,8 @@ createServer(async (request, response) => {
   } else if (path === "/__operations") {
     if (request.method === "POST") ops = { closed: input.naturalClose ? "ROOM_LEASE_EXPIRED" : null, naturalClose: !!input.naturalClose,
       inProgress: !!input.inProgress, locked: !!input.locked, records: [], writes: [], grants: [],
-      userMatrix: !!input.userMatrix, balance: 100, creditReceipts: {}, loseCreditResponse: !!input.loseCreditResponse, ownsItem: false,
-      duplicateRooms: !!input.duplicateRooms, salvage: !!input.salvage, profileIssues: !!input.profileIssues,
+      userMatrix: !!input.userMatrix, username: input.username, balance: 100, creditReceipts: {}, loseCreditResponse: !!input.loseCreditResponse, ownsItem: false,
+      duplicateRooms: !!input.duplicateRooms, salvage: !!input.salvage, profileIssues: !!input.profileIssues, dashboardUnavailable: !!input.dashboardUnavailable,
       expiredMatch: !!input.expiredMatch, expiredRoom: !!input.expiredRoom, legacyMetadata: !!input.legacyMetadata,
       paymentsUnavailable: !!input.paymentsUnavailable, adaptiveEvidence: !!input.adaptiveEvidence };
     data = ops;
@@ -283,7 +283,8 @@ createServer(async (request, response) => {
         data = { previousActiveVersion: version, activeVersion: null, changed: true };
       }
     } else data = { ...config, activeVersion, snapshotJson: JSON.stringify(config.mapId === "Salvage_SciFi" ? salvageRules
-      : { schemaVersion: "RFB-2", content: { gameVersion: "0.1.1" } }) };
+      : { schemaVersion: "RFB-2", content: { gameVersion: "0.1.1" },
+        stalker: { patrolSpeed: 7, chaseSpeed: 9 } }) };
   } else if (admin && path === "/api/admin/remote-fixed/game-defaults") {
     data = includeUnityDefaults ? { available: true, gameVersion: "0.1.1", profiles: [
       { mapId: "SciFi", difficulty: "NORMAL", patrolSpeed: 6.5, chaseSpeed: 9, detectionSeconds: 2, searchSeconds: 9,
@@ -292,7 +293,8 @@ createServer(async (request, response) => {
   } else if (admin && path === "/api/admin/salvage/default-rules") {
     data = salvageRules;
   } else if (admin && path === "/api/admin/remote-fixed/gameplay-fields") {
-    data = [];
+    data = includeUnityDefaults ? [{ key: "stalkerDetectSeconds", label: "Thời gian phát hiện (giây)",
+      group: "Stalker", min: 0.25, max: 8, integral: false, map: null }] : [];
   } else if (admin && path === "/api/admin/remote-fixed/history") {
     data = paged([]);
   } else if (admin && path === "/api/admin/ai-profile" && request.method === "GET") {
@@ -380,7 +382,8 @@ createServer(async (request, response) => {
       range("fromUtc", "toUtc", Date.parse(filters.get("dateBy") === "paid" ? row.paidAtUtc : row.createdAtUtc), Date.parse));
     data = { ...paged(items), page: Number(url.searchParams.get("page") || 1), totalPages: 2 };
   } else if (admin && ops && path === "/api/admin/dashboard") {
-    data = { observedAtUtc: opsTime, onlinePlayersEstimate: 1, activeRooms: opsRoomActive() ? 1 : 0,
+    if (ops.dashboardUnavailable) status = 503;
+    else data = { observedAtUtc: opsTime, onlinePlayersEstimate: 1, activeRooms: opsRoomActive() ? 1 : 0,
       activeMatches: ops.inProgress && opsMatchActive() ? 1 : 0, registeredPlayers: 1, recentRooms: [opsRoom()],
       activity: { fromUtc: "2026-11-09T17:00:00Z", players: 1, started: 2, withResult: 0, missingResult: 1 },
       profileProcessing: { pending: 0, processing: ops.profileIssues ? 1 : 0,
@@ -412,6 +415,7 @@ createServer(async (request, response) => {
   else if (admin && ops && path === "/api/admin/match-content") data = { entries: [{ map: "SciFi", mode: "EXPEDITION" }], difficulties: ["NORMAL"] };
   else if (admin && ops && path === "/api/admin/matches/logs") {
     const filters = url.searchParams;
+    ops.matchFilters = Object.fromEntries(filters);
     const match = opsMatch();
     const stale = { ...match, matchId: opsOldMatchId, roomSessionId: opsOldRoomId, status: "InMatch", isLive: false };
     const items = (ops.duplicateRooms ? [match, stale] : [match]).filter(item =>
@@ -552,9 +556,11 @@ createServer(async (request, response) => {
       exp: Math.floor(Date.now() / 1000) + 3600 })).toString("base64url");
     data = { accessToken: ["fixture", claims, "fixture"].join("."), expiresAt: new Date(Date.now() + 3600000).toISOString(),
       user: { role: "PLAYER" } };
-  } else if (portalPlayer && path === "/api/player/me") {
-    data = { userId: opsPlayerId, displayName: "Người chơi QA", walletBalance: 275, totalMatches: 9, totalWins: 4,
-      level: portalProfileMode === "cap" ? 12 : 3, experiencePoints: 420, lifetimeExperiencePoints: 670,
+  } else if ((portalPlayer || portalProfileMode === "sync") && path === "/api/player/me") {
+    const synced = portalProfileMode === "sync" && ops;
+    if (synced) ops.profileReads = (ops.profileReads ?? 0) + 1;
+    data = { userId: opsPlayerId, displayName: "Người chơi QA", walletBalance: synced ? ops.balance : 275, totalMatches: 9, totalWins: 4,
+      level: synced ? ops.grants[0]?.levelAfter ?? 1 : portalProfileMode === "cap" ? 12 : 3, experiencePoints: 420, lifetimeExperiencePoints: 670,
       ...(portalProfileMode === "missing" ? {} : { levelCap: 12, experienceInLevel: 80, experienceRequiredForNextLevel: 200 }),
       levelUnlocks: [
         { itemId: "level-old", itemName: "Vật phẩm mốc cũ", requiredLevel: 2, owned: true, experienceRemaining: 0 },
@@ -578,7 +584,9 @@ createServer(async (request, response) => {
       page: Number(url.searchParams.get("page") || 1), totalPages: 2 };
   } else if (portalPlayer && path === "/api/player/me/wallet/transactions") {
     portalWalletFilter = Object.fromEntries(url.searchParams);
-    data = { ...paged([portalEntry]), page: Number(url.searchParams.get("page") || 1), totalPages: 2 };
+    data = { ...paged([portalEntry]),
+      reconciliation: { opening: 200, openingSource: "FIRST_TRANSACTION", net: 75, current: 275, difference: 0 },
+      page: Number(url.searchParams.get("page") || 1), totalPages: 2 };
   } else if (portalPlayer && path === "/api/player/me/wallet/transactions/" + portalLedgerId) {
     data = { entry: portalEntry };
   } else if (path === "/api/auth/login" && input.username === "receipt-player") {
@@ -605,7 +613,7 @@ createServer(async (request, response) => {
     else { acceptedVersion = version; data = { accepted: true }; }
     submissions.push({ bundleVersion: input.bundleVersion, status });
   } else if (admin && path === "/api/admin/game-activity/matches") data = {
-    from: "2026-11-12", through: "2026-12-11", connectionCoverageFrom: null,
+    observedAtUtc: "2026-12-11T10:00:00Z", from: "2026-11-12", through: "2026-12-11", connectionCoverageFrom: null,
     results: url.searchParams.get("map") === "Salvage_SciFi" ? [] : [
       { mapId: "SciFi", difficulty: "NORMAL", results: 2, wins: 1, averageSeconds: 900, averageWinSeconds: 1200, averageLossSeconds: 600,
         endedParticipants: 6, survivors: 4, objectiveCompletion: null },
@@ -706,6 +714,12 @@ createServer(async (request, response) => {
     const totalPages = Math.ceil(entries.length / pageSize);
     const page = Math.max(1, Math.min(Number(url.searchParams.get("page")) || 1, totalPages));
     data = { items: entries.slice((page - 1) * pageSize, page * pageSize), page, totalPages, totalItems: entries.length };
+  }
+  else if (admin && path === "/api/admin/economy/rewards/preview" && request.method === "POST") {
+    // Fixed response fixtures. Policy math and database parity are tested in .NET.
+    if (input.outcome !== "LOSE" || input.participationSeconds !== 120 || input.settings?.policyKey !== "REWARD_V3") status = 400;
+    else data = { policyKey: "REWARD_V3", eligibility: "ELIGIBLE_V1", multiplier: 1, creditedMinutes: 2,
+      credits: input.settings.v3LossCreditsPerMinute === 5 ? 10 : 8, experience: 4 };
   }
   else if (admin && path === "/api/admin/economy/rewards" && request.method === "POST") {
     if (input.effectiveAtUtc !== rewardSettings.effectiveAtUtc || !["REWARD_V1", "REWARD_V2", "REWARD_V3"].includes(input.policyKey)

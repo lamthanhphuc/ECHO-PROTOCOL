@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { RoomStatus } from "@/components/admin/connection-evidence";
 import { DashboardRefresh } from "@/components/admin/dashboard-refresh";
-import { financeCopy, financeOptions, type FinanceLanguage } from "@/components/admin/finance-copy";
+import { financeCopy, financeOptions } from "@/components/admin/finance-copy";
 import { FinancePeriod } from "@/components/admin/finance-period";
 import { FinanceSummaryCards } from "@/components/admin/finance-totals";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -19,13 +19,13 @@ function localFailure(error: unknown) {
   throw error;
 }
 
-async function DashboardFinance({ days, lang }: { days: number; lang: FinanceLanguage }) {
+async function DashboardFinance({ days }: { days: number }) {
   const report = await adminApi.finance(queryString({ days })).catch(localFailure);
-  return report ? <FinanceSummaryCards report={report} lang={lang} />
-    : <Panel><p role="status">{financeCopy(lang).unavailable}</p></Panel>;
+  return report ? <FinanceSummaryCards report={report} />
+    : <Panel><p role="status">{financeCopy.unavailable}</p></Panel>;
 }
 
-async function DashboardActivity({ data }: { data: Promise<DashboardData | null> }) {
+async function DashboardActivity({ data, days }: { days: number; data: Promise<DashboardData | null> }) {
   const dashboard = await data;
   if (!dashboard) return <Panel><p role="status">Chưa tải được số liệu phòng, trận và người chơi.</p></Panel>;
   const live = [
@@ -34,15 +34,19 @@ async function DashboardActivity({ data }: { data: Promise<DashboardData | null>
     { label: "Người chơi có hoạt động gần đây", value: dashboard.onlinePlayersEstimate, href: "/admin/users?onlineEstimateOnly=true" },
   ];
   const activity = dashboard.activity;
-  const scope = { tab: "matches", startedFrom: vietnamDateTimeInput(activity?.fromUtc).slice(0, 10),
+  const scope = { tab: "matches", reportScope: "operations", observedAtUtc: dashboard.observedAtUtc,
+    startedFrom: vietnamDateTimeInput(activity?.fromUtc).slice(0, 10),
     startedTo: vietnamDateTimeInput(dashboard.observedAtUtc).slice(0, 10) };
   return <div className="space-y-4">
     {activity && <section aria-labelledby="activity-title">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="activity-title" className="admin-section-title">Hoạt động trong game</h2>
+        <div>
+          <h2 id="activity-title" className="admin-section-title">Hoạt động trong game</h2>
+          <p className="muted mt-1 text-sm">Tất cả trận bắt đầu trong kỳ</p>
+        </div>
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
           <p className="muted">Cập nhật {formatAdminDate(dashboard.observedAtUtc)}</p>
-          <Link href="/admin/activity" className="admin-link">Xem hoạt động người chơi</Link>
+          <Link href={`/admin/activity?days=${days}`} className="admin-link">Xem hoạt động người chơi</Link>
         </div>
       </div>
       <div className="grid gap-3 sm:grid-cols-3">
@@ -65,7 +69,10 @@ async function DashboardActivity({ data }: { data: Promise<DashboardData | null>
       </Link>}
     </section>}
     <Panel className="operation-live">
-      <h2 className="admin-section-title mb-3">Đang hoạt động</h2>
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="admin-section-title">Đang hoạt động</h2>
+        <Link href="/admin/users?role=PLAYER" className="admin-link text-sm">{formatNumber(dashboard.registeredPlayers)} người chơi đã đăng ký</Link>
+      </div>
       <div className="grid gap-3 sm:grid-cols-3">
         {live.map(metric => <Link key={metric.href} href={metric.href} className="operation-live-link">
           <span>{metric.label}</span><strong className="tabular-nums">{formatNumber(metric.value)}</strong>
@@ -100,27 +107,27 @@ async function RecentRooms({ data }: { data: Promise<DashboardData | null> }) {
 }
 
 export default async function AdminDashboard({ searchParams }: { searchParams: Promise<SearchParams> }) {
-  const { days, lang } = financeOptions(await searchParams);
-  const copy = financeCopy(lang);
+  const { days } = financeOptions(await searchParams);
+  const copy = financeCopy;
   const dashboard = adminApi.dashboard(queryString({ days })).catch(localFailure);
   return <>
     <div className="flex flex-wrap items-start justify-between gap-3">
       <PageHeader title="Tổng quan vận hành" />
       <div className="flex flex-wrap items-center gap-2">
-        <FinancePeriod path="/admin" days={days} lang={lang} />
+        <FinancePeriod path="/admin" days={days} />
         <DashboardRefresh label="Làm mới" />
       </div>
     </div>
     <Suspense fallback={<Panel><p role="status">Đang tải số liệu phòng, trận và người chơi…</p></Panel>}>
-      <DashboardActivity data={dashboard} />
+      <DashboardActivity data={dashboard} days={days} />
     </Suspense>
-    <section aria-labelledby="dashboard-finance-title" lang={lang} className="mt-5">
+    <section aria-labelledby="dashboard-finance-title" className="mt-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <h2 id="dashboard-finance-title" className="admin-section-title">{copy.overview}</h2>
-        <Link className="admin-link text-sm" href={"/admin/finance" + queryString({ days, lang: lang === "en" ? lang : undefined })}>{copy.reportLink}</Link>
+        <Link className="admin-link text-sm" href={"/admin/finance" + queryString({ days })}>{copy.reportLink}</Link>
       </div>
       <Suspense key={days} fallback={<Panel><p role="status">{copy.loading}</p></Panel>}>
-        <DashboardFinance days={days} lang={lang} />
+        <DashboardFinance days={days} />
       </Suspense>
     </section>
     <Suspense fallback={null}>

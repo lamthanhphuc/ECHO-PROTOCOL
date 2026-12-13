@@ -10,22 +10,29 @@ import styles from "./landing.module.css";
 
 const description = "ECHO PROTOCOL là game kinh dị sinh tồn. Cùng đồng đội hoàn thành nhiệm vụ và tìm đường thoát.";
 
-export const metadata: Metadata = {
-  title: { absolute: "ECHO PROTOCOL — Kinh dị sinh tồn" },
-  description,
-  openGraph: {
-    title: "ECHO PROTOCOL",
+// The same standalone image serves different origins. Compose sets the public URL at runtime.
+export const dynamic = "force-dynamic";
+
+export function generateMetadata(): Metadata {
+  const origin = process.env.WEB_PUBLIC_ORIGIN;
+  return {
+    title: { absolute: "ECHO PROTOCOL — Kinh dị sinh tồn" },
     description,
-    type: "website",
-    locale: "vi_VN",
-    ...(process.env.WEB_PUBLIC_ORIGIN && {
-      images: [{
-        url: new URL("/media/facility.webp", process.env.WEB_PUBLIC_ORIGIN).href,
-        alt: "Hành lang trong artwork ECHO PROTOCOL",
-      }],
-    }),
-  },
-};
+    openGraph: {
+      title: "ECHO PROTOCOL",
+      description,
+      type: "website",
+      locale: "vi_VN",
+      ...(origin && {
+        url: new URL("/", origin).href,
+        images: [{
+          url: new URL("/media/facility.webp", origin).href,
+          alt: "Hành lang Cơ sở nghiên cứu trong ECHO PROTOCOL",
+        }],
+      }),
+    },
+  };
+}
 
 const aboutFeatures = [
   {

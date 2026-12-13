@@ -1,3 +1,4 @@
+import { PlayerRefresh } from "@/components/player/player-refresh";
 import { StatusBadge } from "@/components/ui/status-badge";
 import Link from "next/link";
 import { ShopItemImage } from "@/components/ui/shop-item-image";
@@ -16,7 +17,10 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
   const visible = purchased ? items.filter((item) => item.source === "PURCHASE" || item.source === "PAYMENT") : items;
   const equipped = new Set([loadout.character, loadout.outfit, loadout.pet, loadout.petSkin, ...loadout.teamTools].map((item) => item?.itemId));
   return <>
-    <PageHeader title="Kho đồ" />
+    <div className="flex flex-wrap items-start justify-between gap-x-3">
+      <PageHeader title="Kho đồ" />
+      <PlayerRefresh />
+    </div>
     <Link href="/shop" className="button button-secondary mb-4">Mở cửa hàng</Link>
     <nav className="mb-4 flex flex-wrap gap-3" aria-label="Nguồn vật phẩm">
       <Link className="button button-secondary" aria-current={!purchased ? "page" : undefined} href="/inventory">Tất cả</Link>
@@ -44,7 +48,8 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
             {item.paymentOrderId && <Link className="admin-link" href={`/wallet/history/${item.paymentOrderId}`}>Xem đơn thanh toán</Link>}
           </div>
         </li>)}
-      </ul> : <p>Chưa có vật phẩm trong kho tài khoản.</p>}
+      </ul> : <p className="muted">{purchased ? "Bạn chưa mua vật phẩm nào."
+        : "Chưa có vật phẩm bổ sung. Astronaut là nhân vật mặc định có sẵn cho mọi tài khoản."}</p>}
     </Panel>
     <Panel className="mt-4"><PreferredLoadout key={loadout.revision} items={active} loadout={loadout} /></Panel>
   </>;

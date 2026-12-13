@@ -1,5 +1,6 @@
 "use client";
 
+import { TableRegion } from "@/components/ui/table-region";
 import { useState } from "react";
 import { formatNumber } from "@/lib/utils/format";
 import { formatCalendarDate } from "@/lib/utils/vietnam-time";
@@ -44,8 +45,8 @@ export function MatchStartTimeline({ from, through, daily }: { from: string; thr
         </select>
       </label>
     </div>
-    <div className="mt-2 max-h-72 overflow-auto" role="region" aria-label="Danh sách trận bắt đầu theo thời gian" tabIndex={0}>
-      <table aria-label="Trận bắt đầu theo thời gian" className="text-sm">
+    <TableRegion label="Danh sách trận bắt đầu theo thời gian" className="mt-2" compactHeight>
+      <table aria-label="Trận bắt đầu theo thời gian" className="portal-fit-table text-sm">
         <thead><tr><th scope="col">Thời gian</th><th scope="col" className="!text-right">Trận bắt đầu</th></tr></thead>
         <tbody>{rows.map(row => <tr className="tabular-nums" key={row.from}>
           <th scope="row" className="normal-case tracking-normal">
@@ -54,6 +55,6 @@ export function MatchStartTimeline({ from, through, daily }: { from: string; thr
           <td className="text-right">{formatNumber(row.started)}</td>
         </tr>)}</tbody>
       </table>
-    </div>
+    </TableRegion>
   </details>;
 }

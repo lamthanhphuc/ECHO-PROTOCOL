@@ -1,5 +1,6 @@
 "use client";
 
+import { notifyPlayerChange } from "@/components/player/player-refresh";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { ApiResponse } from "@/lib/types/common";
@@ -45,6 +46,7 @@ export function PaymentStatusMonitor() {
         const current = payload.data;
         setOrder(current);
         if (current.status === "FULFILLED") {
+          notifyPlayerChange();
           if (sessionStorage.getItem(pendingOrderKey) === orderId) sessionStorage.removeItem(pendingOrderKey);
           if (current.fulfillmentKind !== "INVENTORY_ITEM") {
             const profile = await fetch("/api/bff/player/profile", { cache: "no-store", signal })

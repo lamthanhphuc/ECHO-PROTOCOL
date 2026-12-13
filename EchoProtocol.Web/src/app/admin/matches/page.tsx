@@ -25,6 +25,11 @@ const matchFilters = [
   { name: "playerCounts", label: "Số người chơi", options: ["1", "2", "3", "4"].map(value => [value, value]) },
   { name: "outcomes", label: "Kết quả", options: outcomes },
 ];
+const reportLabels: Record<string, string> = {
+  operations: "Vận hành · Tất cả trận đã bắt đầu",
+  officialStarts: "Thống kê chính thức · Theo ngày bắt đầu",
+  officialResults: "Thống kê chính thức · Theo ngày ghi kết quả",
+};
 const dateFields = [
   ["startedFrom", "Bắt đầu từ ngày"], ["startedTo", "Bắt đầu đến ngày"],
   ["endedFrom", "Kết thúc từ ngày"], ["endedTo", "Kết thúc đến ngày"],
@@ -32,7 +37,9 @@ const dateFields = [
 
 export default async function MatchesPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const raw = await searchParams;
-  const legacyMatch = ["matchId", "roomInstanceId", "userId", "flaggedOnly", "missingResultOnly", "liveOnly", "status"]
+  const reportScope = param(raw.reportScope);
+  const observedAtUtc = reportScope ? param(raw.observedAtUtc) : "";
+  const legacyMatch = ["reportScope", "matchId", "roomInstanceId", "userId", "flaggedOnly", "missingResultOnly", "liveOnly", "status"]
     .some(name => !!param(raw[name])) || matchFilters.some(({ name }) => !!param(raw[name]))
     || dateFields.some(([name]) => !!param(raw[name])) || guid.test(param(raw.search))
     || (!param(raw.view) && (Number(param(raw.page)) > 1));
@@ -70,11 +77,15 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
   const invalid = !roomsTab && (invalidId || Object.keys(dateErrors).length > 0);
   const page = Math.min(100000, Math.max(1, parseInt(param(raw.page), 10) || 1));
   const filterParams = Object.fromEntries(Object.entries(activeFilters).map(([name, values]) => [name, values.join(",")]));
-  const scope: Record<string, string> = roomsTab ? { tab, search, activeOnly: roomsOnly ? "true" : "", roomDays: roomPeriod } : { tab, search,
+  if (!roomsTab && ((reportScope && !Object.hasOwn(reportLabels, reportScope)) ||
+    (observedAtUtc && !Number.isFinite(Date.parse(observedAtUtc))))) {
+    return <Panel><p role="alert">Phạm vi báo cáo không hợp lệ.</p></Panel>;
+  }
+  const scope: Record<string, string> = roomsTab ? { tab, search, activeOnly: roomsOnly ? "true" : "", roomDays: roomPeriod } : { tab, search, reportScope, observedAtUtc,
     userId, roomInstanceId, roomCode: param(raw.roomCode), flaggedOnly: flaggedOnly ? "true" : "",
     missingResultOnly: missingResultOnly ? "true" : "", liveOnly: liveOnly ? "true" : "",
     status: separateStatus ? combinedStatus : "", ...filterParams, ...dates };
-  const explicitScope = { roomInstanceId, liveOnly: scope.liveOnly, missingResultOnly: scope.missingResultOnly };
+  const explicitScope = { reportScope, observedAtUtc, roomInstanceId, liveOnly: scope.liveOnly, missingResultOnly: scope.missingResultOnly };
   const from = path + queryString({ ...scope, page: !roomsTab && page > 1 ? page : undefined });
   const [rooms, roomReport] = roomsTab ? await Promise.all([
     adminApi.rooms(queryString({ roomCode: search, activeOnly: scope.activeOnly })),
@@ -84,11 +95,13 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
     }),
   ]) : [[], null] as const;
   const result = !roomsTab && !invalid ? await adminApi.matches(queryString({
-    page, pageSize: 20, matchId, roomCode, roomInstanceId, userId,
+    page, pageSize: 20, reportScope, observedAtUtc, matchId, roomCode, roomInstanceId, userId,
     liveOnly: scope.liveOnly, flaggedOnly: scope.flaggedOnly, missingResultOnly: scope.missingResultOnly,
     status: scope.status, ...filterParams, ...dates,
   })) : null;
   const filterLabels = (roomsTab ? [roomsOnly && "Phòng đang mở"] : [
+    reportScope && reportLabels[reportScope],
+    observedAtUtc && "Đến " + formatAdminDate(observedAtUtc),
     liveOnly && "Đang hoạt động", flaggedOnly && "Cần kiểm tra", missingResultOnly && "Chưa có kết quả",
     userId && "Theo người chơi đã chọn",
     (roomInstanceId || param(raw.roomCode)) && "Theo phòng đã chọn",

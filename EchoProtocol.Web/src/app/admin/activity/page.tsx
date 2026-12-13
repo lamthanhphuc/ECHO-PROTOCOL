@@ -6,7 +6,7 @@ import { BackendApiError } from "@/lib/errors";
 import type { SearchParams } from "@/lib/types/common";
 import { formatAdminDate, formatNumber } from "@/lib/utils/format";
 
-const periods = [7, 30, 90];
+const periods = [1, 7, 30, 90];
 const percent = new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 1 });
 const formatDay = (day: string) => day.split("-").reverse().join("/");
 const count = (value: number | null) => value === null ? "—" : formatNumber(value);
@@ -21,7 +21,7 @@ export default async function GameActivityPage({ searchParams }: { searchParams:
   const sessionDuration = report?.gameSessions?.averageObservedMilliseconds;
   const peak = Math.max(1, ...(report?.daily.map(day => day.players ?? 0) ?? []));
   return <>
-    <Link href="/admin" className="admin-link mb-3 inline-block text-sm">← Tổng quan</Link>
+    <Link href={`/admin?days=${days}`} className="admin-link mb-3 inline-block text-sm">← Tổng quan</Link>
     <div className="flex flex-wrap items-start justify-between gap-2">
       <PageHeader title="Hoạt động người chơi" />
       <nav aria-label="Khoảng thời gian báo cáo" className="flex flex-wrap items-center gap-2">
@@ -113,7 +113,7 @@ export default async function GameActivityPage({ searchParams }: { searchParams:
         {report.funnel && <Panel>
           <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="admin-section-title">Hành trình người chơi mới</h2>
-            <span className="muted text-sm">Tính từ {formatDay(report.funnel.from)}</span>
+            <span className="muted text-sm">Trận chính thức · Tính từ {formatDay(report.funnel.from)}</span>
           </div>
           <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
             {([

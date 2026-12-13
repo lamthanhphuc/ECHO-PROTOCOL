@@ -1,6 +1,7 @@
 import "server-only";
 import type { AdminFinanceReport, AdminGameActivity, AdminGameQuality, AdminMatchAnalytics } from "@/lib/types/admin";
 import { headers } from "next/headers";
+import { withPlayerReturn } from "@/lib/auth/player-return";
 import { redirect } from "next/navigation";
 import { getAccessToken } from "@/lib/auth/session";
 import { backendRequest } from "./backend-client";
@@ -50,14 +51,22 @@ async function authorized<T>(path: string, init?: { method?: string; body?: unkn
     return await backendRequest<T>(path, { ...init, token });
   } catch (error) {
     if (error instanceof BackendApiError && error.status === 401) {
-      const next = path.startsWith("/api/admin/") ? (await headers()).get("x-echo-admin-return") : null;
-      redirect(next ? "/login?expired=1&next=" + next : "/login?expired=1");
+      const requestHeaders = await headers();
+      const adminReturn = path.startsWith("/api/admin/") && requestHeaders.get("x-echo-admin-return");
+      redirect(adminReturn ? "/login?expired=1&next=" + adminReturn
+        : withPlayerReturn("/login?expired=1", requestHeaders.get("x-echo-player-return")));
     }
     throw error;
   }
 }
 
-export const playerApi = {
+async function authorizedJson<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
+  const token = await getAccessToken();
+  if (!token) throw new BackendApiError("Vui lòng đăng nhập.", 401, "UNAUTHORIZED");
+  return backendRequest<T>(path, { ...init, token });
+}
+
+const createPlayerApi = (authorized: typeof authorizedJson) => ({
   avatar: () => authorized<{ pixels: string }>("/api/player/me/avatar"),
   updateAvatar: (pixels: string) => authorized<{ pixels: string }>("/api/player/me/avatar", { method: "PUT", body: { pixels } }),
   deleteAvatar: () => authorized<{ pixels: string }>("/api/player/me/avatar", { method: "DELETE" }),
@@ -71,7 +80,7 @@ export const playerApi = {
   catalog: (page: number, category: string) => authorized<CommercePage<CatalogItem>>(`/api/shop/items?page=${page}&pageSize=20&category=${encodeURIComponent(category)}`),
   inventory: () => authorized<{ items: InventoryItem[] }>("/api/inventory/me"),
   loadout: () => authorized<PreferredLoadout>("/api/inventory/loadout"),
-  walletLedger: (query: string) => authorized<CommercePage<WalletEntry>>(`/api/player/me/wallet/transactions${query}`),
+  walletLedger: (query: string) => authorized<CommercePage<WalletEntry> & { reconciliation?: { opening: number; openingSource: "FIRST_TRANSACTION" | "WALLET_ONLY"; net: number; current: number; difference: number } }>(`/api/player/me/wallet/transactions${query}`),
   walletTransaction: (id: string) => authorized<WalletDetail>(`/api/player/me/wallet/transactions/${encodeURIComponent(id)}`),
   purchaseHistory: (page: number, pageSize: number) =>
     authorized<PurchaseHistoryPage>(`/api/shop/purchases?page=${page}&pageSize=${pageSize}`),
@@ -81,7 +90,10 @@ export const playerApi = {
     authorized<PaymentOrder>("/api/payments/orders", { method: "POST", body: request }),
   checkout: (paymentOrderId: string) =>
     authorized<PaymentCheckout>(`/api/payments/orders/${paymentOrderId}/checkout`, { method: "POST" }),
-};
+});
+
+export const playerApi = createPlayerApi(authorized);
+export const playerRouteApi = createPlayerApi(authorizedJson);
 
 export const adminApi = {
   shopPromotions: () => authorized<ShopPromotionsData>("/api/admin/shop-promotions"),

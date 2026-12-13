@@ -1,3 +1,4 @@
+import { PlayerRefresh } from "@/components/player/player-refresh";
 import Link from "next/link";
 import { playerApi } from "@/lib/api/server-api";
 import { formatNumber } from "@/lib/utils/format";
@@ -14,7 +15,10 @@ export default async function ProfilePage() {
   const nextLevel = Math.min(...unlocks.filter(item => !item.owned && item.requiredLevel > profile.level).map(item => item.requiredLevel));
   const nextUnlocks = unlocks.filter(item => !item.owned && item.requiredLevel === nextLevel);
   return <>
-    <PageHeader title="Hồ sơ" />
+    <div className="flex flex-wrap items-start justify-between gap-x-3">
+      <PageHeader title="Hồ sơ" />
+      <PlayerRefresh />
+    </div>
     <div className="grid max-w-4xl gap-4">
       <Panel>
         <ProfileAvatar displayName={profile.displayName} />

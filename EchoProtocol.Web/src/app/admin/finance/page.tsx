@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { FinanceChart } from "@/components/admin/finance-chart";
-import { financeCopy, financeFormat, financeOptions, type FinanceLanguage } from "@/components/admin/finance-copy";
+import { financeCopy, financeFormat, financeOptions } from "@/components/admin/finance-copy";
 import { FinancePeriod } from "@/components/admin/finance-period";
 import { FinanceSummaryCards } from "@/components/admin/finance-totals";
 import { PageHeader, Panel } from "@/components/ui/panel";
@@ -14,25 +14,16 @@ import type { SearchParams } from "@/lib/types/common";
 import { formatAdminDate, param, paymentProductCredits, queryString } from "@/lib/utils/format";
 
 const reference = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const labelEn: Record<string, string> = {
-  CREATED: "Created", PENDING_PAYMENT: "Awaiting payment", PAID: "Paid, awaiting Credits",
-  FULFILLED: "Completed", FAILED: "Failed", CANCELLED: "Cancelled", EXPIRED: "Expired",
-  CHARACTER: "Character", TEAM_TOOL: "Team tool", PET: "Pet", PET_SKIN: "Pet skin", CHARACTER_OUTFIT: "Character outfit",
-  PAYMENT_FULFILLMENT: "Top-up", MATCH_REWARD: "Match rewards", PURCHASE: "Item purchases",
-  ADMIN_GRANT: "Admin grants", EVENT_GIFT: "Event gifts",
-};
-
-function label(value: string | undefined, lang: FinanceLanguage) {
-  if (!value) return "—";
-  return lang === "en" ? labelEn[value] ?? "Unknown" : statusLabel(value);
+function label(value: string | undefined) {
+  return value ? statusLabel(value) : "—";
 }
 
-function WalletSummary({ report, detail, lang, walletHref }: {
+function WalletSummary({ report, detail, walletHref }: {
   report: AdminFinanceReport; detail: NonNullable<AdminFinanceReport["detail"]>;
-  lang: FinanceLanguage; walletHref: string;
+  walletHref: string;
 }) {
-  const copy = financeCopy(lang);
-  const { number } = financeFormat(lang);
+  const copy = financeCopy;
+  const { number } = financeFormat();
   const byType = new Map<string, [number, number]>();
   const byDay = new Map<string, [number, number]>();
   let inflow = 0;
@@ -65,9 +56,9 @@ function WalletSummary({ report, detail, lang, walletHref }: {
         </tr></thead>
         <tbody>
           {!byType.size && <tr><td className="muted py-2" colSpan={3}>{copy.noActivity}</td></tr>}
-          {[...byType].sort(([a], [b]) => label(a, lang).localeCompare(label(b, lang), lang)).map(([type, [added, spent]]) =>
+          {[...byType].sort(([a], [b]) => label(a).localeCompare(label(b), "vi")).map(([type, [added, spent]]) =>
             <tr key={type} className="border-b border-[var(--line)]">
-              <th scope="row" className="py-2 text-left font-normal">{label(type, lang)}</th>
+              <th scope="row" className="py-2 text-left font-normal">{label(type)}</th>
               <td className="py-2 text-right tabular-nums">{number(added)}</td>
               <td className="py-2 text-right tabular-nums">{number(spent)}</td>
             </tr>)}
@@ -76,21 +67,21 @@ function WalletSummary({ report, detail, lang, walletHref }: {
       <div className="min-w-0">
         <h3 className="font-semibold">{copy.walletTrend}</h3>
         <FinanceChart title={copy.walletTrend} rows={[...byDay].map(([day, values]) => ({ day, values }))}
-          fromUtc={report.fromUtc} toUtc={report.toUtc} labels={[copy.inflow, copy.outflow]} format={number} lang={lang} />
+          fromUtc={report.fromUtc} toUtc={report.toUtc} labels={[copy.inflow, copy.outflow]} format={number} />
       </div>
     </div>
   </Panel>;
 }
 
-async function FinanceReport({ days, lang, userId }: { days: number; lang: FinanceLanguage; userId: string }) {
-  const copy = financeCopy(lang);
+async function FinanceReport({ days, userId }: { days: number; userId: string }) {
+  const copy = financeCopy;
   const report = await adminApi.finance(queryString({ days, userId, details: "true" })).catch((error: unknown) => {
     if (error instanceof BackendApiError && error.status !== 403) return null;
     throw error;
   });
   if (!report) return <Panel><p role="status">{copy.unavailable}</p></Panel>;
 
-  const { number, money, duration, percent } = financeFormat(lang);
+  const { number, money, duration, percent } = financeFormat();
   const filters = { userId, fromUtc: report.fromUtc, toUtc: report.toUtc };
   const detail = report.detail;
   const paymentSuccess = detail?.paymentSuccess;
@@ -102,7 +93,7 @@ async function FinanceReport({ days, lang, userId }: { days: number; lang: Finan
     payers ? [{ currency, average: amount / payers, payers }] : []);
   const itemSpending = report.itemSpending ?? report.topItems;
   return <div className="space-y-4">
-    <FinanceSummaryCards report={report} lang={lang} userId={userId} detailed />
+    <FinanceSummaryCards report={report} userId={userId} detailed />
     <details className="muted text-xs">
       <summary>{formatAdminDate(report.fromUtc)} – {formatAdminDate(report.toUtc)}</summary>
       <p className="pb-2">{copy.timeframe}</p>
@@ -177,7 +168,7 @@ async function FinanceReport({ days, lang, userId }: { days: number; lang: Finan
               <tbody>{payerTopUps.map(player => <tr key={player.userId + "/" + player.currency}>
                 <th scope="row" className="text-left normal-case tracking-normal">
                   {userId ? player.username : <Link className="admin-link break-words"
-                    href={"/admin/finance" + queryString({ days, lang, userId: player.userId })}>{player.username}</Link>}
+                    href={"/admin/finance" + queryString({ days, userId: player.userId })}>{player.username}</Link>}
                 </th>
                 <td className="text-right tabular-nums">{money(player.periodAmount, player.currency)}</td>
                 <td className="text-right font-semibold tabular-nums">{money(player.lifetimeAmount, player.currency)}</td>
@@ -212,13 +203,13 @@ async function FinanceReport({ days, lang, userId }: { days: number; lang: Finan
           {report.paidTotals.length === 0 && <p className="muted mt-2 text-sm">{copy.noActivity}</p>}
           {report.paidTotals.map(({ currency }) => <FinanceChart key={currency} title={copy.cashTrend + " · " + currency}
             rows={detail.paidByDay.filter(row => row.currency === currency).map(row => ({ day: row.day, values: [row.amount] }))}
-            labels={[currency]} format={value => money(value, currency)} lang={lang}
+            labels={[currency]} format={value => money(value, currency)}
             fromUtc={report.fromUtc} toUtc={report.toUtc} />)}
           <h3 className="mt-5 border-t border-[var(--line)] pt-3 text-sm font-semibold">{copy.statusStats}</h3>
           {detail.paymentStatuses.length === 0 ? <p className="muted mt-2 text-sm">{copy.noOrders}</p> :
             <dl className="mt-2 grid gap-x-4 gap-y-2 text-sm sm:grid-cols-2">
               {detail.paymentStatuses.map(row => <div key={row.status} className="flex justify-between gap-3">
-                <dt className="muted">{label(row.status, lang)}</dt><dd className="tabular-nums">{number(row.orders)}</dd>
+                <dt className="muted">{label(row.status)}</dt><dd className="tabular-nums">{number(row.orders)}</dd>
               </div>)}
             </dl>}
         </>}
@@ -241,11 +232,11 @@ async function FinanceReport({ days, lang, userId }: { days: number; lang: Finan
                     <div className="min-w-0">
                       <Link className="admin-link break-words font-medium"
                         href={"/admin/purchases" + queryString({ ...filters, shopItemId: item.itemId })}>{item.name || "—"}</Link>
-                      <p className="muted mt-1 text-xs sm:hidden">{label(item.category, lang)}</p>
+                      <p className="muted mt-1 text-xs sm:hidden">{label(item.category)}</p>
                     </div>
                   </div>
                 </td>
-                <td className="muted hidden px-2 py-2 sm:table-cell">{label(item.category, lang)}</td>
+                <td className="muted hidden px-2 py-2 sm:table-cell">{label(item.category)}</td>
                 <td className="px-1 py-2 text-right tabular-nums">{number(item.purchases)}</td>
                 <td className="py-2 text-right tabular-nums">{number(item.creditsSpent)}</td>
               </tr>)}</tbody>
@@ -253,7 +244,7 @@ async function FinanceReport({ days, lang, userId }: { days: number; lang: Finan
           </div>}
       </Panel>
     </div>
-    {detail && <WalletSummary report={report} detail={detail} lang={lang}
+    {detail && <WalletSummary report={report} detail={detail}
       walletHref={"/admin/wallet-transactions" + queryString(filters)} />}
     <Panel>
       <details id="nguoi-choi-chua-mua">
@@ -263,7 +254,7 @@ async function FinanceReport({ days, lang, userId }: { days: number; lang: Finan
             <p className="muted mt-2 text-sm">{copy.playerLimit(report.withoutPurchaseCount)}</p>}
           <ul className="mt-2 divide-y divide-[var(--line)]">{report.withoutPurchase.map(player =>
             <li key={player.userId} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3">
-              <Link className="admin-link break-words font-medium" href={"/admin/finance" + queryString({ days, userId: player.userId, lang })}>{player.username}</Link>
+              <Link className="admin-link break-words font-medium" href={"/admin/finance" + queryString({ days, userId: player.userId })}>{player.username}</Link>
               <p className="muted text-sm">{copy.topUpThisPeriod} {number(player.creditsAdded)} Credits · {copy.balance} {number(player.balance)} Credits</p>
             </li>)}</ul>
         </>}
@@ -274,23 +265,23 @@ async function FinanceReport({ days, lang, userId }: { days: number; lang: Finan
 
 export default async function FinancePage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const raw = await searchParams;
-  const { days, lang } = financeOptions(raw);
-  const copy = financeCopy(lang);
+  const { days } = financeOptions(raw);
+  const copy = financeCopy;
   const requestedUser = param(raw.userId);
   const userId = reference.test(requestedUser) ? requestedUser : "";
   const user = userId ? await adminApi.user(userId).catch((error: unknown) => {
     if (error instanceof BackendApiError && error.status === 404) return null;
     throw error;
   }) : null;
-  return <div lang={lang}>
+  return <div>
     <div className="mb-3 flex flex-wrap items-start justify-between gap-3 sm:mb-0">
       <PageHeader title={copy.detail} description={user?.displayName || user?.username || (userId ? copy.missingPlayer : undefined)} />
-      <FinancePeriod path="/admin/finance" days={days} lang={lang} userId={userId} />
+      <FinancePeriod path="/admin/finance" days={days} userId={userId} />
     </div>
     {userId && <Link className="admin-link mb-4 inline-block text-sm"
-      href={"/admin/finance" + queryString({ days, lang })}>{copy.clearUser}</Link>}
+      href={"/admin/finance" + queryString({ days })}>{copy.clearUser}</Link>}
     <Suspense key={`${userId}:${days}`} fallback={<Panel><p role="status">{copy.loading}</p></Panel>}>
-      <FinanceReport days={days} lang={lang} userId={userId} />
+      <FinanceReport days={days} userId={userId} />
     </Suspense>
   </div>;
 }

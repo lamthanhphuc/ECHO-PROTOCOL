@@ -23,13 +23,26 @@ export default async function WalletLedgerPage({ searchParams }: { searchParams:
   const throughError = Boolean(through && !validCalendarDate(through));
   const validRange = !fromError && !throughError && (!from || !through || from <= through);
   const toUtc = validRange && through ? new Date(Date.parse(vietnamMinuteUtc(through + "T00:00")!) + 86400000).toISOString() : "";
-  const ledger = validRange ? await playerApi.walletLedger(queryString({ page, type, fromUtc: from ? vietnamMinuteUtc(from + "T00:00") ?? "" : "", toUtc })) : { items: [], page: 1, totalPages: 0 };
+  const ledger = validRange ? await playerApi.walletLedger(queryString({ page, type, fromUtc: from ? vietnamMinuteUtc(from + "T00:00") ?? "" : "", toUtc })) : { items: [], page: 1, totalPages: 0, reconciliation: undefined };
+  const totals = ledger.reconciliation;
   const filters = { type, from, through };
   const backToLedger = path + queryString({ ...filters, page: page > 1 ? page : undefined });
 
   return <>
     <PageHeader title="Biến động số dư" />
     <WalletNavigation path={path} fullWidth />
+    {totals && <Panel className="mb-3">
+      <h2 className="font-semibold">Đối soát toàn bộ lịch sử ví</h2>
+      <dl className="mt-2 grid gap-2 text-sm tabular-nums sm:grid-cols-3">
+        <div><dt>Số dư mở sổ</dt><dd>{formatNumber(totals.opening)} Credits</dd></div>
+        <div><dt>Biến động ròng</dt><dd>{formatNumber(totals.net)} Credits</dd></div>
+        <div><dt>Số dư hiện tại</dt><dd>{formatNumber(totals.current)} Credits</dd></div>
+      </dl>
+      <p className="muted mt-2 text-sm">{totals.openingSource === "WALLET_ONLY"
+        ? "Ví chưa có giao dịch. Số mở sổ lấy từ số dư hiện tại."
+        : "Số mở sổ là số dư trước giao dịch đầu tiên được ghi nhận."}</p>
+      {totals.difference !== 0 && <p className="text-amber-200" role="alert">Chênh lệch cần kiểm tra {formatNumber(totals.difference)} Credits</p>}
+    </Panel>}
     <div>
       <Panel className="mb-3 !p-0">
         <details open={Boolean(type || from || through)}>

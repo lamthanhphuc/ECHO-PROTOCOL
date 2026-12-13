@@ -1,3 +1,4 @@
+import { TableRegion } from "@/components/ui/table-region";
 import { Panel } from "@/components/ui/panel";
 import type { AdminDepartureBreakdown, AdminDepartureRate, AdminDepartureTiming, AdminMapDeparture,
   AdminMapReplay, AdminReplayAfterMatch, AdminSevenDayReturn } from "@/lib/types/admin";
@@ -31,7 +32,7 @@ function ReplayRate({ count, total }: { count: number; total: number }) {
 function DepartureTable({ label, groupLabel, rows }: {
   label: string; groupLabel: string; rows: (AdminDepartureBreakdown & { name: string })[];
 }) {
-  return <div className="mt-3 overflow-x-auto">
+  return <TableRegion label={label} className="mt-3">
     <table aria-label={label} className={tableClass}>
       <thead><tr>
         <th scope="col" className="w-[42%]">{groupLabel}</th>
@@ -56,7 +57,7 @@ function DepartureTable({ label, groupLabel, rows }: {
         <td className="text-center tabular-nums">{formatNumber(row.unclear)}</td>
       </tr>)}</tbody>
     </table>
-  </div>;
+  </TableRegion>;
 }
 
 export function MapJourneyPanels({
@@ -79,7 +80,7 @@ export function MapJourneyPanels({
     <Panel className="min-w-0">
       <h2 className="admin-section-title">Chơi lại theo bản đồ</h2>
       <p className="muted mt-2 text-sm xl:min-h-10">Theo dõi 24 giờ sau trận. Cột cùng bản đồ tính trên các lượt đã biết bản đồ kế tiếp.</p>
-      {replayRows.length > 0 ? <div className="mt-3 overflow-x-auto">
+      {replayRows.length > 0 ? <TableRegion label="Chơi lại theo bản đồ" className="mt-3">
         <table aria-label="Chơi lại theo bản đồ" className={tableClass}>
           <thead><tr>
             <th scope="col" className="w-[42%]">Bản đồ vừa chơi</th>
@@ -92,7 +93,7 @@ export function MapJourneyPanels({
             <td className="text-right tabular-nums"><ReplayRate count={row.sameMap} total={row.knownNextMap} /></td>
           </tr>)}</tbody>
         </table>
-      </div> : <p className="muted mt-3 text-sm">Chưa có lượt chơi đủ 24 giờ theo dõi trong khoảng đã chọn.</p>}
+      </TableRegion> : <p className="muted mt-3 text-sm">Chưa có lượt chơi đủ 24 giờ theo dõi trong khoảng đã chọn.</p>}
       {replayAfterMatch && <details className="mt-3 border-t border-[var(--line)] pt-3">
         <summary className="cursor-pointer text-sm font-semibold">Chơi tiếp sau khi kết thúc hoặc rời trận</summary>
         {replayAfterMatch.length > 0 ? <>
@@ -117,7 +118,7 @@ export function MapJourneyPanels({
       </details>}
       {replayRows.some(row => row.knownNextMode !== undefined) && <details className="mt-3">
         <summary className="muted cursor-pointer text-sm">Chế độ và thời gian chơi tiếp</summary>
-        <div className="mt-2 overflow-x-auto">
+        <TableRegion label="Chế độ và thời gian chơi tiếp" className="mt-2">
           <table aria-label="Chế độ và thời gian chơi tiếp" className={tableClass}>
             <thead><tr>
               <th scope="col" className="w-[32%]">Bản đồ vừa chơi</th>
@@ -132,7 +133,7 @@ export function MapJourneyPanels({
               <td className="text-right tabular-nums">{row.averageSecondsToNext == null ? "—" : replayDelay(row.averageSecondsToNext)}</td>
             </tr>)}</tbody>
           </table>
-        </div>
+        </TableRegion>
         <p className="muted mt-2 text-xs">Thời gian từ lúc kết thúc trận đến lúc bắt đầu trận kế tiếp, trong 24 giờ.</p>
       </details>}
     </Panel>

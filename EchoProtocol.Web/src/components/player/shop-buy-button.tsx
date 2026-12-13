@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { notifyPlayerChange, usePlayerRefresh } from "./player-refresh";
 import { useRouter } from "next/navigation";
 
-import { formatAdminDate } from "@/lib/utils/format";
+import { AdminDialog as Dialog } from "@/components/ui/admin-dialog";
+import { formatAdminDate, formatNumber } from "@/lib/utils/format";
 import type { CatalogItem } from "@/lib/types/commerce";
 
 export function RefreshCatalogAt({ refreshAtUtc, watchAvailability }: {
@@ -11,19 +13,7 @@ export function RefreshCatalogAt({ refreshAtUtc, watchAvailability }: {
   watchAvailability: boolean;
 }) {
   const router = useRouter();
-  useEffect(() => {
-    function refreshVisibleShop() {
-      if (document.visibilityState === "visible") router.refresh();
-    }
-    window.addEventListener("focus", refreshVisibleShop);
-    document.addEventListener("visibilitychange", refreshVisibleShop);
-    const interval = watchAvailability ? window.setInterval(refreshVisibleShop, 15000) : undefined;
-    return () => {
-      window.removeEventListener("focus", refreshVisibleShop);
-      document.removeEventListener("visibilitychange", refreshVisibleShop);
-      if (interval !== undefined) window.clearInterval(interval);
-    };
-  }, [watchAvailability, router]);
+  usePlayerRefresh(watchAvailability);
   useEffect(() => {
     const next = Date.parse(refreshAtUtc ?? "");
     if (!Number.isFinite(next)) return;
@@ -104,6 +94,14 @@ const errors: Record<string, string> = {
   PAYMENT_ORDER_CONFLICT: "Vật phẩm đang được giữ cho một đơn thanh toán.",
 };
 
+type PurchaseQuote = CatalogItem & { walletBalance: number };
+
+function sameOffer(a: CatalogItem, b: CatalogItem) {
+  return a.itemId === b.itemId && a.price === b.price && a.promotion?.id === b.promotion?.id
+    && a.saleBatch?.id === b.saleBatch?.id && a.saleBatch?.remaining === b.saleBatch?.remaining
+    && a.dailyRental?.remaining === b.dailyRental?.remaining && a.dailyRental?.resetsAtUtc === b.dailyRental?.resetsAtUtc;
+}
+
 export function ShopBuyButton({ item }: { item: CatalogItem }) {
   const { itemId, dailyRental: rental } = item;
   const router = useRouter();
@@ -114,10 +112,13 @@ export function ShopBuyButton({ item }: { item: CatalogItem }) {
   const [purchased, setPurchased] = useState(false);
   const [retry, setRetry] = useState(false);
 
-  async function buy() {
+  const [review, setReview] = useState<{ offer: PurchaseQuote; expiry: string } | null>(null);
+
+  async function buy(confirmed?: PurchaseQuote) {
     if (pending.current || purchased) return;
     pending.current = true;
     setBusy(true);
+    setReview(null);
     setMessage("");
     setRetry(false);
     try {
@@ -129,7 +130,7 @@ export function ShopBuyButton({ item }: { item: CatalogItem }) {
           if (quote.status === 404) router.refresh();
           return;
         }
-        const offer = quoted.data as CatalogItem;
+        const offer = quoted.data as PurchaseQuote;
         const limited = offer.saleBatch;
         const rentalOffer = offer.dailyRental;
         if ((limited && limited.state !== "OPEN") || (rentalOffer && rentalOffer.remaining <= 0)) {
@@ -138,23 +139,21 @@ export function ShopBuyButton({ item }: { item: CatalogItem }) {
           router.refresh();
           return;
         }
-        if (offer.price !== item.price || offer.promotion?.id !== item.promotion?.id
-          || limited?.id !== item.saleBatch?.id || limited?.remaining !== item.saleBatch?.remaining
-          || rentalOffer?.remaining !== rental?.remaining || rentalOffer?.resetsAtUtc !== rental?.resetsAtUtc) {
+        if (!sameOffer(offer, item) || (confirmed && !sameOffer(offer, confirmed))
+          || (rentalOffer && Date.parse(rentalOffer.resetsAtUtc) <= Date.now())) {
           setMessage("Giá hoặc số suất vừa thay đổi. Hãy kiểm tra lại trước khi mua.");
           router.refresh();
           return;
         }
-
-        if (rentalOffer) {
-          const expiry = formatAdminDate(new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString());
-          const confirmed = window.confirm("Thuê gói 24 giờ, còn " + rentalOffer.remaining + " suất hôm nay với "
-            + offer.price.toLocaleString("vi-VN") + " Credits?\nDự kiến hết hạn " + expiry);
-          if (!confirmed || Date.parse(rentalOffer.resetsAtUtc) <= Date.now()) {
-            if (confirmed) setMessage("Suất thuê đã được làm mới. Hãy kiểm tra lại.");
-            router.refresh();
-            return;
-          }
+        if (!Number.isSafeInteger(offer.walletBalance) || offer.walletBalance < offer.price) {
+          setMessage("Số dư Credits không đủ hoặc chưa cập nhật được. Hãy kiểm tra lại ví.");
+          router.refresh();
+          return;
+        }
+        if (!confirmed || confirmed.walletBalance !== offer.walletBalance) {
+          if (confirmed) setMessage("Số dư vừa thay đổi. Vui lòng xác nhận lại.");
+          setReview({ offer, expiry: rentalOffer ? formatAdminDate(new Date(Date.now() + 86400000).toISOString()) : "" });
+          return;
         }
         attempt.current = { key: crypto.randomUUID(), offer };
       }
@@ -166,6 +165,7 @@ export function ShopBuyButton({ item }: { item: CatalogItem }) {
       });
       const result = await response.json();
       if (response.ok && result.success) {
+        notifyPlayerChange();
         setPurchased(true);
         setMessage("Đã thêm vào kho đồ.");
       } else {
@@ -175,17 +175,39 @@ export function ShopBuyButton({ item }: { item: CatalogItem }) {
       }
       if (response.status < 500) router.refresh();
     } catch {
-      setRetry(true);
-      setMessage("Mất kết nối. Bấm Thử lại để kiểm tra giao dịch vừa gửi.");
+      setRetry(!!attempt.current);
+      setMessage(attempt.current ? "Mất kết nối. Bấm Thử lại để kiểm tra giao dịch vừa gửi."
+        : "Chưa tải được báo giá. Vui lòng thử lại.");
     } finally {
       pending.current = false;
       setBusy(false);
     }
   }
   return <div>
-    <button className="button" type="button" disabled={busy || purchased} onClick={buy}>
+    <button className="button" type="button" disabled={purchased} aria-disabled={busy || purchased} aria-busy={busy} onClick={() => buy()}>
       {purchased ? "Đã mua" : busy ? "Đang xử lý…" : retry ? "Thử lại" : rental ? "Thuê 24 giờ" : "Mua"}
     </button>
-    {message && <p className="mt-2 text-sm" role="status">{message}</p>}
+    {message && !review && <p className="mt-2 text-sm" role="status">{message}</p>}
+    {review && <Dialog title={review.offer.dailyRental ? "Xác nhận thuê 24 giờ" : "Xác nhận mua vật phẩm"}
+      onDismiss={() => { setReview(null); setMessage(""); }}>
+      {message && <p className="mb-3 text-amber-200" role="alert">{message}</p>}
+      <h3 className="text-lg font-semibold [overflow-wrap:anywhere]">{item.name}</h3>
+      <p className="muted mt-1 text-sm">{review.offer.dailyRental
+        ? `Thuê 24 giờ · Dự kiến hết hạn ${review.expiry} (giờ Việt Nam)`
+        : "Sở hữu vĩnh viễn trong kho đồ."}</p>
+      <dl className="my-5 space-y-3 tabular-nums">
+        <div className="flex flex-wrap justify-between gap-2"><dt>Số dư hiện tại</dt><dd>{formatNumber(review.offer.walletBalance)} Credits</dd></div>
+        <div className="flex flex-wrap justify-between gap-2"><dt>{review.offer.dailyRental ? "Giá thuê" : "Giá mua"}</dt>
+          <dd>−{formatNumber(review.offer.price)} Credits</dd></div>
+        <div className="flex flex-wrap justify-between gap-2 border-t border-[var(--line)] pt-3 font-semibold">
+          <dt>Số dư dự kiến</dt><dd>{formatNumber(review.offer.walletBalance - review.offer.price)} Credits</dd></div>
+      </dl>
+      <div className="flex flex-wrap justify-end gap-3">
+        <button type="button" className="button button-secondary" onClick={() => { setReview(null); setMessage(""); }}>Hủy</button>
+        <button type="button" className="button" disabled={busy} onClick={() => buy(review.offer)}>
+          {review.offer.dailyRental ? "Xác nhận thuê" : "Xác nhận mua"}
+        </button>
+      </div>
+    </Dialog>}
   </div>;
 }

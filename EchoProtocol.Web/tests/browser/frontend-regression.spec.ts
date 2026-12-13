@@ -56,6 +56,27 @@ test("admin reporting, configuration and account screens render at the current v
   ]) await openPage(page, path, heading);
 });
 
+test("match filters appear while the report is still loading", async ({ page, context, request }) => {
+  await signIn(context, "commerce-admin-fixture", "ADMIN");
+  await request.post(fixture + "/__audit-read", {
+    data: { path: "/api/admin/game-activity/matches", delay: 2500, status: 503 },
+  });
+  try {
+    await page.goto("/admin/activity?days=90");
+    await page.getByRole("link", { name: "Bản đồ và trận đấu" }).click();
+    await expect(page.getByText("Đang tải số liệu trận đấu…")).toBeVisible({ timeout: 1800 });
+    await expect(page.getByRole("combobox", { name: "Khoảng thời gian" })).toHaveValue("90");
+    await expect(page.getByText("Chưa tải được báo cáo trận đấu.")).toBeVisible();
+    const retry = page.getByRole("link", { name: "Thử lại", exact: true });
+    await expect(retry).toHaveAttribute("href", "/admin/activity/matches?days=90");
+    await request.post(fixture + "/__audit-read", { data: {} });
+    await retry.click();
+    await expect(page.getByRole("table", { name: "Lượt chơi và kết quả theo bản đồ" })).toBeVisible();
+  } finally {
+    await request.post(fixture + "/__audit-read", { data: {} });
+  }
+});
+
 test("admin compares departure reasons and sees the actual second-match count", async ({ page, context }) => {
   await signIn(context, "commerce-admin-fixture", "ADMIN");
   await openPage(page, "/admin/activity/matches", "Bản đồ và trận đấu");

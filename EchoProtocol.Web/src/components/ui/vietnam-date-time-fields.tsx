@@ -7,13 +7,18 @@ function options(count: number) {
 const hours = options(24);
 const minutes = options(60);
 
-export function VietnamDateTimeFields({ name, label, value = "", required, error }: {
-  name: string; label: string; value?: string; required?: boolean; error?: string;
+export function VietnamDateTimeFields({ name, label, value = "", required, error, scheduleRow = false }: {
+  name: string; label: string; value?: string; required?: boolean; error?: string; scheduleRow?: boolean;
 }) {
-  return <fieldset className="min-w-0">
-    <legend className="mb-1 text-sm font-semibold">{label}</legend>
-    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2">
-      <div className="col-span-2">
+  return <fieldset className={scheduleRow ? "min-w-0 rounded-lg border border-[var(--line)] bg-white/[0.025] px-3 pb-3" : "min-w-0"}>
+    <legend className={scheduleRow ? "flex items-center gap-2 px-1 text-sm font-semibold" : "mb-1 text-sm font-semibold"}>
+      {scheduleRow && <span aria-hidden="true" className="size-2 rounded-full border-2 border-[#ffa394]" />}
+      {label}
+    </legend>
+    <div className={scheduleRow
+      ? "mt-1 grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-[minmax(0,1fr)_5.5rem_5.5rem]"
+      : "grid grid-cols-2 gap-2"}>
+      <div className={scheduleRow ? "col-span-2 min-w-0 sm:col-span-1" : "col-span-2"}>
         <VietnamDateInput name={name + "Date"} label="Ngày" accessibleLabel={label + " · Ngày"}
           value={value.split("T")[0]} required={required} error={error} />
       </div>

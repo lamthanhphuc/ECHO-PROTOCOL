@@ -65,6 +65,7 @@ export interface AdminDepartureTiming {
 }
 
 export interface AdminMatchAnalytics {
+  observedAtUtc?: string;
   replayAfterMatch?: AdminReplayAfterMatch[];
   departureTiming?: AdminDepartureTiming;
   activity?: { allMapStarts: number; players: number; singleStartPlayers?: number; secondMatchPlayers?: number;

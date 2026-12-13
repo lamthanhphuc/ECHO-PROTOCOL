@@ -1,3 +1,4 @@
+import { PlayerRefresh } from "@/components/player/player-refresh";
 import Link from "next/link";
 import { PaymentFlowButton } from "@/components/payments/payment-flow-button";
 import { WalletNavigation } from "@/components/player/wallet-navigation";
@@ -14,7 +15,10 @@ export default async function WalletPage({ searchParams }: { searchParams: Promi
   const selectedItem = catalog.items.find(item => item.productReference === product);
   const items = selectedItem ? [selectedItem] : catalog.items;
   return <>
-    <PageHeader title="Ví" />
+    <div className="flex flex-wrap items-start justify-between gap-x-3">
+      <PageHeader title="Ví" />
+      <PlayerRefresh />
+    </div>
     <WalletNavigation path="/wallet" />
     <div className="grid max-w-4xl gap-4">
       <Panel>

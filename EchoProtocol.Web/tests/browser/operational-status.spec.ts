@@ -9,6 +9,67 @@ const order = "14000000-0000-0000-0000-000000000005";
 const reason = "Xác nhận thao tác từ bộ kiểm thử";
 const paymentReturn = "/wallet/payment/return";
 
+test("two contexts refresh balance and level once on return, then on demand", async ({ page, browser, request }) => {
+  const admin = await browser.newContext();
+  await request.post(fixture + "/__operations");
+  await request.post(fixture + "/__portal", { data: { mode: "sync" } });
+  const reads = async () => (await (await request.get(fixture + "/__operations")).json()).data.profileReads;
+  try {
+    await signIn(page.context(), "PLAYER");
+    await signIn(admin, "ADMIN");
+    await page.goto("/dashboard");
+    await expect(page.getByText("100 Credits", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Cấp 1", exact: true })).toBeVisible();
+    const before = await reads();
+    const other = await admin.newPage();
+    await other.goto(origin + "/admin");
+    const grant = async (path: string, amount: number) => {
+      const result = await admin.request.post(origin + "/api/bff/admin/users/" + host + "/" + path, {
+        headers: { origin }, data: { amount, reason, requestId: crypto.randomUUID() },
+      });
+      expect(result.status()).toBe(200);
+    };
+    await grant("wallet/credit", 250);
+    await grant("experience", 500);
+    await page.bringToFront();
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event("focus"));
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new Event("focus"));
+    });
+    await expect(page.getByText("350 Credits", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Cấp 2", exact: true })).toBeVisible();
+    expect(await reads()).toBe(before + 1);
+    await grant("wallet/credit", 10);
+    await page.getByRole("button", { name: "Cập nhật dữ liệu" }).click();
+    await expect(page.getByText("360 Credits", { exact: true })).toBeVisible();
+    expect(await reads()).toBe(before + 2);
+  } finally {
+    await admin.close();
+    await request.post(fixture + "/__portal", { data: {} });
+  }
+});
+
+test("dashboard and map report keep distinct scopes through match logs", async ({ page, request }) => {
+  await request.post(fixture + "/__operations");
+  await signIn(page.context(), "ADMIN");
+  for (const days of [1, 7, 30, 90]) {
+    await page.goto("/admin?days=" + days);
+    await expect(page.getByRole("link", { name: "Xem hoạt động người chơi" })).toHaveAttribute("href", "/admin/activity?days=" + days);
+  }
+  await page.getByRole("link", { name: /Trận đã bắt đầu/ }).click();
+  await expect(page.getByText("Vận hành · Tất cả trận đã bắt đầu")).toBeVisible();
+  const filters = async () => (await (await request.get(fixture + "/__operations")).json()).data.matchFilters;
+  expect(await filters()).toMatchObject({ reportScope: "operations", observedAtUtc: "2026-12-08T10:00:00Z" });
+  for (const [name, reportScope] of [[/trận bắt đầu/i, "officialStarts"], [/Xem trận trong kỳ/, "officialResults"]] as const) {
+    await page.goto("/admin/activity/matches?days=30&map=SciFi&difficulty=NORMAL");
+    await page.getByRole("link", { name }).click();
+    await expect(page.getByText(/Thống kê chính thức · Theo ngày/)).toBeVisible();
+    expect(await filters()).toMatchObject({ reportScope, maps: "SciFi", difficulties: "NORMAL",
+      observedAtUtc: "2026-12-11T10:00:00Z", [reportScope === "officialStarts" ? "startedFrom" : "endedFrom"]: "2026-11-12" });
+  }
+});
+
 async function signIn(context: BrowserContext, role: "PLAYER" | "ADMIN") {
   const payload = Buffer.from(JSON.stringify({ sub: role === "ADMIN" ? "commerce-admin-fixture" : "commerce-fixture",
     unique_name: role, role, exp: Math.floor(Date.now() / 1000) + 3600 })).toString("base64url");
@@ -308,8 +369,7 @@ test("Salvage filters and profile issues link to an independent match detail", a
   await expect(page.getByRole("table", { name: "Trận đấu" }).getByText("Thắng", { exact: true })).toBeVisible();
   await page.goto("/admin");
   await expect(page.getByRole("heading", { name: "Phòng gần đây" })).toBeVisible();
-  await expect(page.getByText("Hồ sơ AI cần kiểm tra", { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: /Hồ sơ AI cần kiểm tra/ })).toHaveCount(0);
+  await expect(page.locator('a[href*="/profile-jobs"]')).toHaveCount(0);
   await page.goto("/admin/matches?tab=matches");
   await page.getByRole("link", { name: "Hồ sơ AI cần kiểm tra", exact: true }).click();
   await expect(page.getByRole("link", { name: "← Trận đấu" })).toHaveAttribute("href", "/admin/matches?tab=matches");

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import type { RemoteGameplayField } from "@/lib/types/profile-tuning";
 import type { MatchContent } from "@/lib/types/operations";
 import type { RemoteFixedVersion, SalvageRules, UnityBalanceDefaults } from "@/lib/types/admin";
+import { FixedImpact } from "./fixed-impact";
 import { SalvageRulesForm } from "./salvage-rules-form";
 import { difficultyLabel, gameplayGroupLabel, gameplayLabel, mapLabel, minionAttackDamage, modeLabel, monsterLabel } from "@/lib/utils/game-labels";
 
@@ -21,7 +22,8 @@ const fields = [
   ["roamSpeed", "Tốc độ đi tuần (m/s)", .5, 20], ["trackSpeed", "Tốc độ theo dấu (m/s)", .5, 25],
 ] as const;
 
-export function RemoteFixedCreateForm({ gameplayFields, content, initialScope, copySnapshot, salvageDefaults, unityDefaults, draft, publishing }: {
+export function RemoteFixedCreateForm({ gameplayFields, content, initialScope, copySnapshot, salvageDefaults, unityDefaults, draft, publishing, enabled }: {
+  enabled: boolean;
   gameplayFields: RemoteGameplayField[]; content: MatchContent;
   initialScope?: { mapId: string; difficulty: string; gameVersion: string };
   copySnapshot?: string; salvageDefaults: SalvageRules; unityDefaults: UnityBalanceDefaults;
@@ -81,6 +83,9 @@ export function RemoteFixedCreateForm({ gameplayFields, content, initialScope, c
     ? `Với terminal ${terminalSeconds} giây, thời hạn Relay phải ít nhất ${minimumRelaySeconds} giây.`
     : "";
 
+  const gameplay = visibleFields.filter((field) => overrides[field.key]?.trim()).map((field) =>
+    ({ key: field.key, value: Number(overrides[field.key]) }));
+
   async function submit(event: React.FormEvent) {
     event.preventDefault(); setMessage("");
     if (!variant || (!legacyDraft && !content.gameVersions.includes(gameVersion)) || !content.difficulties.includes(difficulty))
@@ -89,8 +94,6 @@ export function RemoteFixedCreateForm({ gameplayFields, content, initialScope, c
     if (values.sprintSpeed < values.walkSpeed) return setMessage("Tốc độ chạy phải lớn hơn hoặc bằng tốc độ đi.");
     if (values.chaseSpeed < values.patrolSpeed) return setMessage("Tốc độ truy đuổi phải lớn hơn hoặc bằng tốc độ tuần tra.");
     if (!legacyDraft && relayError) return setMessage(relayError);
-    const gameplay = visibleFields.filter((field) => overrides[field.key]?.trim()).map((field) =>
-      ({ key: field.key, value: Number(overrides[field.key]) }));
     const snapshotJson = JSON.stringify({
       schemaVersion: legacyDraft ? "RFB-1" : "RFB-2",
       player: { maxHealth: values.maxHealth, walkSpeed: values.walkSpeed, sprintSpeed: values.sprintSpeed, maxStamina: values.maxStamina },
@@ -184,6 +187,12 @@ export function RemoteFixedCreateForm({ gameplayFields, content, initialScope, c
         </div>
       </fieldset>)}
     </details>}
+    {mapId && <FixedImpact mapId={mapId} difficulty={difficulty} build={legacyDraft ? undefined : gameVersion}
+      defaults={unityDefaults} enabled={enabled} fields={[
+        ...fields.map(([key, label]) => ({ key, label, value: values[key] })),
+        ...(!legacyDraft ? gameplay.map(item => ({ ...item,
+          label: gameplayLabel(visibleFields.find(field => field.key === item.key)?.label ?? item.key) })) : []),
+      ]} />}
     <div><button className="button" disabled={busy || (!legacyDraft && !!relayError)}>{busy ? "Đang lưu…" : publishing ? "Lưu và áp dụng cho trận mới" : draft ? "Lưu thay đổi" : "Tạo cấu hình"}</button>{message && <p role="status" className="mt-3 text-sm">{message}</p>}</div>
     </form>
   </div>;

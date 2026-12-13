@@ -1,5 +1,5 @@
 import { routeErrorResponse, routeSuccessResponse } from "@/lib/api/route-response";
-import { playerApi } from "@/lib/api/server-api";
+import { playerRouteApi } from "@/lib/api/server-api";
 
 export async function GET(
   _request: Request,
@@ -8,7 +8,7 @@ export async function GET(
   try {
     const { paymentOrderId } = await context.params;
     return routeSuccessResponse(
-      await playerApi.paymentOrder(paymentOrderId),
+      await playerRouteApi.paymentOrder(paymentOrderId),
       "Đã tải đơn thanh toán",
     );
   } catch (error) {

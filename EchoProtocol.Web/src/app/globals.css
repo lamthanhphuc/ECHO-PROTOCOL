@@ -295,6 +295,10 @@ input[type="date"] { color-scheme: dark; }
 .admin-mobile-nav summary:focus-visible { outline: 2px solid #ffb5ab; outline-offset: -2px; }
 .admin-mobile-nav .portal-nav-link { padding: .45rem .5rem; }
 .admin-shell .admin-desktop-nav .portal-nav-link { padding: .35rem .75rem; min-height: 2rem; line-height: 1.35; }
+@media (min-width: 64rem) and (max-height: 800px) {
+  .admin-shell .admin-desktop-nav { margin-top: .5rem; }
+  .admin-shell .admin-desktop-nav .portal-nav-link { min-height: 1.875rem; padding-block: .25rem; }
+}
 @media (width < 64rem) {
   .admin-shell .admin-table-filter-trigger { min-height: 2.75rem; line-height: 1.25; }
 }

@@ -1,7 +1,7 @@
 import type { SearchParams } from "@/lib/types/common";
 import { param } from "@/lib/utils/format";
 
-const vi = {
+export const financeCopy = {
   overview: "Nạp tiền và mua vật phẩm", detail: "Nạp và chi", period: "Khoảng thời gian",
   today: "Hôm nay", days: (days: number) => `${days} ngày gần nhất`,
   cash: "Tiền nạp đã xác nhận", topUps: "Lượt nạp đã xác nhận",
@@ -58,78 +58,15 @@ const vi = {
   reportDay: (day: string) => day.slice(5, 10).split("-").reverse().join("/"),
 };
 
-const en: typeof vi = {
-  overview: "Top-ups and Item Purchases", detail: "Top-ups and Spending", period: "Date range",
-  today: "Today", days: (days) => `Last ${days} days`,
-  cash: "Total confirmed top-ups", topUps: "Successful top-ups",
-  topUpCredits: "Credits granted from top-ups", spent: "Credits spent on items",
-  purchases: "Successful purchases", bestSeller: "Best-selling item",
-  cashLink: "View top-ups", purchaseLink: "View item purchases", reportLink: "View report",
-  attention: "Transactions requiring attention", attentionDetail: "Paid, awaiting Credits",
-  loading: "Loading top-ups and spending…", unavailable: "Top-ups and spending could not be loaded.",
-  noDetail: "Detailed figures are unavailable for this period.",
-  cashStats: "Top-up statistics", purchaseStats: "Item purchase statistics",
-  averageCash: "Average top-up amount", averageSpent: "Average Credits per purchase",
-  statusStats: "Current status of orders created in this period", cashTrend: "Top-ups by day",
-  creditPosting: "Average time to credit the wallet",
-  creditPostingSamples: (samples) => `From payment confirmation to wallet credit · Orders with receipts: ${samples}`,
-  noCreditPostingSamples: "No orders with enough data to measure.",
-  paymentSuccess: "Payment success rate",
-  topUpActivity: "Top-up packages and payers",
-  topUpActivityBasis: "Based on the confirmation date. Returning payers topped up before this period.",
-  topPackage: "Most selected package",
-  packageTie: "Joint leaders",
-  packageLabel: (credits: string) => credits + " Credits package",
-  legacyPackage: "Legacy top-up package",
-  confirmedPackageOrders: (orders: number, formatted: string) => formatted + (orders === 1 ? " confirmed order" : " confirmed orders"),
-  firstTimePayers: "First-time payers",
-  repeatPayers: "Returning payers",
-  averagePerPayer: "Average top-up amount per payer",
-  payerSamples: (samples) => samples + (samples === "1" ? " payer" : " payers"),
-  firstTopUpTime: "Average time from registration to first top-up",
-  firstTopUpSamples: (samples) => samples + (samples === "1" ? " first-time payer in this period" : " first-time payers in this period"),
-  noFirstTopUpSamples: "No first top-ups with enough data to measure.",
-  repeatTopUpTime: "Average time between top-ups",
-  repeatTopUpSamples: (samples: string) => samples + (samples === "1" ? " pair of top-ups with the later payment in this period" : " pairs of top-ups with the later payment in this period"),
-  noRepeatTopUpSamples: "No consecutive top-ups to measure.",
-  payerTopUps: "Top-ups by player",
-  payerName: "Player",
-  payerPeriodAmount: "Paid in this period",
-  payerLifetimeAmount: "Total paid to date",
-  payerTopUpLimit: "Showing the 20 most recent payers in this period. Individual totals are also available from Users.",
-  resolvedPayments: (success: string, total: string) => success + " / " + total + " resolved orders",
-  noResolvedPayments: "No orders with enough data to calculate the rate.",
-  paymentSuccessBasis: "Based on the order creation date. Pending orders are excluded.",
-  timeframe: "Dates use Vietnam time (UTC+7). Top-ups count at payment confirmation, Credits at wallet posting, and purchases at completion.",
-  topItems: "Credits paid by item", item: "Item", category: "Category", count: "Transactions",
-  rentalSpend: "Of which, tool rentals", actualCredits: "Credits paid",
-  noPurchases: "No purchases in this period.", noOrders: "No orders in this period.",
-  noActivity: "No transactions in this period.",
-  wallet: "Credit flows", inflow: "Credits in", outflow: "Credits out", net: "Net change in this period",
-  balance: "Current wallet balance", movement: "Transaction source", walletTrend: "Credits in and out by day",
-  walletLink: "View balance history", date: "Date", clearUser: "View all players",
-  chartValues: "View daily figures",
-  withoutPurchase: "Players who topped up but have not purchased", topUpThisPeriod: "Credits added in this period",
-  noPlayers: "No matching players in this period.", missingPlayer: "Player not found.",
-  playerLimit: (total) => `Showing the 20 most recent of ${total} matching players.`,
-  reportDay: (day) => day.slice(5, 10).replace("-", "/"),
-};
-
 export const financePeriods = [1, 7, 30, 90] as const;
-export type FinanceLanguage = "vi" | "en";
 
 export function financeOptions(raw: SearchParams) {
-  const lang: FinanceLanguage = param(raw.lang) === "en" ? "en" : "vi";
   const days = financePeriods.find(value => value === Number(param(raw.days))) ?? 30;
-  return { lang, days };
+  return { days };
 }
 
-export function financeCopy(lang: FinanceLanguage) {
-  return lang === "en" ? en : vi;
-}
-
-export function financeFormat(lang: FinanceLanguage) {
-  const locale = lang === "en" ? "en-US" : "vi-VN";
+export function financeFormat() {
+  const locale = "vi-VN";
   const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
   const unit = (value: number, kind: "day" | "hour" | "minute" | "second") =>
     new Intl.NumberFormat(locale, { style: "unit", unit: kind, unitDisplay: "long" }).format(value);

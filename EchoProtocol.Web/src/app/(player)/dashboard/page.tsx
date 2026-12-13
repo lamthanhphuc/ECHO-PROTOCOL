@@ -1,3 +1,4 @@
+import { PlayerRefresh } from "@/components/player/player-refresh";
 import Link from "next/link";
 import { PlayerLevelProgress } from "@/components/player/player-level-progress";
 import { PageHeader, Panel } from "@/components/ui/panel";
@@ -15,7 +16,10 @@ export default async function DashboardPage() {
     ? new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 1 }).format(profile.totalWins / profile.totalMatches)
     : "—";
   return <>
-    <PageHeader title="Tổng quan" />
+    <div className="flex flex-wrap items-start justify-between gap-x-3">
+      <PageHeader title="Tổng quan" />
+      <PlayerRefresh />
+    </div>
     <div className="grid gap-4 sm:grid-cols-2">
       <Panel className="flex min-w-0 flex-col items-start gap-3">
         <h2 className="text-xl font-semibold">Cấp {profile.level}</h2>

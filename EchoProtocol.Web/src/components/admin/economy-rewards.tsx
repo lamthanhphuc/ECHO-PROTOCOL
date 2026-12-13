@@ -6,6 +6,7 @@ import { AdminDialog } from "@/components/ui/admin-dialog";
 import type { EconomyData } from "@/lib/types/operations";
 import { formatAdminDate, formatNumber } from "@/lib/utils/format";
 import { useAdminConfirmation } from "./confirm-admin-action";
+import { RewardSimulator } from "./reward-simulator";
 import { rewardPolicies } from "./economy-labels";
 
 type Settings = NonNullable<EconomyData["rewards"]>;
@@ -142,13 +143,16 @@ function RewardSettingsForm({ current, policy, busy, onBusyChange, onSaved, onCa
     return () => window.removeEventListener("beforeunload", warn);
   }, [changes]);
 
+  const values = { ...baseline, ...Object.fromEntries(entries.map(([key, value]) => [key, Number(value)])) };
+  function snapshot(settings: Settings) {
+    return { ...Object.fromEntries(storedAmounts.map(key => [key, settings[key]])), policyKey: settings.policyKey };
+  }
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!changes || busy) return;
-    const values = { ...baseline, ...Object.fromEntries(entries.map(([key, value]) => [key, Number(value)])) };
     const payload = {
-      ...Object.fromEntries(storedAmounts.map(key => [key, values[key]])),
-      policyKey: policy, effectiveAtUtc: current.effectiveAtUtc, auditReason: reason.trim() || null,
+      ...snapshot(values), effectiveAtUtc: current.effectiveAtUtc, auditReason: reason.trim() || null,
     };
     if (policy === "REWARD_V2" && (values.oneActionTeamPercent > values.twoActionTeamPercent || values.twoActionTeamPercent > values.fullTeamPercent)) {
       setMessage("Hệ số đội phải tăng dần hoặc bằng nhau theo số hành động.");
@@ -180,7 +184,8 @@ function RewardSettingsForm({ current, policy, busy, onBusyChange, onSaved, onCa
       onChange={event => setDraft({ ...draft, [key]: event.target.value })} />;
   }
 
-  return <form className="grid gap-5" onSubmit={save} onInvalidCapture={event => {
+  return <>
+  <form className="grid gap-5" onSubmit={save} onInvalidCapture={event => {
     const details = (event.target as HTMLElement).closest("details");
     if (details) details.open = true;
   }}>
@@ -263,5 +268,7 @@ function RewardSettingsForm({ current, policy, busy, onBusyChange, onSaved, onCa
     <p className="muted text-sm">Áp dụng cho trận Khám phá và Thanh trừng bắt đầu sau khi lưu.</p>
     {message && <p role="status" className="text-sm">{message}</p>}
     {confirmation}
-  </form>;
+  </form>
+  <RewardSimulator current={snapshot(current)} draft={snapshot(values)} invalid={entries.some(([, value]) => value === "" || !Number.isFinite(Number(value)))} />
+  </>;
 }
