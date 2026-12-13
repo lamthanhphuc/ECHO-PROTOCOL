@@ -309,6 +309,31 @@ public sealed class AuthRefreshTokenTests
         Assert.Empty(await harness.Db.RefreshSessions.ToListAsync());
     }
 
+    [Fact]
+    public async Task LockAndUnlockInvalidateBothDevicesAndAllowFreshLogin()
+    {
+        await using var harness = await AuthHarness.CreateAsync();
+        var first = await harness.LoginAsync();
+        var second = await harness.LoginAsync();
+        var user = await harness.Db.Users.SingleAsync();
+        var moderation = new AdminModerationService(harness.Db);
+        var admin = Guid.NewGuid();
+        static string Version(AuthResponse login) =>
+            new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler().ReadJwtToken(login.AccessToken)
+                .Claims.Single(c => c.Type == JwtTokenService.AccountVersionClaim).Value;
+        Assert.Equal(JwtTokenService.AccountVersion(user.UpdatedAt), Version(first));
+        Assert.True((await moderation.ApplyAsync(admin, user.Id, "LOCK_USER", "Test lock account", default)).IsSuccess);
+        Assert.False((await harness.Service.LoginAsync(new LoginRequest { Username = "player", Password = Password })).IsSuccess);
+        Assert.True((await moderation.ApplyAsync(admin, user.Id, "UNLOCK_USER", "Test unlock account", default)).IsSuccess);
+        harness.Db.ChangeTracker.Clear();
+        foreach (var old in new[] { first, second })
+        {
+            Assert.NotEqual(JwtTokenService.AccountVersion(user.UpdatedAt), Version(old));
+            Assert.False((await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = old.RefreshToken })).IsSuccess);
+        }
+        Assert.Equal(JwtTokenService.AccountVersion(user.UpdatedAt), Version(await harness.LoginAsync()));
+    }
+
     private static string Hash(string value) =>
         Convert.ToHexString(
             SHA256.HashData(

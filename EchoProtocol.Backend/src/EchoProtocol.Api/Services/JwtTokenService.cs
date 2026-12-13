@@ -11,6 +11,12 @@ namespace EchoProtocol.Api.Services;
 
 public class JwtTokenService : IJwtTokenService
 {
+    public const string AccountVersionClaim = "account_version";
+
+    // PostgreSQL timestamps have microsecond precision.
+    public static string AccountVersion(DateTime updatedAt) =>
+        (updatedAt.Ticks / 10).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
     private readonly JwtSettings _settings;
 
     public JwtTokenService(IOptions<JwtSettings> settings)
@@ -27,6 +33,7 @@ public class JwtTokenService : IJwtTokenService
         var claims = new[]
         {
             new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
+            new Claim(AccountVersionClaim, AccountVersion(user.UpdatedAt)),
             new Claim(ClaimTypes.Name, user.Username),
             new Claim(ClaimTypes.Role, user.Role.ToString()),
             new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())

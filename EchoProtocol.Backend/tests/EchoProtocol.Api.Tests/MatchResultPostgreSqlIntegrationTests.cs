@@ -148,11 +148,15 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
     {
         await using var scope = await PostgresScope.CreateAsync();
         var seed = await scope.SeedRewardMatchAsync(mapId: "Scene_A");
+        var settings = new RewardConfiguration { PolicyKey = "REWARD_V3" };
+        var preview = RewardPreview.Calculate(new(settings, "Scene_A", "NORMAL", "WIN", "STANDARD",
+            120, 120, 1m, 4, 2, 0, true, false));
+        Assert.NotNull(preview);
         await using (var db = scope.CreateDbContext())
         {
             var match = await db.MatchAuthorityBindings.SingleAsync();
             match.RewardPolicyVersion = "REWARD_V3"; match.ProgressionPolicyVersion = "PROGRESSION_V3";
-            match.RewardConfigurationJson = JsonSerializer.Serialize(new RewardConfiguration { PolicyKey = "REWARD_V3" });
+            match.RewardConfigurationJson = JsonSerializer.Serialize(settings);
             var result = await db.MatchResults.Include(x => x.Players).SingleAsync();
             result.EvidenceVersion = 2;
             foreach (var player in result.Players)
@@ -166,7 +170,12 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         Assert.Single(results, x => x.Data!.IsReplay);
         await using var verify = scope.CreateDbContext();
         Assert.All(await verify.PlayerProfiles.ToListAsync(), x => { Assert.Equal(424, x.ExperiencePoints); Assert.Equal(2, x.Level); });
-        Assert.All(await verify.MatchRewardGrants.ToListAsync(), x => Assert.Equal(320, x.CurrencyAmount));
+        Assert.All(await verify.MatchRewardGrants.ToListAsync(), grant =>
+        {
+            Assert.Equal(320, grant.CurrencyAmount);
+            Assert.Equal(preview.Credits, grant.CurrencyAmount);
+            Assert.Equal(preview.Experience, grant.ExperiencePointsAwarded);
+        });
         var telemetry = await new EconomyAdminService(verify, new FixedTimeProvider(Now))
             .GetAsync(seed.HostId, default, includeRewardAudit: true);
         var json = JsonSerializer.SerializeToElement(telemetry.Data);

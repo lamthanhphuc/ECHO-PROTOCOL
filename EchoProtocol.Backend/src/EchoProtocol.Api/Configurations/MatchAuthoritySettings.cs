@@ -12,6 +12,9 @@ public sealed class MatchAuthoritySettings
     public bool AllowRewardedDemos { get; set; }
     public bool RewardedDemosWithoutExpiry { get; set; }
     public DateTimeOffset? RewardedDemosUntilUtc { get; set; }
+    public bool HasValidDemoPolicy() =>
+        !AllowRewardedDemos || RewardedDemosWithoutExpiry || RewardedDemosUntilUtc.HasValue;
+
     public const string CurrentGameVersion = "0.1.1";
     public string[] RemoteFixedGameVersions { get; set; } = [CurrentGameVersion];
     public string? UnityBalanceDefaultsManifestPath { get; set; }

@@ -30,13 +30,14 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         await using var scope = await PostgresScope.CreateAsync();
         var seed = await scope.SeedRewardMatchAsync();
         await using var db = scope.CreateDbContext();
+        var expiredId = Guid.NewGuid();
         var otherId = Guid.NewGuid();
         db.MatchProfileProcessingJobs.AddRange(
             new MatchProfileProcessingJob { MatchId = otherId, Status = "FAILED", Attempts = 21,
                 LastError = "DbUpdateException", NextAttemptAtUtc = Now.UtcDateTime },
             new MatchProfileProcessingJob { MatchId = seed.MatchId, Status = "FAILED", Attempts = 20,
                 LastError = "TERMINAL_TELEMETRY_MISSING", NextAttemptAtUtc = Now.UtcDateTime },
-            new MatchProfileProcessingJob { MatchId = Guid.NewGuid(), Status = "PROCESSING", Attempts = 3,
+            new MatchProfileProcessingJob { MatchId = expiredId, Status = "PROCESSING", Attempts = 3,
                 LeaseExpiresAtUtc = Now.AddMinutes(-1).UtcDateTime, NextAttemptAtUtc = Now.UtcDateTime },
             new MatchProfileProcessingJob { MatchId = Guid.NewGuid(), Status = "PROCESSING", Attempts = 2,
                 LeaseExpiresAtUtc = Now.AddMinutes(1).UtcDateTime, NextAttemptAtUtc = Now.UtcDateTime },
@@ -44,6 +45,12 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         await db.SaveChangesAsync();
         var controller = new AdminController(new AdminQueryService(db), NullLogger<AdminController>.Instance);
         var clock = new FixedTimeProvider(Now);
+        var summary = (await new AdminDashboardService(db, clock).GetAsync(default)).ProfileProcessing;
+        Assert.Equal(new AdminProfileProcessingSummary(1, 2, 1, 2), summary);
+        var failed = await controller.ProfileJobs(new AdminProfileJobsQuery { Status = "failed" }, db, clock, default);
+        var failedJobs = Assert.IsType<ApiResponse<AdminProfileJobsResponse>>(Assert.IsType<OkObjectResult>(failed).Value).Data!;
+        Assert.Equal(summary.Failed, failedJobs.TotalItems);
+        Assert.Equal(new[] { seed.MatchId, otherId }.Order(), failedJobs.Items.Select(job => job.MatchId).Order());
         var first = await controller.ProfileJobs(new AdminProfileJobsQuery { PageSize = 1 }, db, clock, default);
         var page = Assert.IsType<ApiResponse<AdminProfileJobsResponse>>(Assert.IsType<OkObjectResult>(first).Value).Data!;
         Assert.Equal(3, page.TotalItems);
@@ -55,6 +62,7 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         var expired = await controller.ProfileJobs(new AdminProfileJobsQuery { Status = "expired" }, db, clock, default);
         var expiredJob = Assert.Single(Assert.IsType<ApiResponse<AdminProfileJobsResponse>>(
             Assert.IsType<OkObjectResult>(expired).Value).Data!.Items);
+        Assert.Equal(expiredId, expiredJob.MatchId);
         Assert.Equal("EXPIRED", expiredJob.Status);
         Assert.False(expiredJob.HasMatch);
 
@@ -198,6 +206,66 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
             Assert.IsType<NotFoundResult>(await controller.Get(item.ItemId, default));
         }
         finally { await client.DropDatabaseAsync(database); }
+    }
+
+    [Fact, Trait("Category", "M4PostgreSqlIntegration")]
+    public async Task FinanceCountsDistinctWalletsBeforeLimitingAndExcludesPastBuyers()
+    {
+        await using var scope = await PostgresScope.CreateAsync();
+        var seed = await scope.SeedRewardMatchAsync();
+        await using var db = scope.CreateDbContext();
+        var now = Now.UtcDateTime;
+        var past = Now.AddDays(-10);
+        var item = new ShopItem
+        {
+            ItemId = Guid.NewGuid(), ItemName = "Earlier purchase", Category = "CHARACTER",
+            Price = 0, RequiredLevel = 1, IsActive = true,
+            CreatedAtUtc = past.UtcDateTime, UpdatedAtUtc = past.UtcDateTime
+        };
+        db.ShopItems.Add(item);
+        await db.SaveChangesAsync();
+        var purchase = await new PurchaseService(db, new FixedTimeProvider(past)).PurchaseAsync(seed.HostId,
+            new PurchaseRequest { ItemId = item.ItemId, ExpectedPrice = 0, IdempotencyKey = "prior-purchase" });
+        Assert.True(purchase.IsSuccess, purchase.Message);
+
+        void Credit(Wallet wallet, int amount)
+        {
+            db.WalletTransactions.Add(new WalletTransaction
+            {
+                Id = Guid.NewGuid(), WalletId = wallet.Id, Type = WalletTransactionType.PAYMENT_FULFILLMENT,
+                Amount = amount, BalanceBefore = wallet.Balance, BalanceAfter = wallet.Balance + amount,
+                ReferenceId = Guid.NewGuid(), CreatedAtUtc = now
+            });
+            wallet.Balance += amount;
+        }
+        Credit(await db.Wallets.SingleAsync(w => w.UserId == seed.HostId), 70);
+        var ids = Enumerable.Range(1, 21).Select(i => Guid.Parse($"00000000-0000-0000-0000-{i:D12}")).ToArray();
+        foreach (var id in ids)
+        {
+            var name = "payer" + id.ToString("N")[^2..];
+            db.Users.Add(new User { Id = id, Username = name, Email = name + "@example.invalid",
+                PasswordHash = "fixture", Role = UserRole.PLAYER, Status = UserStatus.ACTIVE,
+                CreatedAt = past.UtcDateTime, UpdatedAt = now });
+            var wallet = new Wallet { Id = Guid.NewGuid(), UserId = id, UpdatedAt = now };
+            db.Wallets.Add(wallet);
+            Credit(wallet, 20);
+            Credit(wallet, 30);
+        }
+        await db.SaveChangesAsync();
+        async Task<JsonElement> Report(Guid? userId) =>
+            JsonSerializer.SerializeToElement(await AdminFinanceReport.GetAsync(db, now, 7, userId, default));
+
+        var all = await Report(null);
+        Assert.Equal(21, all.GetProperty("withoutPurchaseCount").GetInt32());
+        var rows = all.GetProperty("withoutPurchase").EnumerateArray().ToArray();
+        Assert.Equal(ids.Take(20), rows.Select(row => row.GetProperty("UserId").GetGuid()));
+        Assert.All(rows, row =>
+        {
+            Assert.Equal(50, row.GetProperty("CreditsAdded").GetInt64());
+            Assert.False(row.TryGetProperty("Total", out _));
+        });
+        Assert.Equal(0, (await Report(seed.HostId)).GetProperty("withoutPurchaseCount").GetInt32());
+        Assert.Equal(1, (await Report(ids.Last())).GetProperty("withoutPurchaseCount").GetInt32());
     }
 
     [Fact, Trait("Category", "M4PostgreSqlIntegration")]

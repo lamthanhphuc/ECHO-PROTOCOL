@@ -82,7 +82,7 @@ public sealed class AdminController(
     public async Task<IActionResult> GameActivity([FromServices] AppDbContext db, [FromServices] TimeProvider clock,
         CancellationToken ct, [FromQuery] int days = 30)
     {
-        if (days is not (7 or 30 or 90))
+        if (days is not (1 or 7 or 30 or 90))
             return BadRequest(ApiResponse<object>.Fail("Khoảng ngày không hợp lệ.", ErrorCodes.ValidationError));
         var report = await GameActivityService.ReadAsync(db, clock.GetUtcNow().UtcDateTime, days, ct);
         return Ok(ApiResponse<AdminEngagementResponse>.Ok(report));
@@ -92,7 +92,7 @@ public sealed class AdminController(
     public async Task<IActionResult> GameMatchAnalytics([FromServices] AppDbContext db, [FromServices] TimeProvider clock,
         CancellationToken ct, [FromQuery] int days = 30, [FromQuery] string? map = null, [FromQuery] string? difficulty = null)
     {
-        if (days is not (7 or 30 or 90)
+        if (days is not (1 or 7 or 30 or 90)
             || map != null && !MatchContentCatalog.IsSalvage(map) && !MatchContentCatalog.Entries.Any(entry => entry.Map == map)
             || difficulty != null && !MatchContentCatalog.Difficulties.Contains(difficulty))
             return BadRequest(ApiResponse<object>.Fail("Bộ lọc chưa hợp lệ.", ErrorCodes.ValidationError));
@@ -104,7 +104,7 @@ public sealed class AdminController(
     public async Task<IActionResult> GameQuality([FromServices] AppDbContext db, [FromServices] TimeProvider clock,
         CancellationToken ct, [FromQuery] int days = 30, [FromQuery] string? version = null, [FromQuery] Guid? build = null)
     {
-        if (days is not (7 or 30 or 90) || version?.Length > 32)
+        if (days is not (1 or 7 or 30 or 90) || version?.Length > 32)
             return BadRequest(ApiResponse<object>.Fail("Bộ lọc chưa hợp lệ.", ErrorCodes.ValidationError));
         return Ok(ApiResponse<AdminGameQualityResponse>.Ok(
             await GameQualityReport.ReadAsync(db, clock.GetUtcNow().UtcDateTime, days, version, ct, build)));
@@ -186,6 +186,16 @@ public sealed class AdminController(
     [HttpPost("users/{userId:guid}/experience")]
     public Task<IActionResult> GrantExperience(Guid userId, AdminGrantExperienceRequest request, CancellationToken ct) =>
         WithAdmin(id => service.GrantExperienceAsync(id, userId, request, ct), ct);
+
+    [HttpPost("economy/rewards/preview")]
+    public IActionResult PreviewRewards(RewardPreviewRequest request)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out _)) return Unauthorized();
+        var preview = RewardPreview.Calculate(request);
+        return preview == null
+            ? BadRequest(ApiResponse<object>.Fail("Thông số mô phỏng không hợp lệ.", ErrorCodes.ValidationError))
+            : Ok(ApiResponse<RewardPreviewResult>.Ok(preview));
+    }
 
     [HttpPost("economy/rewards")]
     public Task<IActionResult> SaveRewards(Entities.RewardConfiguration request, [FromServices] EconomyAdminService economy, CancellationToken ct) =>
@@ -404,6 +414,23 @@ public sealed class AdminController(
         var now = DateTime.UtcNow;
         var liveMatches = AdminDashboardService.LiveMatches(db, now);
         var matches = query.LiveOnly ? liveMatches : db.MatchAuthorityBindings.AsNoTracking();
+        var through = query.ObservedAtUtc?.UtcDateTime ?? now;
+        switch (query.ReportScope)
+        {
+            case null: break;
+            case "operations":
+                matches = matches.StartedThrough(through);
+                break;
+            case "officialStarts":
+                matches = matches.MapStarts(through);
+                break;
+            case "officialResults":
+                var results = AdminMatchScope.OfficialResults(db, through);
+                matches = matches.Where(match => results.Any(result => result.MatchId == match.MatchId));
+                break;
+            default:
+                return BadRequest(ApiResponse<object>.Fail("Invalid report scope", ErrorCodes.ValidationError));
+        }
         if (query.MatchId is { } matchId)
             matches = matches.Where(item => item.MatchId == matchId);
         if (query.RoomInstanceId is { } roomInstanceId)
@@ -447,8 +474,20 @@ public sealed class AdminController(
         if (outcomes.Length > 0) matches = matches.Where(item => item.Result != null && outcomes.Contains(item.Result.Outcome));
         if (query.StartedFrom is { } startedFrom) { var boundary = DateTime.SpecifyKind(startedFrom.Date.AddHours(-7), DateTimeKind.Utc); matches = matches.Where(item => item.StartedAtUtc >= boundary); }
         if (query.StartedTo is { } startedTo) { var boundary = DateTime.SpecifyKind(startedTo.Date.AddDays(1).AddHours(-7), DateTimeKind.Utc); matches = matches.Where(item => item.StartedAtUtc < boundary); }
-        if (query.EndedFrom is { } endedFrom) { var boundary = DateTime.SpecifyKind(endedFrom.Date.AddHours(-7), DateTimeKind.Utc); matches = matches.Where(item => item.EndedAtUtc >= boundary); }
-        if (query.EndedTo is { } endedTo) { var boundary = DateTime.SpecifyKind(endedTo.Date.AddDays(1).AddHours(-7), DateTimeKind.Utc); matches = matches.Where(item => item.EndedAtUtc < boundary); }
+        if (query.EndedFrom is { } endedFrom)
+        {
+            var boundary = DateTime.SpecifyKind(endedFrom.Date.AddHours(-7), DateTimeKind.Utc);
+            matches = query.ReportScope == "officialResults"
+                ? matches.Where(item => item.Result!.EndedAtUtc >= boundary)
+                : matches.Where(item => item.EndedAtUtc >= boundary);
+        }
+        if (query.EndedTo is { } endedTo)
+        {
+            var boundary = DateTime.SpecifyKind(endedTo.Date.AddDays(1).AddHours(-7), DateTimeKind.Utc);
+            matches = query.ReportScope == "officialResults"
+                ? matches.Where(item => item.Result!.EndedAtUtc < boundary)
+                : matches.Where(item => item.EndedAtUtc < boundary);
+        }
 
         var totalItems = await matches.CountAsync(ct);
         var items = await matches.OrderByDescending(item => item.CreatedAtUtc)
@@ -478,7 +517,7 @@ public sealed class AdminController(
                     .Select(entry => entry.Action).FirstOrDefault() == "FLAG_MATCH",
                 LeaseExpiresAtUtc = item.LeaseExpiresAtUtc,
                 StartedAtUtc = item.StartedAtUtc,
-                EndedAtUtc = item.EndedAtUtc
+                EndedAtUtc = query.ReportScope == "officialResults" ? item.Result!.EndedAtUtc : item.EndedAtUtc
             }).ToArrayAsync(ct);
         return Ok(ApiResponse<AdminPagedResponse<AdminMatchResponse>>.Ok(new()
         {

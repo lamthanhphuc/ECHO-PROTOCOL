@@ -192,6 +192,9 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         kick.HostExecutedAtUtc = now.AddHours(-23).AddMinutes(21);
         await db.SaveChangesAsync();
         var mature = await AdminMatchAnalyticsReport.ReadAsync(db, now.AddHours(6), 7, null, "NORMAL", default);
+        Assert.Collection(mature.ReplayByMap,
+            row => { Assert.Equal("Scene_A", row.MapId); Assert.Equal(2, row.Observed); },
+            row => { Assert.Equal("SciFi", row.MapId); Assert.Equal(4, row.Observed); });
         Assert.Equal(new AdminReplayAfterMatchRow("DISCONNECTED", 1, 1, 1, 1),
             Assert.Single(mature.ReplayAfterMatch, row => row.Outcome == "DISCONNECTED"));
         var acknowledged = Assert.Single(mature.DeparturesByMap, row => row.MapId == "Scene_A");

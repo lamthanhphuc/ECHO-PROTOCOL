@@ -75,7 +75,7 @@ public sealed partial class ScenarioServiceTests
             .VerifyAsync(f.MatchId, request with { SceneManifestFingerprint = scene });
         if (expected == null) { Assert.False(result.IsSuccess); Assert.Equal("HOLD_TOOL_JAMMER_LINEAGE_INVALID", result.Message); return; }
         Assert.True(result.IsSuccess, result.Message);
-        var opportunity = Assert.Single(result.Data!.ResolvedOpportunities!.Where(x => x.Axis == "Tool" && x.ToolId == 4));
+        var opportunity = Assert.Single(result.Data!.ResolvedOpportunities!, x => x.Axis == "Tool" && x.ToolId == 4);
         Assert.Equal(expected, opportunity.Resolution); Assert.Equal(f.HostId, opportunity.UserId);
         Assert.Equal("Tool:4:stalker:jammer-chase", opportunity.Id);
         if (mode == "prior-phase")

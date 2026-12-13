@@ -9,6 +9,18 @@ namespace EchoProtocol.Api.Tests;
 public sealed class AEDV02CauseDrivenSelectionTests
 {
     [Fact]
+    public void MissingOrIncompleteEpisodesNeitherAttributeNorBlockRelief()
+    {
+        var user = Guid.NewGuid();
+        AEDV02ResolvedOpportunity[]?[] inputs = [null, [], [new() { UserId = user }]];
+        foreach (var input in inputs)
+        {
+            Assert.Null(AEDV02PilotPolicy.AttributableReliefEpisode(AEDV02Key.ChaseSpeed, input));
+            Assert.True(AEDV02PilotPolicy.ReliefEvidenceAvailable(input, AEDV02Key.ChaseSpeed, user));
+        }
+    }
+
+    [Fact]
     public void AttributionConsumesOneDownAndItsAliasButPreservesDistinctAndIndependentCauses()
     {
         var user = Guid.NewGuid();
@@ -17,10 +29,10 @@ public sealed class AEDV02CauseDrivenSelectionTests
         var second = new AEDV02ResolvedOpportunity { Id = "StalkerDown:second", UserId = user, Axis = "Stalker", Resolution = "Failure", StartTick = 19, EndTick = 20 };
         var rows = new[] { first, alias, second };
         Assert.Equal(first.Id, AEDV02PilotPolicy.CanonicalReliefId(alias, rows));
-        Assert.Equal(second.Id, AEDV02PilotPolicy.AttributableReliefEpisode(AEDV02Key.ChaseSpeed, rows).Id);
+        Assert.Equal(second.Id, AEDV02PilotPolicy.AttributableReliefEpisode(AEDV02Key.ChaseSpeed, rows)?.Id);
         second.Id = "Consumed:" + second.Id; second.Resolution = "Censored";
         Assert.True(AEDV02PilotPolicy.ReliefEvidenceAvailable(rows, AEDV02Key.ChaseSpeed, user));
-        Assert.Equal(first.Id, AEDV02PilotPolicy.AttributableReliefEpisode(AEDV02Key.ChaseSpeed, rows).Id);
+        Assert.Equal(first.Id, AEDV02PilotPolicy.AttributableReliefEpisode(AEDV02Key.ChaseSpeed, rows)?.Id);
         first.Id = "Consumed:" + first.Id; first.Resolution = "Censored";
         alias.Id = "Consumed:" + alias.Id; alias.Resolution = "Censored";
         Assert.False(AEDV02PilotPolicy.ReliefEvidenceAvailable(rows, AEDV02Key.ChaseSpeed, user));

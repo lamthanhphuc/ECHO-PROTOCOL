@@ -164,12 +164,11 @@ public static class GameActivityService
             && user.CreatedAt >= start && user.CreatedAt <= nowUtc);
         var played = db.GameActivityDays.Where(item => item.ObservedOn >= from && item.ObservedOn <= today);
         var openedGame = users.Where(user => played.Any(item => item.UserId == user.Id));
-        var startedMatches = db.MatchAuthorityBindings.AsNoTracking().Where(MatchEligibility.ForProductionBindings)
-            .Where(match => match.StartedAtUtc >= start && match.StartedAtUtc <= nowUtc);
+        var startedMatches = db.MatchAuthorityBindings.AsNoTracking().OfficialStarts(nowUtc)
+            .Where(match => match.StartedAtUtc >= start);
         var attended = db.MatchPlayerBindings.AsNoTracking().Where(player => player.Participated
             && startedMatches.Any(match => match.MatchId == player.MatchId));
-        var results = db.MatchResults.AsNoTracking().Where(MatchEligibility.ForProductionResults)
-            .Where(result => result.EndedAtUtc <= nowUtc);
+        var results = AdminMatchScope.OfficialResults(db, nowUtc);
         var attendedResult = attended.Where(player => results.Any(result => result.MatchId == player.MatchId));
         var receipts = db.MatchRewardGrants.AsNoTracking().Where(row => row.ProcessedAtUtc <= nowUtc);
         var firstMatchDelays = openedGame.Select(user => (attended

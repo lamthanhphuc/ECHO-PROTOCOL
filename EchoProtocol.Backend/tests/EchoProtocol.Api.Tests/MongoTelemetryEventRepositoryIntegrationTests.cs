@@ -9,6 +9,20 @@ namespace EchoProtocol.Api.Tests;
 
 public sealed class MongoTelemetryEventRepositoryIntegrationTests
 {
+    [Fact]
+    public async Task ReadinessAcceptsReplicaAndRejectsStandaloneWhenProvided()
+    {
+        var settings = Options.Create(new MongoDbSettings { DatabaseName = "health_probe" });
+        async Task Check(string uri, Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus expected)
+        {
+            var probe = new Health.MongoDatabaseHealthCheck(new MongoClient(uri), settings);
+            Assert.Equal(expected, (await probe.CheckHealthAsync(new())).Status);
+        }
+        await Check(RequiredLocalMongoUri(), Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus.Healthy);
+        if (int.TryParse(Environment.GetEnvironmentVariable("ECHO_STANDALONE_MONGO_PORT"), out var port))
+            await Check($"mongodb://127.0.0.1:{port}/?directConnection=true", Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus.Unhealthy);
+    }
+
     private const string MongoUriEnvironmentVariable = "ECHO_PHASE6R_MONGO_URI";
     private const string TelemetryCollectionName = "telemetry_events";
     private const string MatchStateCollectionName = "telemetry_events_match_state";

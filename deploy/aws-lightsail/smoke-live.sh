@@ -1,17 +1,46 @@
 #!/usr/bin/env bash
 set -euo pipefail
-api=${API_URL:-https://api.3.1.238.6.sslip.io}
-web=${WEB_URL:?Set WEB_URL to the production HTTPS Web origin}
+api=${API_URL:?Set API_URL to the verified API HTTPS origin}
+web=${WEB_URL:?Set WEB_URL to the matching Web HTTPS origin}
+for origin in "$api" "$web"; do
+    [[ "$origin" =~ ^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$ ]] || {
+        echo "Expected an HTTPS origin without credentials, path or query" >&2
+        exit 2
+    }
+done
 health=$(mktemp)
 trap 'rm -f "$health"' EXIT
-test "$(curl -fsS --retry 5 --retry-delay 3 --output "$health" --write-out '%{http_code}' "$api/health")" = 200
-python3 - "$health" <<'PY'
-import json,sys
-data=json.load(open(sys.argv[1],encoding='utf-8'))
-assert data.get('status') == 'Healthy', 'API unhealthy'
-assert data.get('checks',{}).get('postgresql') == 'Healthy', 'PostgreSQL unhealthy'
-assert data.get('checks',{}).get('mongodb') == 'Healthy', 'MongoDB unhealthy'
-print('API health: HTTP 200; PostgreSQL and MongoDB healthy')
+probe() {
+    local status
+    status=$(curl -fsS --connect-timeout 5 --max-time 15 --retry 3 --retry-delay 2 \
+        --output "$health" --write-out '%{http_code}' "$1")
+    if [[ "$status" != 200 ]]; then
+        echo "$2 returned HTTP $status" >&2
+        exit 1
+    fi
+    if [[ "$2" != login ]]; then
+        python3 - "$health" "$2" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as stream:
+    data = json.load(stream)
+probe = sys.argv[2]
+if probe == "web":
+    if data.get("service") != "EchoProtocol.Web" or data.get("status") != "ok":
+        sys.exit("Unexpected Web health response")
+else:
+    if data.get("service") != "EchoProtocol.Api" or data.get("status") != "Healthy":
+        sys.exit("Unexpected API health response")
+    expected = {"liveness": (), "dependencies": ("postgresql", "mongodb"),
+                "readiness": ("postgresql", "mongodb", "schema")}
+    for name in expected[probe]:
+        if data.get("checks", {}).get(name) != "Healthy":
+            sys.exit(f"{name} missing or unhealthy")
 PY
-test "$(curl -fsS --retry 3 --output /dev/null --write-out '%{http_code}' "$web/login")" = 200
-echo 'Web login page: HTTP 200'
+    fi
+    echo "$2 OK"
+}
+probe "$api/health/live" liveness
+probe "$api/health" dependencies
+probe "$api/health/ready" readiness
+probe "$web/api/health" web
+probe "$web/login" login

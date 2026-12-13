@@ -21,9 +21,10 @@ public static class AdminMatchAnalyticsReport
         if (map != null) matches = matches.Where(match => match.MapId == map);
 
 
-        var results = db.MatchResults.AsNoTracking().Where(MatchEligibility.ForProductionResults)
-            .Where(result => result.EndedAtUtc >= since && result.EndedAtUtc <= nowUtc
-                && matches.Any(match => match.MatchId == result.MatchId));
+        // OfficialResults already enforces production eligibility through the match navigation.
+        var results = AdminMatchScope.OfficialResults(db, nowUtc).Where(result => result.EndedAtUtc >= since);
+        if (map != null) results = results.Where(result => result.Match.MapId == map);
+        if (difficulty != null) results = results.Where(result => result.Match.Difficulty == difficulty);
         var resultRows = await results.GroupBy(result => new { result.Match.MapId, result.Match.Difficulty })
             .Select(group => new AdminMatchAnalyticsRow(group.Key.MapId, group.Key.Difficulty, group.Count(),
                 group.Count(result => result.Outcome == MatchOutcome.WIN), group.Average(result => result.DurationSeconds),
@@ -36,8 +37,7 @@ public static class AdminMatchAnalyticsReport
                     .Average(result => (double?)result.DurationSeconds)))
             .ToArrayAsync(ct);
 
-        var resultPlayers = db.MatchResultPlayers.AsNoTracking()
-            .Where(player => results.Any(result => result.MatchId == player.MatchId));
+        var resultPlayers = results.SelectMany(result => result.Players);
         var countsByPlayer = resultPlayers.GroupBy(player => player.UserId).Select(group => group.Count());
         var participation = await countsByPlayer.GroupBy(_ => 1).Select(group => new
         {
@@ -60,10 +60,9 @@ public static class AdminMatchAnalyticsReport
                     : group.Sum(player => (long?)player.RescueActions)))
             .ToArrayAsync(ct);
 
+        var eligibleMatches = matches.WithEligibleOrPendingResult();
         var connectionEvents = db.MatchConnectionEvents.AsNoTracking()
-            .Where(item => item.RecordedAtUtc <= nowUtc && matches.Any(match => match.MatchId == item.MatchId
-                && (match.Result == null || match.Result.SalvageUsedDebugCheats != true
-                    && (match.Result.Eligibility == null || match.Result.Eligibility == MatchEligibility.Eligible))));
+            .Where(item => item.RecordedAtUtc <= nowUtc && eligibleMatches.Any(match => match.MatchId == item.MatchId));
         var connectionCoverage = await db.MatchConnectionEvents.AsNoTracking()
             .Where(item => item.RecordedAtUtc <= nowUtc).MinAsync(item => (DateTime?)item.RecordedAtUtc, ct);
         var eventsInPeriod = connectionEvents.Where(item => item.RecordedAtUtc >= since);
@@ -94,10 +93,8 @@ public static class AdminMatchAnalyticsReport
 
         var recordedDisconnects = await db.MatchPlayerBindings.AsNoTracking()
             .Where(item => item.Participated && item.GameplayDisconnectedMilliseconds > 0
-                && matches.Any(match => match.MatchId == item.MatchId
-                    && match.StartedAtUtc >= since && match.StartedAtUtc <= nowUtc
-                    && (match.Result == null || match.Result.SalvageUsedDebugCheats != true
-                        && (match.Result.Eligibility == null || match.Result.Eligibility == MatchEligibility.Eligible))))
+                && eligibleMatches.Any(match => match.MatchId == item.MatchId
+                    && match.StartedAtUtc >= since && match.StartedAtUtc <= nowUtc))
             .GroupBy(_ => 1).Select(group => new
             {
                 Rows = group.Count(), Milliseconds = group.Sum(item => item.GameplayDisconnectedMilliseconds)
@@ -125,9 +122,7 @@ public static class AdminMatchAnalyticsReport
         var timingHistory = db.MatchClientTimings.AsNoTracking();
         var timingsInPeriod = timingHistory
             .Where(item => item.RecordedAtUtc >= since && item.RecordedAtUtc <= nowUtc
-                && matches.Any(match => match.MatchId == item.MatchId
-                    && (match.Result == null || match.Result.SalvageUsedDebugCheats != true
-                        && (match.Result.Eligibility == null || match.Result.Eligibility == MatchEligibility.Eligible))));
+                && eligibleMatches.Any(match => match.MatchId == item.MatchId));
         var timings = await timingsInPeriod
             .GroupBy(item => item.Kind)
             .Select(group => new AdminMatchTimingSummary(group.Key, group.Count(),
@@ -141,13 +136,11 @@ public static class AdminMatchAnalyticsReport
                     .Average(item => (double?)item.DurationMilliseconds))).ToArrayAsync(ct);
         var reconnectBreakdown = await ReadReconnectBreakdownAsync(timingsInPeriod, matches, nowUtc, ct);
 
+        var eligibleRoster = productionMatches.WithEligibleOrPendingResult();
         var participants = db.MatchPlayerBindings.AsNoTracking().Where(item => item.Participated
-            && productionMatches.Any(match => match.MatchId == item.MatchId && match.StartedAtUtc != null
-                && (match.Result == null || match.Result.SalvageUsedDebugCheats != true
-                    && (match.Result.Eligibility == null || match.Result.Eligibility == MatchEligibility.Eligible))));
+            && eligibleRoster.Any(match => match.MatchId == item.MatchId && match.StartedAtUtc != null));
         var activity = await ReadMapActivityAsync(db, participants, difficultyMatches, map, since, nowUtc, ct);
-        var replay = await MatchJourneyReport.ReadReplayAsync(resultPlayers, participants, nowUtc, ct);
-        var (departures, departureTiming, replayAfterMatch, byMode, byDifficulty, afterLeaving, departureRate) =
+        var (departures, departureTiming, replayAfterMatch, byMode, byDifficulty, afterLeaving, departureRate, replay) =
             await MatchJourneyReport.ReadDeparturesAsync(participants,
                 participants.Where(item => matches.Any(match => match.MatchId == item.MatchId)),
                 resultPlayers, db.MatchConnectionEvents.AsNoTracking(),
@@ -161,7 +154,7 @@ public static class AdminMatchAnalyticsReport
                 networkSample?.Observed ?? 0, networkSample?.Disconnected ?? 0), timings,
             new AdminMatchParticipationSummary(participation?.Players ?? 0, participation?.Participations ?? 0,
                 participation?.SingleMatchPlayers ?? 0, teamSizes), replay, departures, activity, replayAfterMatch,
-            departureTiming, byMode, byDifficulty, afterLeaving, departureRate, handoff, reconnectBreakdown);
+            departureTiming, byMode, byDifficulty, afterLeaving, departureRate, handoff, reconnectBreakdown, nowUtc);
     }
 
     private static async Task<AdminReconnectBreakdownRow[]> ReadReconnectBreakdownAsync(
@@ -209,17 +202,13 @@ public static class AdminMatchAnalyticsReport
     private static async Task<AdminMapActivity> ReadMapActivityAsync(AppDbContext db, IQueryable<MatchPlayerBinding> participants,
         IQueryable<MatchAuthorityBinding> matches, string? map, DateTime since, DateTime now, CancellationToken ct)
     {
-        var knownMaps = MatchContentCatalog.Entries.Select(entry => entry.Map).Append(MatchContentCatalog.SalvageMap).ToArray();
-        var starts = matches.Where(match => knownMaps.Contains(match.MapId)
-            && match.StartedAtUtc >= since && match.StartedAtUtc <= now
-            && (match.Result == null || match.Result.SalvageUsedDebugCheats != true
-                && (match.Result.Eligibility == null || match.Result.Eligibility == MatchEligibility.Eligible)));
-        var eligibleResults = db.MatchResults.AsNoTracking().Where(MatchEligibility.ForProductionResults);
+        var starts = matches.MapStarts(now).Where(match => match.StartedAtUtc >= since);
+        var eligibleResults = AdminMatchScope.OfficialResults(db, now);
         var volumes = await starts
             .Select(match => new
             {
                 match.MapId, match.Difficulty, End = match.EndedAtUtc ?? (DateTime?)match.Result!.EndedAtUtc,
-                HasResult = eligibleResults.Any(result => result.MatchId == match.MatchId && result.EndedAtUtc <= now)
+                HasResult = eligibleResults.Any(result => result.MatchId == match.MatchId)
             })
             .GroupBy(match => new { match.MapId, match.Difficulty })
             .Select(group => new

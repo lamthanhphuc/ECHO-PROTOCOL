@@ -25,13 +25,20 @@ public sealed class MongoDatabaseHealthCheck : IHealthCheck
     {
         try
         {
-            await _client
+            var hello = await _client
                 .GetDatabase(_databaseName)
                 .RunCommandAsync<BsonDocument>(
-                    new BsonDocument("ping", 1),
+                    new BsonDocument("hello", 1),
                     cancellationToken: cancellationToken);
 
-            return HealthCheckResult.Healthy("MongoDB connection succeeded.");
+            var router = hello.GetValue("msg", "").Equals(new BsonString("isdbgrid"));
+            if ((!router && !hello.Contains("setName")) ||
+                !hello.GetValue("isWritablePrimary", false).ToBoolean() ||
+                hello.GetValue("logicalSessionTimeoutMinutes", BsonNull.Value).IsBsonNull ||
+                hello.GetValue("maxWireVersion", 0).ToInt32() < (router ? 8 : 7))
+                return HealthCheckResult.Unhealthy("Telemetry requires a writable replica set or transaction-capable router.");
+
+            return HealthCheckResult.Healthy("MongoDB transaction topology available.");
         }
         catch (Exception ex)
         {

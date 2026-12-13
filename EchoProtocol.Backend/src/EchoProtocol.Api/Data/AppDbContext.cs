@@ -151,6 +151,7 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<ChatWordPolicy>(entity =>
         {
             entity.ToTable("ChatWordPolicies");
+            entity.Property(x => x.UpdatedAtUtc).IsConcurrencyToken();
             entity.HasKey(x => x.Id);
             entity.Property(x => x.WordsJson).IsRequired().HasColumnType("jsonb");
         });

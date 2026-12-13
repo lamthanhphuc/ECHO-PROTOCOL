@@ -1,3 +1,7 @@
+using EchoProtocol.Api.Common;
+using EchoProtocol.Api.Controllers;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.Abstractions;
 using EchoProtocol.Api.DTOs.Admin;
 using EchoProtocol.Api.Entities;
 using EchoProtocol.Api.Enums;
@@ -77,6 +81,21 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         await db.SaveChangesAsync();
 
         var report = await AdminMatchAnalyticsReport.ReadAsync(db, now, 7, "SciFi", "NORMAL", default);
+        var controller = new AdminController(new AdminQueryService(db), NullLogger<AdminController>.Instance);
+        foreach (var scopeName in new[] { "officialStarts", "officialResults" })
+        {
+            var start = scopeName == "officialStarts";
+            var from = report.From.ToDateTime(TimeOnly.MinValue);
+            var through = report.Through.ToDateTime(TimeOnly.MinValue);
+            var response = await controller.MatchLogs(new AdminMatchesQuery
+            {
+                ReportScope = scopeName, ObservedAtUtc = report.ObservedAtUtc, Maps = "SciFi", Difficulties = "NORMAL",
+                StartedFrom = start ? from : null, StartedTo = start ? through : null,
+                EndedFrom = start ? null : from, EndedTo = start ? null : through
+            }, db, default);
+            var logs = Assert.IsType<ApiResponse<AdminPagedResponse<AdminMatchResponse>>>(Assert.IsType<OkObjectResult>(response).Value).Data!;
+            Assert.Equal(production.MatchId, Assert.Single(logs.Items).MatchId);
+        }
         var row = Assert.Single(report.Results);
         Assert.Equal(1, row.Results);
         Assert.Equal(1, row.Wins);

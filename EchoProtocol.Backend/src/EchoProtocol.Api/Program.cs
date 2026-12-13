@@ -148,6 +148,8 @@ var matchAuthoritySettings = builder.Configuration
     .Get<MatchAuthoritySettings>()
     ?? throw new InvalidOperationException("Match authority settings not configured.");
 ValidateMatchAuthoritySettings(matchAuthoritySettings);
+if (builder.Environment.IsProduction() && !matchAuthoritySettings.HasValidDemoPolicy())
+    throw new InvalidOperationException("Production demo rewards require an expiry or explicit Always mode.");
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
@@ -175,8 +177,13 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                     return;
                 }
                 var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
-                if (!await db.Users.AsNoTracking().AnyAsync(user => user.Id == userId && user.Status == UserStatus.ACTIVE))
-                    context.Fail("Account is locked or unavailable");
+                var version = context.Principal?.FindFirstValue(JwtTokenService.AccountVersionClaim);
+                var updatedAt = await db.Users.AsNoTracking()
+                    .Where(user => user.Id == userId && user.Status == UserStatus.ACTIVE)
+                    .Select(user => (DateTime?)user.UpdatedAt)
+                    .SingleOrDefaultAsync(context.HttpContext.RequestAborted);
+                if (updatedAt is null || version != JwtTokenService.AccountVersion(updatedAt.Value))
+                    context.Fail("Account unavailable or session revoked");
             },
             OnChallenge = async context =>
             {
@@ -302,6 +309,10 @@ builder.Services.AddCors(options =>
 });
 
 var app = builder.Build();
+if (app.Environment.IsProduction())
+    app.Logger.LogInformation("Demo reward policy enabled={Enabled}, without expiry={Unlimited}, deadline UTC={Deadline}",
+        matchAuthoritySettings.AllowRewardedDemos, matchAuthoritySettings.RewardedDemosWithoutExpiry,
+        matchAuthoritySettings.RewardedDemosUntilUtc?.UtcDateTime);
 
 if (args is ["migrate-release"])
 {

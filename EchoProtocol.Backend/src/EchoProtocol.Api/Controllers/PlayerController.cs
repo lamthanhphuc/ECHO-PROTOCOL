@@ -44,6 +44,22 @@ public sealed class PlayerController : ControllerBase
         if (type.HasValue) query = query.Where(x => x.Type == type.Value);
         if (fromUtc.HasValue) query = query.Where(x => x.CreatedAtUtc >= fromUtc.Value.UtcDateTime);
         if (toUtc.HasValue) query = query.Where(x => x.CreatedAtUtc < toUtc.Value.UtcDateTime);
+        // All-time totals use a single database snapshot, independent of filters and pagination.
+        var ledger = await db.Wallets.AsNoTracking().Where(w => w.UserId == userId)
+            .Select(w => new
+            {
+                FirstBalance = w.Transactions.OrderBy(t => t.CreatedAtUtc).ThenBy(t => t.Id)
+                    .Select(t => (int?)t.BalanceBefore).FirstOrDefault(),
+                Net = w.Transactions.Sum(t => (long)t.Amount),
+                Current = w.Balance
+            }).SingleOrDefaultAsync(ct);
+        var reconciliation = ledger == null ? null : new
+        {
+            Opening = ledger.FirstBalance ?? ledger.Current,
+            OpeningSource = ledger.FirstBalance.HasValue ? "FIRST_TRANSACTION" : "WALLET_ONLY",
+            ledger.Net, ledger.Current,
+            Difference = ledger.Current - ledger.Net - (ledger.FirstBalance ?? ledger.Current)
+        };
         var totalItems = await query.CountAsync(ct);
         var items = await query.OrderByDescending(x => x.CreatedAtUtc).ThenByDescending(x => x.Id)
             .Skip((int)offset).Take(pageSize)
@@ -51,7 +67,7 @@ public sealed class PlayerController : ControllerBase
                 ItemName = x.Type == WalletTransactionType.EVENT_GIFT ? x.Description
                     : x.PurchaseTransaction == null ? null : x.PurchaseTransaction.ShopItem.ItemName })
             .ToArrayAsync(ct);
-        return Ok(ApiResponse<object>.Ok(new { items, page, pageSize, totalItems, totalPages = (int)Math.Ceiling((double)totalItems / pageSize) }));
+        return Ok(ApiResponse<object>.Ok(new { reconciliation, items, page, pageSize, totalItems, totalPages = (int)Math.Ceiling((double)totalItems / pageSize) }));
     }
 
     [HttpGet("me/wallet/transactions/{id:guid}")]

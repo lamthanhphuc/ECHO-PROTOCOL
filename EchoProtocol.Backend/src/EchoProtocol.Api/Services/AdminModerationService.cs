@@ -141,10 +141,15 @@ public sealed class AdminModerationService(AppDbContext db)
                 if (user.Status == requestedStatus)
                     return ServiceResult<AdminModerationAction>.Failure("Account already has this status", ErrorCodes.Conflict);
                 user.Status = requestedStatus;
-                user.UpdatedAt = now;
+                user.UpdatedAt = now.Ticks / 10 > user.UpdatedAt.Ticks / 10 ? now : user.UpdatedAt.AddTicks(10);
                 if (requestedStatus == UserStatus.LOCKED)
+                {
+                    var revocationVersion = Guid.NewGuid();
                     await db.RefreshSessions.Where(item => item.UserId == targetId && item.RevokedAtUtc == null)
-                        .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.RevokedAtUtc, (DateTime?)now), ct);
+                        .ExecuteUpdateAsync(setters => setters
+                            .SetProperty(item => item.RevokedAtUtc, (DateTime?)now)
+                            .SetProperty(item => item.ConcurrencyToken, revocationVersion), ct);
+                }
             }
             else if (!await CanChangeFlagAsync(targetId, action, ct))
                 return ServiceResult<AdminModerationAction>.Failure("Account already has this review status", ErrorCodes.Conflict);

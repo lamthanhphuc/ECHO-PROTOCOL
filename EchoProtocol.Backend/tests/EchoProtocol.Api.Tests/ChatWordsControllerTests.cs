@@ -33,7 +33,12 @@ public sealed class ChatWordsControllerTests
         var policy = Assert.Single(await db.ChatWordPolicies.ToListAsync());
         Assert.Equal("[\"bad word\"]", policy.WordsJson);
         Assert.Equal(adminId, policy.UpdatedByUserId);
-        Assert.IsType<OkObjectResult>(await controller.Update(new([]), default));
+        var revision = policy.UpdatedAtUtc;
+        Assert.IsType<ConflictObjectResult>(await controller.Update(new([]), default));
+        Assert.IsType<OkObjectResult>(await controller.Update(new([" đá ", "ĐÁ", "đá".Normalize(System.Text.NormalizationForm.FormD)], revision), default));
+        Assert.Single(System.Text.Json.JsonSerializer.Deserialize<string[]>(policy.WordsJson)!);
+        Assert.IsType<ConflictObjectResult>(await controller.Update(new([], revision), default));
+        Assert.IsType<OkObjectResult>(await controller.Update(new([], policy.UpdatedAtUtc), default));
         Assert.Equal("[]", policy.WordsJson);
     }
 
@@ -50,6 +55,10 @@ public sealed class ChatWordsControllerTests
 
         Assert.IsType<BadRequestObjectResult>(await controller.Update(new(["bad\nword"]), default));
         Assert.IsType<BadRequestObjectResult>(await controller.Update(new(["!!!"]), default));
+        Assert.IsType<BadRequestObjectResult>(await controller.Update(new([new string('x', 51)]), default));
+        Assert.IsType<BadRequestObjectResult>(await controller.Update(new(Enumerable.Repeat("x", 257).ToArray()), default));
         Assert.Empty(await db.ChatWordPolicies.ToListAsync());
+        var limit = Enumerable.Range(0, 256).Select(i => i.ToString().PadLeft(50, 'x')).ToArray();
+        Assert.IsType<OkObjectResult>(await controller.Update(new(limit), default));
     }
 }

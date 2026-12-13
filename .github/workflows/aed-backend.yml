@@ -44,6 +44,8 @@ jobs:
             sleep 1
           done
           exit 1
+      - name: Validate release smoke checks with offline fixtures
+        run: bash scripts/test-release-smoke.sh
       - name: Check mirrored contract and scene manifest
         if: hashFiles('scripts/Sync-AEDV02Contract.ps1') != ''
         shell: pwsh
@@ -51,7 +53,7 @@ jobs:
       - name: Restore and build Backend solution
         run: |
           dotnet restore EchoProtocol.Backend/EchoProtocol.sln
-          dotnet build EchoProtocol.Backend/EchoProtocol.sln --configuration Release --no-restore
+          dotnet build EchoProtocol.Backend/EchoProtocol.sln --configuration Release --no-restore -warnaserror
       # RTK is unavailable on the hosted runner; execute the SDK directly.
       - name: Run all Backend tests with isolated PostgreSQL schemas
         run: dotnet test EchoProtocol.Backend/tests/EchoProtocol.Api.Tests/EchoProtocol.Api.Tests.csproj --configuration Release --no-restore --no-build --verbosity minimal --logger 'trx;LogFileName=backend.trx' --results-directory TestResults

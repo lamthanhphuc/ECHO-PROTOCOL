@@ -68,8 +68,8 @@ public sealed class AdminDashboardService(AppDbContext db, TimeProvider? clock =
     private async Task<AdminDashboardActivity> ActivityAsync(DateTime now, int days, CancellationToken ct)
     {
         var from = now.AddHours(7).Date.AddHours(-7).AddDays(1 - days);
-        var started = db.MatchAuthorityBindings.AsNoTracking()
-            .Where(match => match.StartedAtUtc >= from && match.StartedAtUtc <= now);
+        var started = db.MatchAuthorityBindings.AsNoTracking().StartedThrough(now)
+            .Where(match => match.StartedAtUtc >= from);
         var counts = await started.GroupBy(_ => 1)
             .Select(matches => new
             {

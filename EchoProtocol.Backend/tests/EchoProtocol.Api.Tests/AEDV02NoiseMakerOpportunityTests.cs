@@ -75,7 +75,7 @@ public sealed partial class ScenarioServiceTests
             Assert.False(result.IsSuccess); Assert.Equal("HOLD_TOOL_NOISE_LINEAGE_INVALID", result.Message); return;
         }
         Assert.True(result.IsSuccess, result.Message);
-        var opportunity = Assert.Single(result.Data!.ResolvedOpportunities!.Where(x => x.Axis == "Tool" && x.ToolId == 2));
+        var opportunity = Assert.Single(result.Data!.ResolvedOpportunities!, x => x.Axis == "Tool" && x.ToolId == 2);
         Assert.Equal(f.HostId, opportunity.UserId); Assert.Equal(outcome, opportunity.Resolution);
         Assert.Equal("Tool:2:stalker:pre-tool-chase", opportunity.Id);
     }

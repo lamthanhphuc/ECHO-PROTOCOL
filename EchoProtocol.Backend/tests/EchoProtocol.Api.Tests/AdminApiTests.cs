@@ -23,6 +23,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -834,6 +835,61 @@ public sealed class AdminApiTests
             .GetCustomAttributes(typeof(AuthorizeAttribute), true)
             .Cast<AuthorizeAttribute>());
         Assert.Equal(nameof(UserRole.ADMIN), attribute.Roles);
+    }
+
+    [Fact]
+    public async Task RewardPreviewRequiresAdminAndDoesNotWriteEvenAnAuditRow()
+    {
+        await using var harness = await AdminHarness.CreateAsync();
+        using var server = CreateHttpServer(harness.Db);
+        using var client = server.CreateClient();
+        using var writes = harness.Db.Database.GetDbConnection().CreateCommand();
+        writes.CommandText = "SELECT total_changes()";
+        var before = await writes.ExecuteScalarAsync();
+        var admin = await harness.Db.Users.SingleAsync(user => user.Id == harness.AdminUserId);
+        var player = await harness.Db.Users.SingleAsync(user => user.Role == UserRole.PLAYER);
+        const string path = "/api/admin/economy/rewards/preview";
+        var request = new RewardPreviewRequest(new() { PolicyKey = "REWARD_V3" }, "Scene_A", "NORMAL",
+            "WIN", "STANDARD", 120, 120, 1m, 4, 2, 0, true, false);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync(path, request)).StatusCode);
+        client.DefaultRequestHeaders.Authorization = Bearer(CreateAccessToken(player));
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(path, request)).StatusCode);
+        client.DefaultRequestHeaders.Authorization = Bearer(CreateAccessToken(admin));
+        foreach (var invalid in new[] { request with { ParticipationSeconds = 121 }, request with { Mode = "UNKNOWN" },
+            request with { ObjectiveCompletion = 2 }, request with { MapId = "Salvage_SciFi" },
+            request with { Settings = new() { PolicyKey = "REWARD_V3", Maximum = 999 } } })
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(path, invalid)).StatusCode);
+        var incomplete = new { request.Settings, request.Mode, request.Outcome, request.Difficulty, request.MapId, request.DurationSeconds };
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(path, incomplete)).StatusCode);
+        var response = await client.PostAsJsonAsync(path, request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var result = JsonSerializer.Deserialize<JsonElement>(await response.Content.ReadAsStringAsync()).GetProperty("data");
+        Assert.Equal(320, result.GetProperty("credits").GetInt32());
+        Assert.Equal(175, result.GetProperty("experience").GetInt64());
+        Assert.Equal(before, await writes.ExecuteScalarAsync());
+    }
+
+    [Fact]
+    public async Task PlayerPortalPaymentRoutesMatchRegisteredEndpoints()
+    {
+        await using var harness = await AdminHarness.CreateAsync();
+        using var server = CreateHttpServer(harness.Db);
+        var routes = server.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .OfType<RouteEndpoint>()
+            .Where(endpoint => endpoint.RoutePattern.RawText?.StartsWith("api/payments/", StringComparison.Ordinal) == true)
+            .SelectMany(endpoint => endpoint.Metadata.GetRequiredMetadata<IHttpMethodMetadata>().HttpMethods
+                .Select(method => $"{method} /{endpoint.RoutePattern.RawText}"))
+            .ToHashSet(StringComparer.Ordinal);
+        string[] examples =
+        [
+            "GET /api/payments/catalog",
+            "POST /api/payments/orders",
+            "POST /api/payments/orders/{paymentOrderId:guid}/checkout",
+            "GET /api/payments/orders",
+            "GET /api/payments/orders/{paymentOrderId:guid}"
+        ];
+        Assert.Equal(5, examples.Distinct().Count());
+        Assert.All(examples, example => Assert.Contains(example, routes));
     }
 
     private static TestServer CreateHttpServer(AppDbContext db) =>

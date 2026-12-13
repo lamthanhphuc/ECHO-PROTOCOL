@@ -11,7 +11,7 @@ public sealed record AdminMatchAnalyticsResponse(DateOnly From, DateOnly Through
     AdminDepartureTiming DepartureTiming, IReadOnlyList<AdminDepartureBreakdownRow> DeparturesByMode,
     IReadOnlyList<AdminDepartureBreakdownRow> DeparturesByDifficulty, AdminSevenDayReturn AfterLeaving,
     AdminDepartureRate DepartureRate, AdminHostHandoffEvidence HostHandoff,
-    IReadOnlyList<AdminReconnectBreakdownRow> ReconnectByMapAndDifficulty);
+    IReadOnlyList<AdminReconnectBreakdownRow> ReconnectByMapAndDifficulty, DateTime ObservedAtUtc);
 
 public sealed record AdminReplayAfterMatchRow(string Outcome, int Observed, int PlayedAgain, int ObservedPlayers, int ReturningPlayers);
 public sealed record AdminDepartureTiming(int Voluntary, int FirstFiveMinutes, int AfterTeammate, double? MedianSeconds);

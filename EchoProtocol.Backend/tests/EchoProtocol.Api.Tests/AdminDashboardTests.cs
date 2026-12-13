@@ -130,10 +130,48 @@ public sealed class AdminDashboardTests
         var page = Assert.IsType<ApiResponse<AdminPagedResponse<AdminMatchResponse>>>(filtered.Value).Data!;
         Assert.Equal(missing.MatchId, Assert.Single(page.Items).MatchId);
 
+        var qa = Match("qa", startOfDay, MatchAuthorityStatus.Ended);
+        qa.MatchPurpose = "QA";
+        var practice = Match("practice", startOfDay, MatchAuthorityStatus.Ended);
+        practice.MatchPurpose = "PRACTICE";
+        var demo = Match("demo", startOfDay, MatchAuthorityStatus.Ended);
+        var future = Match("future", now.AddMinutes(1), MatchAuthorityStatus.InMatch);
+        db.MatchAuthorityBindings.AddRange(qa, practice, demo, future);
+        db.MatchResults.Add(new MatchResult
+        {
+            MatchId = demo.MatchId, SubmittedByUserId = host, Outcome = MatchOutcome.WIN,
+            Eligibility = "DEMO_REWARDED_V1", RewardStatus = MatchRewardStatus.Completed,
+            StartedAtUtc = startOfDay, EndedAtUtc = now, SubmittedAtUtc = now,
+            DurationSeconds = 7200, ObjectiveCompletion = 1, PlayerCount = 1, PayloadHash = new('b', 64)
+        });
+        await db.SaveChangesAsync();
+
+        async Task<Guid[]> Ids(string scope, bool missingOnly = false)
+        {
+            var query = new AdminMatchesQuery
+            {
+                ReportScope = scope, ObservedAtUtc = now, MissingResultOnly = missingOnly,
+                StartedFrom = scope == "officialResults" ? null : new DateTime(2026, 12, 11),
+                EndedFrom = scope == "officialResults" ? new DateTime(2026, 12, 11) : null
+            };
+            var ok = Assert.IsType<OkObjectResult>(await controller.MatchLogs(query, db, default));
+            return Assert.IsType<ApiResponse<AdminPagedResponse<AdminMatchResponse>>>(ok.Value)
+                .Data!.Items.Select(item => item.MatchId).Order().ToArray();
+        }
+        var operations = await Ids("operations");
+        Assert.Equal(new[] { qa, practice, demo, missing, complete, live }.Select(m => m.MatchId).Order(), operations);
+        var totals = (await new AdminDashboardService(db, new FixedClock(now)).GetAsync(default, 1)).Activity!;
+        Assert.Equal(operations.Length, totals.Started);
+        Assert.Equal(2, totals.WithResult);
+        Assert.Equal(new[] { qa, practice, missing }.Select(m => m.MatchId).Order(), await Ids("operations", true));
+        Assert.Equal(new[] { missing, complete, live }.Select(m => m.MatchId).Order(), await Ids("officialStarts"));
+        Assert.Equal(complete.MatchId, Assert.Single(await Ids("officialResults")));
+        Assert.IsType<BadRequestObjectResult>(await controller.MatchLogs(new AdminMatchesQuery { ReportScope = "unknown" }, db, default));
+
         MatchAuthorityBinding Match(string room, DateTime? start, MatchAuthorityStatus status) => new()
         {
             MatchId = Guid.NewGuid(), HostUserId = host, MaxPlayers = 4, FusionSessionName = room, Status = status,
-            StartedAtUtc = start, CreatedAtUtc = start ?? now, UpdatedAtUtc = now, LeaseExpiresAtUtc = now.AddMinutes(1)
+            MapId = "SciFi", Difficulty = "NORMAL", MatchPurpose = "PRODUCTION", StartedAtUtc = start, CreatedAtUtc = start ?? now, UpdatedAtUtc = now, LeaseExpiresAtUtc = now.AddMinutes(1)
         };
 
         MatchPlayerBinding Participation(MatchAuthorityBinding match, Guid player, int actor, bool joined) => new()

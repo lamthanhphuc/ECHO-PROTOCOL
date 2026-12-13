@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 namespace EchoProtocol.Api.Controllers;
 
 public sealed record ChatWordsResponse(string[] Words, DateTime? UpdatedAtUtc);
-public sealed record UpdateChatWordsRequest(string[]? Words);
+public sealed record UpdateChatWordsRequest(string[]? Words, DateTime? ExpectedUpdatedAtUtc = null);
 
 internal static class ChatWordDefaults
 {
@@ -60,17 +60,27 @@ public sealed class ChatWordsController(AppDbContext db) : ControllerBase
                 || !word.Any(char.IsLetterOrDigit) || word.Any(char.IsControl) || word.Any(char.IsSurrogate)))
             return BadRequest(ApiResponse<object>.Fail("Invalid chat word list", ErrorCodes.ValidationError));
 
-        var words = request.Words.Select(word => word.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var words = request.Words.Select(word => word.Trim().Normalize()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var policy = await db.ChatWordPolicies.SingleOrDefaultAsync(x => x.Id == 1, ct);
+        IActionResult Stale() => Conflict(ApiResponse<object>.Fail("Chat word list changed", ErrorCodes.Conflict));
+        if (request.ExpectedUpdatedAtUtc != policy?.UpdatedAtUtc)
+            return Stale();
         if (policy == null)
         {
             policy = new ChatWordPolicy();
             db.ChatWordPolicies.Add(policy);
         }
         policy.WordsJson = JsonSerializer.Serialize(words);
-        policy.UpdatedAtUtc = DateTime.UtcNow;
+        var ticks = Math.Max(DateTime.UtcNow.Ticks / 10, policy.UpdatedAtUtc.Ticks / 10 + 1);
+        policy.UpdatedAtUtc = new DateTime(ticks * 10, DateTimeKind.Utc);
         policy.UpdatedByUserId = adminId;
-        await db.SaveChangesAsync(ct);
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException) { return Stale(); }
+        catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException
+            { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation } && request.ExpectedUpdatedAtUtc is null)
+        {
+            return Stale();
+        }
         return Ok(ApiResponse<ChatWordsResponse>.Ok(new(words, policy.UpdatedAtUtc)));
     }
 }

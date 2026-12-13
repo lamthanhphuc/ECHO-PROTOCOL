@@ -277,7 +277,7 @@ public class AuthService : IAuthService
                 ErrorCodes.RefreshTokenReused);
         }
 
-        if (session.ExpiresAtUtc <= now)
+        if (session.CreatedAtUtc < session.User.UpdatedAt || session.ExpiresAtUtc <= now)
         {
             session.RevokedAtUtc = now;
             session.ConcurrencyToken = Guid.NewGuid();

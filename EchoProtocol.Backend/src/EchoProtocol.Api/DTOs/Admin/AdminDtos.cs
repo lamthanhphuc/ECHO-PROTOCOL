@@ -73,6 +73,8 @@ public sealed class AdminMatchesQuery : AdminPagedQuery
     public Guid? UserId { get; set; }
     public MatchAuthorityStatus? Status { get; set; }
     public bool FlaggedOnly { get; set; }
+    public string? ReportScope { get; set; }
+    public DateTimeOffset? ObservedAtUtc { get; set; }
     public bool MissingResultOnly { get; set; }
     public string? Maps { get; set; }
     public string? Difficulties { get; set; }
