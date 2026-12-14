@@ -178,7 +178,7 @@ test("economy tabs, price modal cancellation, and scoped analytics", async ({ pa
   const finance = page.getByRole("region", { name: "Nạp và chi tiêu · 30 ngày" });
   await expect(finance.getByText("Tiền nạp đã xác nhận").locator("..")).toContainText(/50[. ]000/);
   await expect(finance.getByText("Credits đã cộng từ nạp").locator("..")).toContainText("500");
-  await expect(finance.getByText("Credits đã chi mua vật phẩm").locator("..")).toContainText("50");
+  await expect(finance.getByText("Credits đã chi mua vật phẩm").locator("..")).toContainText("100");
   const rewardAudit = page.getByRole("heading", { name: "Phần thưởng trận đấu" }).locator("../..");
   for (const [label, count] of [["Đủ biên nhận", "4"], ["Chờ xử lý thưởng", "1"], ["Đã xử lý, thiếu biên nhận", "1"]])
     await expect(rewardAudit.getByText(label, { exact: true }).locator("..").locator("dd")).toHaveText(count);

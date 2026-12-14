@@ -6,11 +6,16 @@ export API_URL=https://api.invalid WEB_URL=https://web.invalid
 export PYTHONOPTIMIZE=1
 
 curl() {
-    local output="" url="${!#}" code=200
+    local headers="" output="" url="${!#}" code=200
     while (($#)); do
+        if [[ "$1" == --dump-header ]]; then headers=$2; fi
         if [[ "$1" == --output ]]; then output=$2; fi
         shift
     done
+    echo "HTTP/2 200" > "$headers"
+    if [[ "$case_name" == cors && "$url" == */health/live ]]; then
+        echo "access-control-allow-origin: http://localhost" >> "$headers"
+    fi
     local db=Healthy schema=Healthy
     if [[ "$case_name" == database ]]; then db=Unhealthy; fi
     if [[ "$case_name" == schema ]]; then schema=Unhealthy; fi
@@ -34,7 +39,7 @@ curl() {
 export -f curl
 export case_name=healthy
 bash deploy/aws-lightsail/smoke-live.sh
-for case_name in database schema unavailable wrong_service redirect; do
+for case_name in database schema unavailable wrong_service redirect cors; do
     if bash deploy/aws-lightsail/smoke-live.sh >/dev/null 2>&1; then
         echo "Failed to reject $case_name" >&2
         exit 1

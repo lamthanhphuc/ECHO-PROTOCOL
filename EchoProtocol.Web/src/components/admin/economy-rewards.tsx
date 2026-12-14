@@ -189,23 +189,22 @@ function RewardSettingsForm({ current, policy, busy, onBusyChange, onSaved, onCa
     const details = (event.target as HTMLElement).closest("details");
     if (details) details.open = true;
   }}>
-    <section aria-label="Mức thưởng tối đa" className="rounded-lg border border-[#695254] bg-white/5 p-4 sm:p-5">
+    <section aria-label="Mức thưởng tối đa" className="rounded-lg border border-[var(--line)] bg-[var(--panel-2)] p-4 sm:p-5">
       <h3 className="admin-section-title mb-3">Mức thưởng tối đa</h3>
       {v3 ? <dl className="grid gap-4 sm:grid-cols-2">
         <div>
-          <dt className="muted text-sm">Trần Credits gốc · Cố định</dt>
+          <dt className="muted text-sm">Trần Credits trước hệ số</dt>
           <dd>
             <p className="mt-1 text-3xl font-semibold tabular-nums text-white">{formatNumber(v3Fixed.maximum)} Credits</p>
-            <p className="muted mt-1 text-sm">Áp dụng trước hệ số bản đồ và độ khó.</p>
           </dd>
         </div>
         <div>
-          <dt className="muted text-sm">Trần Credits sau hệ số · Theo cấu hình đang xem</dt>
+          <dt className="muted text-sm">Trần Credits sau hệ số bản đồ và độ khó</dt>
           <dd>
             <p className="mt-1 text-3xl font-semibold tabular-nums text-white">
               {Number.isFinite(maxWinCredits) ? formatNumber(maxWinCredits) + " Credits" : "—"}
             </p>
-            <p className="muted mt-1 text-sm">Mức cao nhất mỗi người khi thắng và đạt đủ điều kiện.</p>
+            <p className="muted mt-1 text-sm">Mỗi người thắng đủ điều kiện.</p>
           </dd>
         </div>
       </dl> : <label className="admin-field max-w-xs">

@@ -26,8 +26,8 @@ public sealed class RewardConfiguration
     [Range(typeof(decimal), "1", "120")] public decimal SciFiReferenceMinutes { get; set; } = 20m;
     [Range(typeof(decimal), "1", "120")] public decimal FloodedReferenceMinutes { get; set; } = 20m;
     [Range(typeof(decimal), "1", "120")] public decimal PurgeReferenceMinutes { get; set; } = 20m;
-    [Range(typeof(decimal), "0.5", "1")] public decimal EasyMultiplier { get; set; } = .90m;
-    [Range(typeof(decimal), "1", "1.15")] public decimal HardMultiplier { get; set; } = 1.15m;
+    [Range(typeof(decimal), "0.5", "1", ParseLimitsInInvariantCulture = true)] public decimal EasyMultiplier { get; set; } = .90m;
+    [Range(typeof(decimal), "1", "1.15", ParseLimitsInInvariantCulture = true)] public decimal HardMultiplier { get; set; } = 1.15m;
     [Range(typeof(decimal), "0", "10")] public decimal V3LossCreditsPerMinute { get; set; } = 4m;
     [Range(typeof(decimal), "0", "10")] public decimal V3LossExperiencePerMinute { get; set; } = 2m;
 

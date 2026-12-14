@@ -63,7 +63,7 @@ export function ProfileTuningForm({ data }: { data: ProfileTuningData }) {
     }
   }
 
-  return <form className="grid gap-5" onSubmit={submit} onInvalidCapture={(event) => {
+  return <form className="grid gap-4" onSubmit={submit} onInvalidCapture={(event) => {
     const section = event.target instanceof HTMLElement ? event.target.closest("details") : null;
     if (section) section.open = true;
   }}>
@@ -71,8 +71,8 @@ export function ProfileTuningForm({ data }: { data: ProfileTuningData }) {
       <h2 className="text-lg font-semibold">Công thức đang dùng</h2>
       <p className="muted my-3 text-sm">{data.publishedAtUtc ? "Xuất bản lúc " + formatAdminDate(data.publishedAtUtc) : "Chưa có phiên bản được xuất bản. Các giá trị bên dưới dùng để xem trước."}</p>
       {data.version && <details className="muted mb-3 text-sm"><summary>Mã phiên bản</summary><code className="code">{data.version}</code></details>}
-      <p className="muted mb-3 text-sm">Cách tính mới áp dụng khi tạo hồ sơ mới.</p>
-      <details><summary className="mb-3 cursor-pointer text-sm font-medium">Chỉnh cách tính điểm và thời gian lưu lịch sử</summary>
+      <details><summary className="text-sm font-medium">Điểm và thời gian lưu lịch sử</summary>
+      <p className="muted my-3 text-sm">Chỉ áp dụng cho hồ sơ mới.</p>
       <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {fields.map(([key, label, min, max, step]) => <label className="admin-field" key={key}>{label}
           <input className="input" type="number" required min={min} max={max} step={step} value={settings[key]}
@@ -81,8 +81,8 @@ export function ProfileTuningForm({ data }: { data: ProfileTuningData }) {
       </fieldset></details>
     </Panel>
     <Panel>
-      <h2 className="mb-3 text-lg font-semibold">Thử tính điểm với một trận mẫu</h2>
-      <details className="mb-4"><summary className="cursor-pointer text-sm font-medium">Chọn hành động gây tiếng ồn và nhập số lần</summary>
+      <h2 className="mb-3 text-lg font-semibold">Tính thử điểm</h2>
+      <details className="mb-4"><summary className="cursor-pointer text-sm font-medium">Tiếng ồn trong trận mẫu</summary>
       <fieldset disabled={busy} className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
         <legend className="mb-2 text-sm">Chọn tiếng ồn được tính và nhập số lần xuất hiện trong trận mẫu</legend>
         {data.allowedNoiseTypes.map((type) => <div key={type} className="grid grid-cols-[minmax(0,1fr)_5rem] items-center gap-2">
@@ -101,7 +101,7 @@ export function ProfileTuningForm({ data }: { data: ProfileTuningData }) {
             <input className="input" type="number" min={0} max={max} required={key !== "previousScore"} value={sample[key] ?? ""}
               onChange={(e) => { setSample({ ...sample, [key]: e.target.value === "" ? null : e.target.valueAsNumber }); setPreview(null); }} />
           </label>)}
-        <label className="flex gap-2 text-sm"><input type="checkbox" checked={sample.survived}
+        <label className="flex items-center gap-2 self-end py-3 text-sm"><input type="checkbox" checked={sample.survived}
           onChange={(e) => { setSample({ ...sample, survived: e.target.checked }); setPreview(null); }} />Sống sót</label>
       </fieldset>
       <button className="button button-secondary mt-4" type="submit" value="preview" disabled={busy}>Xem điểm trước và sau</button>

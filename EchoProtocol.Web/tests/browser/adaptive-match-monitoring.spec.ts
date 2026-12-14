@@ -86,6 +86,16 @@ test("adaptive match panel distinguishes unknown evidence and applied parameters
   decision.reasonCode = "APPROVED_RELATIVE_ROLLBACK";
   decision.behaviorallyVerified = true;
   const verifiedReceipt = decision.applyReceipt!;
+  for (const partial of [
+    { ...verifiedReceipt, appliedTick: -1 },
+    { ...verifiedReceipt, effectEventId: "00000000-0000-0000-0000-000000000000" },
+    { ...verifiedReceipt, receiptId: "" },
+  ]) {
+    decision.applyReceipt = partial;
+    await page.setContent(renderToStaticMarkup(React.createElement(AdaptiveMatchPanel, { audit, matchId: "match-1" })));
+    await expect(page.locator("body")).not.toContainText("BEHAVIOR_VERIFIED");
+    await expect(page.locator("body")).toContainText("APPLIED_WITHOUT_RECEIPT");
+  }
   decision.applyReceipt = null;
   await page.setContent(renderToStaticMarkup(React.createElement(AdaptiveMatchPanel, { audit, matchId: "match-1" })).replaceAll("<details", "<details open"));
   await expect(page.locator("body")).toContainText("Đề xuất hoàn tác");
@@ -95,5 +105,8 @@ test("adaptive match panel distinguishes unknown evidence and applied parameters
   decision.applyReceipt = verifiedReceipt;
   await page.setContent(renderToStaticMarkup(React.createElement(AdaptiveMatchPanel, { audit, matchId: "match-1" })).replaceAll("<details", "<details open"));
   await expect(page.locator("body")).toContainText("Đã hoàn tác có biên nhận");
+  await expect(page.getByText("Biên nhận áp dụng · receipt-1 · Mốc ghi nhận 10")).toBeVisible();
+  await expect(page.getByText("Sự kiện hiệu ứng effect-1")).toBeVisible();
+  await expect(page.getByText("Chưa có báo cáo quan sát từ máy người chơi")).toBeVisible();
   await expect(page.locator("body")).toContainText("BEHAVIOR_VERIFIED");
 });

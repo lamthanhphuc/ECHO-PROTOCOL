@@ -19,7 +19,7 @@ export function EconomyPanel({ data, tab, financeSummary, actorNames, auditHisto
   data: EconomyData; tab: EconomyTab; financeSummary: ReactNode; actorNames: Record<string, string>; auditHistory: ReactNode;
 }) {
   return <div className="grid gap-4">
-    <nav aria-label="Mục kinh tế" className="grid grid-cols-2 gap-1 rounded-lg border border-[var(--line)] bg-white/5 p-1 sm:grid-cols-4">
+    <nav aria-label="Mục kinh tế" className="operation-tabs in-flow">
       {Object.entries(tabs).map(([key, label]) => <Link key={key}
         href={key === "rewards" ? "/admin/economy" : "/admin/economy?tab=" + key}
         aria-current={tab === key ? "page" : undefined} className="portal-nav-link text-sm">{label}</Link>)}
@@ -31,7 +31,7 @@ export function EconomyPanel({ data, tab, financeSummary, actorNames, auditHisto
       </Panel>
     </div>
     {tab === "items" && <>
-      <EconomyItemPrices items={data.items} usage={data.itemUsage} />
+      <EconomyItemPrices items={data.items} available={data.availableItems} usage={data.itemUsage} />
       <ToolRentalsPanel data={data} />
       <SaleBatchesPanel items={data.items} batches={data.saleBatches ?? []} />
     </>}

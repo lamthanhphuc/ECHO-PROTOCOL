@@ -26,13 +26,13 @@ test("finance cards distinguish paid cash from actual Credits and link to reconc
   await expect(page.getByRole("heading", { name: "Nạp và chi" })).toBeVisible();
   await expect(page.getByText("Tiền nạp đã xác nhận", { exact: true }).locator("..")).toContainText(/50[. ]000/);
   await expect(page.getByText("Credits đã cộng từ nạp").locator("..")).toContainText("500");
-  await expect(page.getByText("Credits đã chi mua vật phẩm").locator("..")).toContainText("50");
+  await expect(page.getByText("Credits đã chi mua vật phẩm").locator("..")).toContainText("100");
   await expect(page.getByRole("link", { name: "Field Scanner" })).toBeVisible();
   await expect(page.getByText("Trong đó, thuê dụng cụ", { exact: true }).locator("..")).toContainText("50 Credits");
   const itemSpending = page.getByRole("table", { name: "Credits thực trả theo vật phẩm" });
   await expect(itemSpending.getByRole("row", { name: /Field Scanner/ }).getByRole("cell", { name: "50", exact: true })).toBeVisible();
-  await expect(itemSpending.getByRole("row", { name: /Limited Coat/ }).getByRole("cell", { name: "0", exact: true })).toBeVisible();
-  await expect(page.getByText("Thay đổi trong kỳ").locator("..")).toContainText("575 Credits");
+  await expect(itemSpending.getByRole("row", { name: /Noise Maker/ }).getByRole("cell", { name: "0", exact: true })).toBeVisible();
+  await expect(page.getByText("Thay đổi trong kỳ").locator("..")).toContainText("525 Credits");
   await expect(page.getByText("Số tiền nạp trung bình").locator("..")).toContainText(/25[. ]000/);
   const creditTime = page.getByText("Thời gian cộng Credits trung bình").locator("..");
   await expect(creditTime).toContainText("1 phút 25 giây");

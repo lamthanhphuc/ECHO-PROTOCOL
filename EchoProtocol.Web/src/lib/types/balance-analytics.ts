@@ -1,4 +1,7 @@
 export interface BalanceAnalytics {
+  fromUtc: string;
+  observedAtUtc: string;
+  testOnly: boolean;
   total: number;
   truncated: boolean;
   limit: number;

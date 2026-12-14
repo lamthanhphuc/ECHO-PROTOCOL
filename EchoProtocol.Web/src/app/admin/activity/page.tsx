@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PlayerTrend } from "@/components/admin/player-trend";
 import { GameActivityTabs } from "@/components/admin/game-activity-tabs";
 import { PageHeader, Panel } from "@/components/ui/panel";
 import { adminApi } from "@/lib/api/server-api";
@@ -19,13 +20,11 @@ export default async function GameActivityPage({ searchParams }: { searchParams:
     throw error;
   });
   const sessionDuration = report?.gameSessions?.averageObservedMilliseconds;
-  const peak = Math.max(1, ...(report?.daily.map(day => day.players ?? 0) ?? []));
   return <>
     <Link href={`/admin?days=${days}`} className="admin-link mb-3 inline-block text-sm">← Tổng quan</Link>
     <div className="flex flex-wrap items-start justify-between gap-2">
       <PageHeader title="Hoạt động người chơi" />
-      <nav aria-label="Khoảng thời gian báo cáo" className="flex flex-wrap items-center gap-2">
-        <span className="muted mr-1 text-sm">Lọc báo cáo</span>
+      <nav aria-label="Khoảng thời gian báo cáo" className="activity-periods mb-3 grid w-full grid-cols-4 gap-1 sm:w-auto">
         {periods.map(period => <Link key={period} className={period === days ? "button" : "button button-secondary"}
           aria-current={period === days ? "page" : undefined} href={`/admin/activity?days=${period}`}>
           {period} ngày
@@ -49,67 +48,48 @@ export default async function GameActivityPage({ searchParams }: { searchParams:
             </div>)}
           </div>
         </section>
-        {report.players && <Panel>
-          <h2 className="admin-section-title">Tài khoản người chơi</h2>
-          <dl className="mt-3 grid gap-3 sm:grid-cols-2">
-            <div><dt className="muted text-sm">Đăng ký trong kỳ</dt>
-              <dd className="mt-1 text-xl font-semibold">{count(report.players.registrations)}</dd></div>
-            <div><dt className="muted text-sm">Người chơi cũ quay lại trong kỳ</dt>
-              <dd className="mt-1">{report.players.returningPlayers === null
-                ? <span className="muted text-sm">Chưa đủ ngày theo dõi</span>
-                : <strong className="text-xl">{count(report.players.returningPlayers)}</strong>}</dd></div>
-          </dl>
-          {report.players.levels.length > 0 && <details className="mt-4 border-t border-[var(--line)] pt-3">
-            <summary className="cursor-pointer text-sm">Số người theo cấp hiện tại</summary>
-            <dl className="mt-2 grid gap-x-8 sm:grid-cols-2 lg:grid-cols-3">
-              {report.players.levels.map(row => <div key={row.level} className="flex justify-between gap-3 border-b border-[var(--line)] py-1.5 text-sm">
-                <dt>Cấp {row.level}</dt><dd className="tabular-nums">{formatNumber(row.players)}</dd>
-              </div>)}
-            </dl>
-          </details>}
-        </Panel>}
         <Panel>
-          <h2 className="admin-section-title">Phiên chơi</h2>
-          {report.gameSessions ? <>
-            <dl className="mt-3 grid gap-3 sm:grid-cols-3">
-              <div><dt className="muted text-sm">Phiên mở trong kỳ</dt><dd className="mt-1 text-xl font-semibold">{count(report.gameSessions.sessions)}</dd></div>
-              <div><dt className="muted text-sm">Người chơi</dt><dd className="mt-1 text-xl font-semibold">{count(report.gameSessions.players)}</dd></div>
-              <div><dt className="muted text-sm">Thời lượng ghi nhận trung bình</dt><dd className="mt-1 text-xl font-semibold">
-                {sessionDuration == null ? "—" : sessionDuration < 60000 ? `${formatNumber(Math.round(sessionDuration / 1000))} giây`
-                  : `${new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 }).format(sessionDuration / 60000)} phút`}
-              </dd></div>
-            </dl>
-            <p className="muted mt-3 text-sm">
-              Đo được thời lượng của {count(report.gameSessions.sessionsWithDuration)} phiên. Dữ liệu từ {formatAdminDate(report.gameSessions.coverageFromUtc)}.
-            </p>
-          </> : <p className="muted mt-2 text-sm">Chưa có bản game gửi dữ liệu phiên chơi.</p>}
+          <h2 className="admin-section-title">Người mở game theo ngày</h2>
+          <p className="muted mt-1 text-sm">Mỗi tài khoản đăng nhập có tín hiệu từ game được tính một lần mỗi ngày (UTC+7).</p>
+          <PlayerTrend report={report} />
         </Panel>
-        <Panel>
-          <h2 className="admin-section-title">Người chơi theo ngày</h2>
-          {!report.coverageFrom ? <p className="muted mt-2 text-sm">Chưa có ngày ghi nhận người chơi mở game.</p> : <>
-            <p className="muted mt-2 text-sm">Tính mỗi người có tín hiệu từ game một lần mỗi ngày. Có dữ liệu từ {formatDay(report.coverageFrom)}.</p>
-            <div className="mt-4 flex h-36 items-end gap-0.5 border-b border-[var(--line)]" aria-hidden="true">
-              {report.daily.map(day => <div key={day.date} className="flex h-full flex-1 items-end"
-                title={`${formatDay(day.date)} · ${count(day.players)}`}>
-                <div className={day.players === null ? "h-0.5 w-full bg-white/15" : "w-full rounded-t-sm bg-[#cf7774]"}
-                  style={day.players === null ? undefined : { height: `${Math.max(2, 100 * day.players / peak)}%` }} />
-              </div>)}
-            </div>
-            <div className="muted mt-2 flex justify-between text-xs" aria-hidden="true">
-              <span>{formatDay(report.daily[0].date)}</span><span>{formatDay(report.today)}</span>
-            </div>
-            <details className="mt-3">
-              <summary className="cursor-pointer">Xem số liệu từng ngày</summary>
-              <dl className="mt-2 grid gap-x-8 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
-                {[...report.daily].reverse().map(day => <div key={day.date} className="flex justify-between gap-3 border-b border-[var(--line)] py-1 text-sm">
-                  <dt>{formatDay(day.date)}</dt><dd className="tabular-nums">
-                    {count(day.players)} chơi{day.registrations !== undefined && (" · " + count(day.registrations) + " đăng ký")}
-                  </dd>
+        <div className="grid items-start gap-4 xl:grid-cols-2">
+          {report.players && <Panel>
+            <h2 className="admin-section-title">Tài khoản người chơi</h2>
+            <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+              <div><dt className="muted text-sm">Đăng ký trong kỳ</dt>
+                <dd className="mt-1 text-xl font-semibold">{count(report.players.registrations)}</dd></div>
+              <div><dt className="muted text-sm">Người chơi cũ quay lại trong kỳ</dt>
+                <dd className="mt-1">{report.players.returningPlayers === null
+                  ? <span className="muted text-sm">Chưa đủ ngày theo dõi</span>
+                  : <strong className="text-xl">{count(report.players.returningPlayers)}</strong>}</dd></div>
+            </dl>
+            {report.players.levels.length > 0 && <details className="mt-4 border-t border-[var(--line)] pt-3">
+              <summary className="cursor-pointer text-sm">Số người theo cấp hiện tại</summary>
+              <dl className="mt-2 grid gap-x-8 sm:grid-cols-2 lg:grid-cols-3">
+                {report.players.levels.map(row => <div key={row.level} className="flex justify-between gap-3 border-b border-[var(--line)] py-1.5 text-sm">
+                  <dt>Cấp {row.level}</dt><dd className="tabular-nums">{formatNumber(row.players)}</dd>
                 </div>)}
               </dl>
-            </details>
-          </>}
-        </Panel>
+            </details>}
+          </Panel>}
+          <Panel>
+            <h2 className="admin-section-title">Phiên chơi</h2>
+            {report.gameSessions ? <>
+              <dl className="mt-3 grid gap-3 sm:grid-cols-3">
+                <div><dt className="muted text-sm">Phiên mở trong kỳ</dt><dd className="mt-1 text-xl font-semibold">{count(report.gameSessions.sessions)}</dd></div>
+                <div><dt className="muted text-sm">Người chơi</dt><dd className="mt-1 text-xl font-semibold">{count(report.gameSessions.players)}</dd></div>
+                <div><dt className="muted text-sm">Thời lượng ghi nhận trung bình</dt><dd className="mt-1 text-xl font-semibold">
+                  {sessionDuration == null ? "—" : sessionDuration < 60000 ? `${formatNumber(Math.round(sessionDuration / 1000))} giây`
+                    : `${new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 }).format(sessionDuration / 60000)} phút`}
+                </dd></div>
+              </dl>
+              <p className="muted mt-3 text-sm">
+                {count(report.gameSessions.sessionsWithDuration)} phiên có thời lượng · Từ {formatAdminDate(report.gameSessions.coverageFromUtc)}
+              </p>
+            </> : <p className="muted mt-2 text-sm">Chưa có dữ liệu phiên chơi.</p>}
+          </Panel>
+        </div>
         {report.funnel && <Panel>
           <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="admin-section-title">Hành trình người chơi mới</h2>

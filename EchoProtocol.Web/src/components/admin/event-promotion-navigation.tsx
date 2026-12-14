@@ -10,7 +10,7 @@ export const eventPromotionPages = [
 export function EventPromotionHeader({ active }: { active: typeof eventPromotionPages[number]["href"] }) {
   return <>
     <PageHeader title="Sự kiện và ưu đãi" />
-    <nav aria-label="Sự kiện và ưu đãi" className="mb-4 flex flex-wrap gap-1 rounded-lg border border-[var(--line)] p-1">
+    <nav aria-label="Sự kiện và ưu đãi" className="operation-tabs">
       {eventPromotionPages.map(({ href, label }) => <Link key={href} href={href} className="portal-nav-link"
         aria-current={href === active ? "page" : undefined}>{label}</Link>)}
     </nav>

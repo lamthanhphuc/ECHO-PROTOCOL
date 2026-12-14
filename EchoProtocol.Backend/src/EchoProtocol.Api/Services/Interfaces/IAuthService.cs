@@ -17,6 +17,8 @@ public interface IAuthService
         RefreshTokenRequest request,
         CancellationToken cancellationToken = default);
 
+    Task LogoutAdminAsync(Guid familyId, CancellationToken cancellationToken);
+
     Task<ServiceResult<bool>> LogoutAsync(
         RefreshTokenRequest request,
         CancellationToken cancellationToken = default);

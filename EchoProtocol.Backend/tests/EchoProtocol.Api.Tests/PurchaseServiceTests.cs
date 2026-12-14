@@ -39,6 +39,52 @@ public sealed class PurchaseServiceTests
     }
 
     [Fact]
+    public async Task CatalogEditAndUnlistingPreservePurchaseAndOwnershipAcrossBootstrap()
+    {
+        await using var h = await PurchaseHarness.CreateAsync(balance: 2000);
+        var admin = Guid.NewGuid();
+        var service = new EconomyAdminService(h.Db, TimeProvider.System);
+        var id = Guid.Parse("13000000-0000-0000-0000-000000000001");
+        var create = new CreateShopListing(id, new("Jammo", "Original", "Publish character"), 600, true);
+        Assert.False((await service.CreateItemAsync(admin, create with { ItemId = Guid.NewGuid() }, default)).IsSuccess);
+        Assert.True((await service.CreateItemAsync(admin, create, default)).IsSuccess);
+        Assert.False((await service.CreateItemAsync(admin, create, default)).IsSuccess);
+        (await h.Db.PlayerProfiles.SingleAsync()).Level = 12;
+        await h.Db.SaveChangesAsync();
+        Assert.True((await h.Service.PurchaseAsync(h.UserId, Request(id, "catalog-purchase"))).IsSuccess);
+        var snapshot = await h.SnapshotEconomyAsync();
+        var receipt = Assert.Single((await h.Service.GetOwnedHistoryAsync(h.UserId, 1, 20)).Data!.Items);
+        var original = await h.Db.ShopItems.AsNoTracking().SingleAsync(x => x.ItemId == id);
+        h.Db.ChangeTracker.Clear();
+        Assert.True((await service.ApplyPriceAsync(admin, new(id, 600, 750, "Update catalog price"), default)).IsSuccess);
+        Assert.False((await service.ApplyPriceAsync(admin, new(id, 600, 700, "Stale price request"), default)).IsSuccess);
+        var item = await h.Db.ShopItems.AsNoTracking().SingleAsync(x => x.ItemId == id);
+        var edit = new EditShopListing(new("Jammo II", "Updated", "Rename character"), DateTime.SpecifyKind(item.UpdatedAtUtc, DateTimeKind.Utc));
+        Assert.True((await service.EditItemAsync(admin, id, edit, default)).IsSuccess);
+        Assert.False((await service.EditItemAsync(admin, id, edit, default)).IsSuccess);
+        item = await h.Db.ShopItems.AsNoTracking().SingleAsync(x => x.ItemId == id);
+        Assert.True((await service.ChangeAvailabilityAsync(admin, id, new(false, DateTime.SpecifyKind(item.UpdatedAtUtc, DateTimeKind.Utc), "Close listing"), default)).IsSuccess);
+        h.Db.ChangeTracker.Clear();
+        await ShopCatalogSeeder.SeedProductionCatalogAsync(h.Db, TimeProvider.System, NullLogger.Instance);
+        item = await h.Db.ShopItems.SingleAsync(x => x.ItemId == id);
+        Assert.Equal("Jammo II", item.ItemName);
+        Assert.Equal("Updated", item.Description);
+        Assert.False(item.IsActive);
+        Assert.DoesNotContain((await new ShopCatalogService(h.Db).GetItemsAsync(null, 1, 100)).Data!.Items, x => x.ItemId == id);
+        Assert.Contains((await new InventoryService(h.Db).GetCurrentAsync(h.UserId)).Data!.Items, x => x.ItemId == id);
+        Assert.Equal((original.AssetReference, original.Category, 750), (item.AssetReference, item.Category, item.Price));
+        var history = Assert.Single((await h.Service.GetOwnedHistoryAsync(h.UserId, 1, 20)).Data!.Items);
+        Assert.Equal(receipt with { ItemName = "Jammo II" }, history);
+        Assert.Equal(600, history.PricePaid);
+        var retry = await h.Service.PurchaseAsync(h.UserId, Request(id, "catalog-purchase"));
+        Assert.Equal(receipt.PurchaseId, retry.Data!.PurchaseId);
+        Assert.Equal(600, retry.Data.PricePaid);
+        Assert.Equal(600, (await h.Db.PurchaseTransactions.SingleAsync()).PriceAtPurchase);
+        Assert.Equal(snapshot, await h.SnapshotEconomyAsync());
+        Assert.Equal(3, await h.Db.AdminModerationActions.CountAsync(x => x.TargetId == id && x.AdminUserId == admin));
+    }
+
+    [Fact]
     public async Task AuthoredVariantRequiresItsSpecificParent()
     {
         await using var h = await PurchaseHarness.CreateAsync(balance: 2000);

@@ -4,6 +4,28 @@ set -euo pipefail
 docker_read() { sudo -n docker "$@"; }
 api=echo-protocol-backend-1
 web=echo-protocol-web-1
+if [[ ${1:-} == --health ]]; then
+  df -h /
+  df -i /
+  free -m
+  docker_read stats --no-stream --format '{{.Name}} CPU={{.CPUPerc}} memory={{.MemUsage}}'
+  docker_read inspect --format '{{.Name}} log={{.HostConfig.LogConfig.Type}} size={{index .HostConfig.LogConfig.Config "max-size"}} files={{index .HostConfig.LogConfig.Config "max-file"}}' "$api" "$web"
+  docker_read exec echo-protocol-postgres-1 sh -c 'pg_isready -q -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+  docker_read exec echo-protocol-mongodb-1 mongosh --quiet --norc --eval '
+    const h=db.hello(); if(h.setName!=="rs0" || !h.isWritablePrimary || h.logicalSessionTimeoutMinutes==null) quit(1)'
+  for url in https://api.3.1.238.6.sslip.io/health/ready https://web.3.1.238.6.sslip.io/api/health; do
+    [[ $(curl -sS -o /dev/null -w '%{response_code}' --max-time 8 "$url") == 200 ]]
+  done
+  for app in "$api" "$web"; do
+    count=$(docker_read logs --since 5m --tail 500 "$app" 2>&1 |
+      awk 'tolower($0) ~ /(^|[[:space:]])(fail:|crit:|error:|unhandled exception)/{n++}END{print n+0}')
+    echo "$app sampled_errors=$count"
+  done
+  disk=$(df --output=pcent / | tail -1 | tr -dc 0-9)
+  if (( disk >= 70 )); then echo "DISK_WARNING $disk%"; exit 2; fi
+  echo HEALTH_OK
+  exit 0
+fi
 docker_read inspect --format '{{.Config.Image}}' "$api" "$web"
 docker_read exec echo-protocol-mongodb-1 mongosh --quiet --eval '
  const h=db.hello();

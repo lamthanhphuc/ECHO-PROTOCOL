@@ -195,7 +195,7 @@ export function AdaptiveConfigurationForm({ data, compatibility }: { data: Adapt
       {data.publishedAtUtc && <p className="muted mt-1 text-xs">Xuất bản lúc {formatAdminDate(data.publishedAtUtc)}</p>}
       {data.version && <details className="muted mt-2 text-xs"><summary>Chi tiết kỹ thuật</summary><p>Mã phiên bản · <code className="code break-all">{data.version}</code></p></details>}
     </Panel>
-    <nav aria-label="Mục điều chỉnh độ khó" className="flex flex-wrap gap-2 rounded-lg border border-[var(--line)] bg-white/5 p-2">
+    <nav aria-label="Mục điều chỉnh độ khó" className="operation-tabs in-flow">
       {[["adaptive-before", "Trước trận"], ["adaptive-during", "Giữa trận"], ["adaptive-safety", "Giới hạn"],
         ["adaptive-sample", "Chạy thử"], ["adaptive-history", "Lịch sử"]].map(([id, label]) => <a key={id} className="portal-nav-link text-sm"
         href={"#" + id} onClick={() => { const panel = document.getElementById(id); if (panel instanceof HTMLDetailsElement) panel.open = true; }}>

@@ -171,18 +171,8 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         {
             OnTokenValidated = async context =>
             {
-                if (!Guid.TryParse(context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
-                {
-                    context.Fail("Invalid account");
-                    return;
-                }
                 var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
-                var version = context.Principal?.FindFirstValue(JwtTokenService.AccountVersionClaim);
-                var updatedAt = await db.Users.AsNoTracking()
-                    .Where(user => user.Id == userId && user.Status == UserStatus.ACTIVE)
-                    .Select(user => (DateTime?)user.UpdatedAt)
-                    .SingleOrDefaultAsync(context.HttpContext.RequestAborted);
-                if (updatedAt is null || version != JwtTokenService.AccountVersion(updatedAt.Value))
+                if (!await JwtTokenService.IsSessionActiveAsync(context.Principal, db, context.HttpContext.RequestAborted))
                     context.Fail("Account unavailable or session revoked");
             },
             OnChallenge = async context =>
@@ -422,7 +412,8 @@ if (app.Environment.IsProduction())
         .EnsureReleaseBaselineAsync(app.Lifetime.ApplicationStopping);
 }
 app.UseHttpsRedirection();
-app.UseCors("EchoProtocolDev");
+if (app.Environment.IsDevelopment())
+    app.UseCors("EchoProtocolDev");
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseMiddleware<EchoProtocol.Api.Legal.AgreementGateMiddleware>();

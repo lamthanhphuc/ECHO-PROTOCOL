@@ -1,14 +1,15 @@
+import { VersionFilter } from "./version-filter";
 import Link from "next/link";
 import { GameActivityTabs } from "@/components/admin/game-activity-tabs";
 import { PageHeader, Panel } from "@/components/ui/panel";
 import { adminApi } from "@/lib/api/server-api";
 import { BackendApiError } from "@/lib/errors";
-import type { AdminGameQualityBuild } from "@/lib/types/admin";
+import { fps, measure, qualitySummary } from "@/components/admin/quality-summary";
+import { qualityFilters } from "@/components/admin/report-filters";
 import type { SearchParams } from "@/lib/types/common";
 import { formatNumber, queryString } from "@/lib/utils/format";
 
 const periods = [1, 7, 30, 90];
-const decimal = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 });
 const percent = new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 1 });
 const issueGroups = [
   { key: "joinFailures", label: "Không vào được phòng", color: "#eda292" },
@@ -17,36 +18,28 @@ const issueGroups = [
   { key: "reconnectFailures", label: "Kết nối lại thất bại", color: "#da8baf" },
 ] as const;
 
-function measure(numerator: number, denominator: number, unit: string) {
-  return denominator > 0 ? decimal.format(numerator / denominator) + " " + unit : "—";
-}
-
-function fps(frames: number, milliseconds: number) {
-  return measure(frames * 1000, milliseconds, "FPS");
-}
 
 export default async function GameQualityPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
   const days = periods.includes(Number(params.days)) ? Number(params.days) : 30;
-  const version = typeof params.version === "string" && /^[a-zA-Z0-9._+-]{1,32}$/.test(params.version) ? params.version : "";
-  const selectedBuild = typeof params.build === "string"
-    && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(params.build) ? params.build.toLowerCase() : "";
+  const { version, build: selectedBuild } = qualityFilters(params);
   const baseQuery = { days, version: version || undefined };
   const report = await adminApi.gameQuality(queryString({ ...baseQuery, build: selectedBuild || undefined })).catch(error => {
     if (error instanceof BackendApiError && error.status !== 403) return null;
     throw error;
   });
-  const sum = (field: keyof Pick<AdminGameQualityBuild, "hostFrames" | "hostMilliseconds" | "clientFrames"
-    | "clientMilliseconds" | "pingSamples" | "pingMilliseconds" | "joinAttempts" | typeof issueGroups[number]["key"]>) =>
-    report?.builds.reduce((total, build) => total + build[field], 0) ?? 0;
+  const { sum, roomAttempts, roomFailures, hostFps, clientFps, pingCount, averagePing } = qualitySummary(report?.builds ?? []);
+  const ids = report?.builds.map(build => build.buildId) ?? [];
+  function buildLabel(id: string) {
+    const prefix = id.slice(0, 8);
+    const similar = ids.filter(other => other !== id && other.startsWith(prefix));
+    if (!similar.length) return prefix;
+    let length = 4;
+    while (similar.some(other => other.endsWith(id.slice(-length)))) length++;
+    return length >= id.length - 8 ? id : prefix + "…" + id.slice(-length);
+  }
   const issues = issueGroups.map(group => ({ ...group, count: sum(group.key) }));
   const maxIssueCount = Math.max(1, ...issues.map(issue => issue.count));
-  const roomAttempts = sum("joinAttempts");
-  const roomFailures = sum("joinFailures");
-  const hostFps = fps(sum("hostFrames"), sum("hostMilliseconds"));
-  const clientFps = fps(sum("clientFrames"), sum("clientMilliseconds"));
-  const pingCount = sum("pingSamples");
-  const averagePing = measure(sum("pingMilliseconds"), pingCount, "ms");
   const pingP95 = report?.pingP95;
 
   return <>
@@ -59,18 +52,16 @@ export default async function GameQualityPage({ searchParams }: { searchParams: 
             {periods.map(period => <option key={period} value={period}>{period} ngày gần nhất</option>)}
           </select>
         </label>
-        <label className="grid min-w-40 gap-1 text-sm">Phiên bản
-          <select name="version" aria-label="Phiên bản" className="input" defaultValue={version}>
-            <option value="">Tất cả phiên bản</option>
-            {version && !report?.versions.includes(version) && <option value={version}>{version}</option>}
-            {report?.versions.map(item => <option key={item} value={item}>{item}</option>)}
-          </select>
-        </label>
+        <VersionFilter key={version + selectedBuild + days} version={version} versions={report?.versions ?? []} build={selectedBuild} />
         <button className="button" type="submit">Áp dụng</button>
         {report && report.builds.length > 0 && <p className="muted ml-auto self-end pb-2 text-sm">
           {formatNumber(report.players)} người được ghi nhận · {formatNumber(report.builds.length)} bản game
         </p>}
       </form>
+      {selectedBuild && <p className="mt-2 flex flex-wrap gap-x-3 text-sm">
+        <span className="break-all">Bản {selectedBuild}</span>
+        <Link className="admin-link" href={"/admin/activity/quality" + queryString(baseQuery)}>Xem tất cả bản trong bộ lọc</Link>
+      </p>}
     </Panel>
     {!report ? <Panel><p role="status">Chưa tải được báo cáo chất lượng chơi.</p></Panel> :
       report.builds.length === 0 ? <Panel>
@@ -79,19 +70,19 @@ export default async function GameQualityPage({ searchParams }: { searchParams: 
       </Panel> : <div className="space-y-4">
         <div className="grid gap-3 md:grid-cols-3">
           <div className="panel operation-metric">
-            <p>Tốc độ khung hình trong trận</p>
+            <p>FPS trong trận</p>
             <strong>{clientFps !== "—" ? clientFps : hostFps}</strong>
-            <p>{clientFps !== "—" ? "Trung bình trên máy người chơi" : hostFps !== "—" ? "Trung bình trên máy chủ phòng" : "Chưa có mẫu đo"}</p>
+            <p>{clientFps !== "—" ? "Máy người chơi" : hostFps !== "—" ? "Máy chủ phòng" : "Chưa có mẫu đo"}</p>
           </div>
           <div className="panel operation-metric">
-            <p>Ping trung bình đến chủ phòng</p>
+            <p>Ping đến chủ phòng</p>
             <strong>{averagePing}</strong>
-            <p>{pingCount > 0 ? `Trung bình từ ${formatNumber(pingCount)} mẫu` : "Chưa có mẫu đo"}</p>
+            <p>{pingCount > 0 ? `Trung bình · ${formatNumber(pingCount)} mẫu` : "Chưa có mẫu đo"}</p>
             {pingCount > 0 && <p>{pingP95 ? <>P95 <b className="text-[var(--text)]">{formatNumber(pingP95.milliseconds)} ms</b>
               <span> · {formatNumber(pingP95.samples)} mẫu</span></> : "Chưa có P95"}</p>}
           </div>
           <div className="panel operation-metric">
-            <p>Tỷ lệ không vào được phòng</p>
+            <p>Vào phòng thất bại</p>
             <strong>{roomAttempts > 0 ? percent.format(roomFailures / roomAttempts) : "—"}</strong>
             <p>{roomAttempts > 0 ? formatNumber(roomFailures) + " trên " + formatNumber(roomAttempts) + " lần vào phòng" : "Chưa có lượt vào phòng được ghi nhận"}</p>
           </div>
@@ -100,12 +91,10 @@ export default async function GameQualityPage({ searchParams }: { searchParams: 
           <Panel className="min-w-0">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h2 className="admin-section-title">Theo bản game</h2>
-              {selectedBuild && <Link className="admin-link text-sm" href={"/admin/activity/quality" + queryString(baseQuery)}>
-                Xem tất cả bản trong bộ lọc
-              </Link>}
             </div>
             <div className="mt-3 overflow-x-auto">
               <table className="w-full !min-w-[30rem] table-fixed text-sm [&_th]:!whitespace-normal [&_th]:!px-2.5 [&_td]:!px-2.5">
+                <caption className="sr-only">Chất lượng theo bản game</caption>
                 <thead><tr>
                   <th scope="col" className="w-[27%]">Bản game</th>
                   <th scope="col" className="w-[12%] text-right">Số người</th>
@@ -120,9 +109,9 @@ export default async function GameQualityPage({ searchParams }: { searchParams: 
                     <th scope="row" className="normal-case tracking-normal">
                       <strong className="block break-all text-sm">{build.version}</strong>
                       {selectedBuild === build.buildId
-                        ? <span className="muted block text-xs">Bản {build.buildId.slice(0, 8)}</span>
-                        : <Link className="admin-link mt-0.5 inline-block text-xs" href={"/admin/activity/quality" +
-                          queryString({ days, version: build.version, build: build.buildId })}>Bản {build.buildId.slice(0, 8)}</Link>}
+                        ? <span className="muted block text-xs">Bản {buildLabel(build.buildId)}</span>
+                        : <Link className="admin-link mt-0.5 inline-block break-all text-xs" href={"/admin/activity/quality" +
+                          queryString({ days, version: build.version, build: build.buildId })}>Bản {buildLabel(build.buildId)}</Link>}
                     </th>
                     <td className="text-right">{formatNumber(build.players)}</td>
                     <td className="text-right whitespace-nowrap">{fps(build.hostFrames, build.hostMilliseconds)}</td>

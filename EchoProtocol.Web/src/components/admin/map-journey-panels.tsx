@@ -138,7 +138,7 @@ export function MapJourneyPanels({
       </details>}
     </Panel>
     <Panel className="min-w-0">
-      <h2 className="admin-section-title">Lý do rời trận theo bản đồ</h2>
+      <h2 id="departures" className="admin-section-title scroll-mt-24">Lý do rời trận theo bản đồ</h2>
       <p className="muted mt-2 text-sm xl:min-h-10">Mỗi người tính một lần mỗi trận. Cột mất kết nối chỉ tính lượt chưa quay lại trước khi trận kết thúc.</p>
       {departureRate && <div className="mt-3 rounded-md border border-[var(--line)] px-3 py-2">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">

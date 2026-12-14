@@ -9,13 +9,17 @@ for origin in "$api" "$web"; do
     }
 done
 health=$(mktemp)
-trap 'rm -f "$health"' EXIT
+trap 'rm -f "$health" "$health.headers"' EXIT
 probe() {
     local status
     status=$(curl -fsS --connect-timeout 5 --max-time 15 --retry 3 --retry-delay 2 \
-        --output "$health" --write-out '%{http_code}' "$1")
+        --header "Origin: http://localhost" --dump-header "$health.headers" --output "$health" --write-out '%{http_code}' "$1")
     if [[ "$status" != 200 ]]; then
         echo "$2 returned HTTP $status" >&2
+        exit 1
+    fi
+    if [[ ! -s "$health.headers" ]] || grep -qi '^Access-Control-Allow-Origin:' "$health.headers"; then
+        echo "$2 missing headers or unexpected cross-origin access" >&2
         exit 1
     fi
     if [[ "$2" != login ]]; then

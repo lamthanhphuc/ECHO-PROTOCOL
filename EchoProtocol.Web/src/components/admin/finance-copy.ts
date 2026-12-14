@@ -1,5 +1,4 @@
 import type { SearchParams } from "@/lib/types/common";
-import { param } from "@/lib/utils/format";
 
 export const financeCopy = {
   overview: "Nạp tiền và mua vật phẩm", detail: "Nạp và chi", period: "Khoảng thời gian",
@@ -61,7 +60,7 @@ export const financeCopy = {
 export const financePeriods = [1, 7, 30, 90] as const;
 
 export function financeOptions(raw: SearchParams) {
-  const days = financePeriods.find(value => value === Number(param(raw.days))) ?? 30;
+  const days = financePeriods.find(value => String(value) === raw.days) ?? 30;
   return { days };
 }
 

@@ -12,8 +12,7 @@ import { formatNumber, queryString } from "@/lib/utils/format";
 import { matchDifficultyLabel, matchMapLabel, matchModeLabel, modeLabel } from "@/lib/utils/game-labels";
 import { matchConnectionLabels } from "@/lib/utils/match-connection-events";
 
-const maps = ["SciFi", "Scene_A", "Scene_B", "Salvage_SciFi"];
-const difficulties = ["EASY", "NORMAL", "HARD"];
+import { maps, difficulties, matchFilters } from "@/components/admin/report-filters";
 const periods = [1, 7, 30, 90];
 const decimal = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 });
 const percent = new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 1 });
@@ -26,15 +25,14 @@ function duration(seconds: number) {
 export default async function MatchAnalyticsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
   const days = periods.includes(Number(params.days)) ? Number(params.days) : 30;
-  const map = typeof params.map === "string" && maps.includes(params.map) ? params.map : "";
-  const difficulty = typeof params.difficulty === "string" && difficulties.includes(params.difficulty) ? params.difficulty : "";
+  const { map, difficulty } = matchFilters(params);
   const query = queryString({ days, map: map || undefined, difficulty: difficulty || undefined });
   return <>
     <PageHeader title="Bản đồ và trận đấu"
       description="Trận đấu chính thức" />
     <GameActivityTabs active="matches" days={days} />
     <Panel className="mb-4">
-      <form key={query} className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_2fr_1fr_auto]">
+      <form key={query} className="operation-filters grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_2fr_1fr_auto]">
         <label className="grid gap-1 text-sm">Khoảng thời gian
           <select name="days" aria-label="Khoảng thời gian" className="input" defaultValue={days}>
             {periods.map(period => <option key={period} value={period}>{period} ngày gần nhất</option>)}
@@ -52,7 +50,7 @@ export default async function MatchAnalyticsPage({ searchParams }: { searchParam
             {difficulties.map(item => <option key={item} value={item}>{matchDifficultyLabel(item)}</option>)}
           </select>
         </label>
-        <button type="submit" className="button button-secondary">Áp dụng</button>
+        <button type="submit" className="button">Áp dụng</button>
       </form>
     </Panel>
     <Suspense key={query} fallback={<Panel><p role="status">Đang tải số liệu trận đấu…</p></Panel>}>

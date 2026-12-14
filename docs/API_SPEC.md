@@ -853,7 +853,11 @@ to the approved deterministic fixed baseline with `FIXED_FALLBACK`, `NOT_EVALUAT
 ## Admin
 
 **Auth:** Bearer JWT, role `ADMIN`  
-**Status:** Read-only dashboard APIs implemented; shop mutation APIs remain planned
+Admin access tokens carry a signed `admin_family` claim. The API checks the active
+account, account version and a live refresh session in that family on each request.
+`POST /api/auth/logout-current` accepts an authenticated admin with no body and
+revokes that family. The web logout route also expires its HTTP-only cookie. Login
+again after upgrading from admin tokens without a family claim.
 
 Chat word policy: `GET /api/chat/words` requires a signed-in player and returns `{ words, updatedAtUtc }` in the standard envelope. `GET /api/admin/chat-words` and `POST /api/admin/chat-words` require `ADMIN`; POST replaces the full blocked-word list with `{ "words": ["word", "phrase"] }` (at most 256 unique items, 50 characters each). Before the first admin save, the API displays the starting list and Unity uses its local filter. After saving, running clients replace that filter with the admin list on their next 60-second refresh; if the API is unavailable they retain their last known list.
 
@@ -866,9 +870,12 @@ Chat word policy: `GET /api/chat/words` requires a signed-in player and returns 
 | GET | `/api/admin/payments/{paymentOrderId}` | Payment/checkout/event/fulfillment aggregate |
 | GET | `/api/admin/wallet-transactions` | Paginated/filterable wallet ledger, including grant actor where recorded |
 | GET | `/api/admin/purchases` | Paginated/filterable purchase history |
-| GET | `/api/admin/shop/items` | List all shop items (including disabled/archived) |
-| POST | `/api/admin/shop/items` | Create shop item |
-| PUT | `/api/admin/shop/items/{id}` | Update shop item, including `isEnabled` and `isArchived` status |
+| GET | `/api/admin/economy` | Items including inactive listings and available authored game keys |
+| POST | `/api/admin/economy/items` | Add a missing listing for a supported key |
+| POST | `/api/admin/economy/items/{itemId}/details` | Edit name and description |
+| POST | `/api/admin/economy/items/{itemId}/availability` | Change availability or sale schedule |
+| POST | `/api/admin/economy/prices/apply` | Update price and purchase level |
+| POST | `/api/admin/shop/items/{itemId}/image` | Save or reset image override |
 | GET | `/api/admin/matches/logs` | Danh sách phòng và trận đấu; lọc theo `matchId`, `userId`, `status`, `flaggedOnly`; phân trang bằng `page`, `pageSize` (tối đa 100) |
 | GET | `/api/admin/matches/{matchId}` | Chi tiết phòng, trạng thái người chơi, thời điểm rời và quyền host |
 | GET | `/api/admin/moderation/{targetId}` | 50 thao tác kiểm tra gần nhất của phòng hoặc người chơi |
@@ -889,31 +896,20 @@ Purchases accept `userId`, `shopItemId`, `fromUtc`, `toUtc`.
 These endpoints never return password hashes, JWT/provider secrets, request fingerprints,
 semantic fingerprints or idempotency keys. They do not mutate payments, wallets or purchases.
 
-### `PUT /api/admin/shop/items/{id}`
+### Shop listings
 
-**Status:** Planned / Not implemented
+Create with `{ itemId, listing, price, isActive }`. Use an ID from `availableItems`.
+The server derives the category, asset, parent, level and rental defaults from the
+game catalog. When every key is registered, use availability to relist an existing item.
+Edit details with `{ listing, expectedUpdatedAtUtc }`, copying the timestamp from
+the latest read. A stale version or duplicate key returns 409.
 
-Update shop item, including enabled and archived status. Items are never hard-deleted when referenced by inventory or transactions.
-
-**Body:**
-
-```json
-{
-  "name": "Explorer Character",
-  "description": "Approved Character unlock",
-  "category": "CHARACTER",
-  "price": 100,
-  "imageUrl": "/images/shop/character_explorer.png",
-  "isEnabled": false,
-  "isArchived": true
-}
-```
-
-**Rules:**
-
-- Disabled items (`isEnabled: false`) cannot be purchased.
-- Archived items (`isArchived: true`) are hidden from the public shop catalog.
-- No hard delete for items that may be referenced by inventory or purchase history.
+Both requests use `listing = { itemName, description, reason }`. Name and description
+are required with limits of 100 and 1,000 characters. Reason takes 10–500 characters.
+Create, propose and apply requests require an explicit integer price from 0 through 1,000,000 Credits. An omitted price returns 400. History records the acting admin.
+Setting `isActive` to false removes a listing from public sales and blocks new
+purchases while preserving the same inventory and purchase keys. Image previews
+use `GET /api/shop/items/{itemId}/image` and the existing game artwork fallback.
 
 ---
 
@@ -991,11 +987,12 @@ is reserved as the stable `orderCode` before contacting the provider. A successf
 checkout changes `CREATED` to `PENDING_PAYMENT` and returns only the order ID,
 provider, provider order identity, HTTPS checkout URL, expiry and status.
 
-### `POST /api/payments/webhooks/payos` (PROPOSED)
+### `POST /api/payments/webhooks/payos`
 
 Anonymous by JWT design; authenticated cryptographically with the payOS webhook
 signature. Invalid signatures are rejected before database mutation. Verified
 payloads are normalized and deduplicated by `(provider, providerEventId)`.
+A signed event for a known pending checkout with missing or mismatched currency returns HTTP 400 and cannot credit a wallet.
 Only matching amount/currency/order evidence can transition
 `PENDING_PAYMENT -> PAID`. Browser return/cancel URLs never change payment state.
 

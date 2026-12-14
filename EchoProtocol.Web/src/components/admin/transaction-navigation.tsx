@@ -10,7 +10,7 @@ export const transactionPages = [
 export type TransactionPath = typeof transactionPages[number]["href"];
 
 export function TransactionTabs({ active }: { active: TransactionPath }) {
-  return <nav aria-label="Đối soát giao dịch" className="mb-4 flex flex-wrap gap-1 rounded-lg border border-[var(--line)] p-1">
+  return <nav aria-label="Đối soát giao dịch" className="operation-tabs">
     {transactionPages.map(({ href, label }) => <Link key={href} href={href}
       className="portal-nav-link" aria-current={href === active ? "page" : undefined}>{label}</Link>)}
   </nav>;

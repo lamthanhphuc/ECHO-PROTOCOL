@@ -220,7 +220,7 @@ public class AuthService : IAuthService
         await _db.SaveChangesAsync(cancellationToken);
 
         var (accessToken, expiresAtUtc) =
-            _jwtTokenService.GenerateToken(user);
+            _jwtTokenService.GenerateToken(user, refresh.Session.FamilyId);
 
         return ServiceResult<AuthResponse>.Success(
             BuildAuthResponse(
@@ -346,7 +346,7 @@ public class AuthService : IAuthService
         }
 
         var (accessToken, accessExpiresAt) =
-            _jwtTokenService.GenerateToken(user);
+            _jwtTokenService.GenerateToken(user, session.FamilyId);
 
         return ServiceResult<AuthResponse>.Success(
             BuildAuthResponse(
@@ -445,6 +445,9 @@ public class AuthService : IAuthService
             },
             "Current user loaded");
     }
+
+    public Task LogoutAdminAsync(Guid familyId, CancellationToken cancellationToken) =>
+        RevokeFamilyAsync(familyId, DateTime.UtcNow, cancellationToken);
 
     private async Task RevokeFamilyAsync(
         Guid familyId,

@@ -1,3 +1,4 @@
+# Base only. Existing EC2 uses an authenticated rs0 override. See docs/ADMIN_RELEASE_RUNBOOK.md before use.
 services:
   postgres:
     image: postgres:16

@@ -36,6 +36,9 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
 
       <section className="panel login-card w-full rounded-sm p-5 shadow-[0_24px_90px_rgba(0,0,0,.55)] md:p-10">
         <h2 className="page-title text-3xl text-[#f5eee6]">Đăng nhập</h2>
+        {query.logout === "local" && <p role="alert" className="muted mt-3 text-sm">
+          Đã đăng xuất trên trình duyệt này. Máy chủ chưa xác nhận thu hồi phiên.
+        </p>}
         {expired === "1" && (
           <p className="muted mt-3 text-sm leading-relaxed">
             Phiên đăng nhập đã hết hạn. Đăng nhập lại để tiếp tục.

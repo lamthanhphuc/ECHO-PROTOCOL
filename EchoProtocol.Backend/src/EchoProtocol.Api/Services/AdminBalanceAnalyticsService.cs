@@ -13,8 +13,9 @@ public sealed class AdminBalanceAnalyticsService(AppDbContext db)
         if (days is < 1 or > 90 || teamSize is < 1 or > 4)
             return ServiceResult<object>.Failure("Khoảng ngày hoặc quy mô đội không hợp lệ.", ErrorCodes.ValidationError);
 
-        var cutoff = DateTime.UtcNow.AddDays(-days);
-        var results = db.MatchResults.AsNoTracking().Where(x => x.EndedAtUtc >= cutoff);
+        var observedAtUtc = DateTime.UtcNow;
+        var cutoff = observedAtUtc.AddDays(-days);
+        var results = db.MatchResults.AsNoTracking().Where(x => x.EndedAtUtc >= cutoff && x.EndedAtUtc <= observedAtUtc);
         var production = results.Where(MatchEligibility.ForProductionResults);
         var query = testOnly ? results.Where(x => !production.Select(p => p.MatchId).Contains(x.MatchId)) : production;
         if (!string.IsNullOrWhiteSpace(map)) query = query.Where(x => x.Match.MapId == map);
@@ -112,7 +113,7 @@ public sealed class AdminBalanceAnalyticsService(AppDbContext db)
             .OrderByDescending(x => x.Matches).ThenBy(x => x.Reason);
         return ServiceResult<object>.Success(new
         {
-            Total = matches.Count, truncated, limit, cohorts, reasons, qualification,
+            FromUtc = cutoff, observedAtUtc, testOnly, Total = matches.Count, truncated, limit, cohorts, reasons, qualification,
             FixedMatches = fixedMatches.Length, AdaptiveMatches = adaptiveMatches.Length,
             Approved = approved.Length, Applied = applied.Length,
             ClientObserved = applied.Count(x => x.ClientObserved),

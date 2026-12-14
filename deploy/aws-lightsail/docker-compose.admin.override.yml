@@ -1,0 +1,10 @@
+# Apply only to the approved Admin candidate, after the existing image pins.
+services:
+  backend:
+    logging: &app-logs
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
+  web:
+    logging: *app-logs

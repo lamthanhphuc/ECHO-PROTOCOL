@@ -1,3 +1,4 @@
+import { DailyBars } from "./daily-bars";
 import { financeCopy } from "./finance-copy";
 
 type Row = { day: string; values: number[] };
@@ -26,20 +27,14 @@ export function FinanceChart({ title, rows, labels, format, fromUtc, toUtc }: {
           <span className={`h-2 w-2 rounded-sm ${tones[i]}`} aria-hidden="true" />{label}
         </span>)}
       </figcaption>
-      <div className="flex h-24 items-end gap-px border-b border-[var(--line)]" aria-hidden="true">
-        {days.map(row => <div key={row.day} className="flex h-full min-w-0 flex-1 items-end gap-px"
-          title={copy.reportDay(row.day) + " · " + row.values.map((value, i) => labels[i] + " " + format(value)).join(" · ")}>
-          {row.values.map((value, i) => <div key={labels[i]} className={`min-w-0 flex-1 rounded-t-sm ${tones[i]}`}
-            style={{ height: `${value / maxValue * 100}%` }} />)}
-        </div>)}
-      </div>
-      <div className="muted mt-1 flex justify-between text-xs" aria-hidden="true">
-        <span>{copy.reportDay(start)}</span><span>{copy.reportDay(end)}</span>
-      </div>
+      <DailyBars title={title} peak={maxValue} points={days.map(({ day, values }) => ({
+        date: day, values, label: copy.reportDay(day) + " · " + values.map((value, i) => labels[i] + " " + format(value)).join(" · "),
+      }))} />
     </figure>
     <details className="mt-3 text-sm">
       <summary className="admin-link cursor-pointer">{copy.chartValues}</summary>
       <table className="finance-table mt-2 w-full">
+        <caption className="sr-only">{title}</caption>
         <thead><tr><th scope="col" className="text-left">{copy.date}</th>
           {labels.map(label => <th key={label} scope="col" className="text-right">{label}</th>)}
         </tr></thead>

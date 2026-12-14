@@ -334,6 +334,35 @@ public sealed class AuthRefreshTokenTests
         Assert.Equal(JwtTokenService.AccountVersion(user.UpdatedAt), Version(await harness.LoginAsync()));
     }
 
+    [Fact]
+    public async Task AdminLogoutRevokesOnlyCurrentFamilyIncludingRotatedTokens()
+    {
+        await using var harness = await AuthHarness.CreateAsync();
+        var user = await harness.Db.Users.SingleAsync();
+        user.Role = UserRole.ADMIN;
+        await harness.Db.SaveChangesAsync();
+        var first = await harness.LoginAsync();
+        var second = await harness.LoginAsync();
+        var rotated = (await harness.Service.RefreshAsync(new RefreshTokenRequest { RefreshToken = first.RefreshToken })).Data!;
+        static System.Security.Claims.ClaimsPrincipal Principal(AuthResponse response)
+        {
+            var token = new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler().ReadJwtToken(response.AccessToken);
+            return new(new System.Security.Claims.ClaimsIdentity(token.Claims, "Bearer"));
+        }
+        Task<bool> Active(AuthResponse response) => JwtTokenService.IsSessionActiveAsync(Principal(response), harness.Db, default);
+        Assert.InRange(first.ExpiresAt, DateTime.UtcNow.AddMinutes(59), DateTime.UtcNow.AddMinutes(61));
+        Assert.True(await Active(first));
+        Assert.True(await Active(rotated));
+        var family = Guid.Parse(Principal(first).FindFirst(JwtTokenService.AdminFamilyClaim)!.Value);
+        await harness.Service.LogoutAdminAsync(family, default);
+        Assert.False(await Active(first));
+        Assert.False(await Active(rotated));
+        Assert.True(await Active(second));
+        user.Status = UserStatus.LOCKED;
+        await harness.Db.SaveChangesAsync();
+        Assert.False(await Active(second));
+    }
+
     private static string Hash(string value) =>
         Convert.ToHexString(
             SHA256.HashData(

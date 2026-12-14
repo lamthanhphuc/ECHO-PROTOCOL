@@ -9,6 +9,36 @@ namespace EchoProtocol.Api.Tests;
 
 public sealed class AdminBalanceAnalyticsTests
 {
+    [Fact]
+    public async Task OutsideProductionIncludesQaDemoAndUnknownOnlyInsideRollingWindow()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        await using var db = new AppDbContext(options);
+        var now = DateTime.UtcNow;
+        void Add(string eligibility, DateTime end, string purpose = "PRODUCTION")
+        {
+            var id = Guid.NewGuid();
+            db.MatchResults.Add(new MatchResult { MatchId = id, EndedAtUtc = end, Eligibility = eligibility,
+                Match = new MatchAuthorityBinding { MatchId = id, MatchPurpose = purpose, MatchDataPolicy = "STANDARD" } });
+        }
+        Add("QA_V1", now, "QA");
+        Add("DEMO_REWARDED_V1", now);
+        Add("UNKNOWN_V1", now);
+        Add("UNKNOWN_V1", now.AddDays(-2));
+        Add("QA_V1", now.AddMinutes(10), "QA");
+        Add("ELIGIBLE_V1", now);
+        await db.SaveChangesAsync();
+        var service = new AdminBalanceAnalyticsService(db);
+        foreach (var outside in new[] { true, false })
+        {
+            var result = JsonSerializer.SerializeToElement((await service.GetAsync(1, null, null, null, null, outside, default)).Data);
+            Assert.Equal(outside, result.GetProperty("testOnly").GetBoolean());
+            Assert.Equal(outside ? 3 : 1, result.GetProperty("Total").GetInt32());
+            Assert.Equal(1000, result.GetProperty("limit").GetInt32());
+            Assert.Equal(result.GetProperty("observedAtUtc").GetDateTime().AddDays(-1), result.GetProperty("FromUtc").GetDateTime());
+        }
+    }
+
     [Theory]
     [InlineData("hash", "INCOMPATIBLE")]
     [InlineData("map", "INCOMPATIBLE")]

@@ -267,8 +267,7 @@ public sealed class PaymentWebhookService(
         string.Equals(order.Provider, paymentEvent.Provider, StringComparison.OrdinalIgnoreCase) &&
         string.Equals(order.ProviderOrderId, paymentEvent.ProviderOrderId, StringComparison.Ordinal) &&
         order.Amount == paymentEvent.Amount &&
-        (paymentEvent.Currency is null ||
-         string.Equals(order.Currency, paymentEvent.Currency, StringComparison.OrdinalIgnoreCase));
+        string.Equals(order.Currency, paymentEvent.Currency, StringComparison.OrdinalIgnoreCase);
 
     private static bool IsRetryableConcurrency(Exception exception)
     {

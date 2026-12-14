@@ -5,7 +5,7 @@ import { PageHeader, Panel, StatCard } from "@/components/ui/panel";
 import { adminApi } from "@/lib/api/server-api";
 
 import type { SearchParams } from "@/lib/types/common";
-import { formatNumber, param, queryString } from "@/lib/utils/format";
+import { formatAdminDate, formatNumber, param, queryString } from "@/lib/utils/format";
 
 const labels: Record<string, string> = {
   FIXED: "Độ khó cố định", ADAPTIVE_APPLIED: "Đã đổi độ khó trong trận",
@@ -51,7 +51,13 @@ export default async function BalanceAnalyticsPage({ searchParams }: { searchPar
   ]);
 
   return <>
-    <PageHeader title="Báo cáo trận đấu" description="Kết quả các trận dùng độ khó cố định và các trận có AI đánh giá." />
+    <PageHeader title="Báo cáo trận đấu" />
+    <p className="mb-3 text-sm">
+      <strong>{data.testOnly ? "Ngoài tập chính thức" : "Trận chính thức"}</strong>
+      <span className="muted"> · Kết thúc từ {formatAdminDate(data.fromUtc)} đến {formatAdminDate(data.observedAtUtc)} (UTC+7)
+        · Tối đa {formatNumber(data.limit)} trận mới nhất</span>
+      {data.testOnly && <span className="block">Gồm cả QA, demo và trận chưa xác định nguồn.</span>}
+    </p>
     <div className="mb-4 grid gap-3 sm:grid-cols-3">
       <StatCard label="Trận trong báo cáo" value={formatNumber(data.total)} />
       <StatCard label="Trận dùng độ khó cố định" value={formatNumber(data.fixedMatches)} />
@@ -76,7 +82,7 @@ export default async function BalanceAnalyticsPage({ searchParams }: { searchPar
             <div className="mt-2 grid gap-3 sm:grid-cols-2">
               <label className="admin-field">Mã cấu hình<input className="input" name="baseline" defaultValue={baseline} /></label>
               <label className="admin-field">Loại trận<select className="input" name="testOnly" defaultValue={String(testOnly)}>
-                <option value="false">Trận thường</option><option value="true">Trận thử nghiệm</option>
+                <option value="false">Trận chính thức</option><option value="true">Ngoài tập chính thức</option>
               </select></label>
             </div>
           </details>
@@ -90,6 +96,10 @@ export default async function BalanceAnalyticsPage({ searchParams }: { searchPar
       <p className="muted my-2 text-sm">{data.qualification === "COMPARABLE_DESCRIPTIVE"
         ? "Kết quả tham khảo của các trận cùng điều kiện."
         : "Chưa đủ dữ liệu để so sánh hiệu quả giữa hai nhóm."}</p>
+      <details className="muted mb-3 text-sm">
+        <summary className="cursor-pointer">Điều kiện so sánh</summary>
+        Cần cả hai nhóm, đủ bằng chứng, cùng bản đồ, độ khó, quy mô đội, bản game và cấu hình tương thích. Không so sánh khi báo cáo bị cắt.
+      </details>
       {data.cohorts.length === 0 ? <p className="muted">Chưa có kết quả trận phù hợp.</p> :
         <RecordTable label="So sánh kết quả theo nhóm" headings={["Nhóm trận", "Số trận", "Tỷ lệ thắng", "Thời lượng trung bình", "Tỷ lệ sống sót", "Trận gần đây"]}>
           {data.cohorts.map(row => <tr role="row" key={row.group}>

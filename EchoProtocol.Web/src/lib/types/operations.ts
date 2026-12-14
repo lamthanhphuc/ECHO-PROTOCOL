@@ -68,7 +68,8 @@ export interface EconomyData {
       price: number; priceWasSnapshotted: boolean; walletAtUnlock: number; affordabilityRatio: number | null;
       externalFundsBeforeUnlock: boolean; adminExperienceBeforeUnlock: boolean; historyComplete: boolean; minutesToUnlock: number | null; unlockGapWallMinutes: number | null }[];
   };
-  items: { itemId: string; itemName: string; category: string; price: number; requiredLevel: number; isActive: boolean; updatedAtUtc: string; saleStartsAtUtc: string | null; saleEndsAtUtc: string | null; dailyRentalLimit?: number | null }[];
+  availableItems?: { itemId: string; itemName: string; category: string; price: number; description: string }[];
+  items: { itemId: string; itemName: string; description: string; category: string; price: number; requiredLevel: number; isActive: boolean; updatedAtUtc: string; saleStartsAtUtc: string | null; saleEndsAtUtc: string | null; dailyRentalLimit?: number | null }[];
   itemUsage?: Record<string, { holders: number; equipped: number }> | null;
   toolRentalSoldToday?: Record<string, number>;
   toolRentalCountLast30Days?: Record<string, number>;

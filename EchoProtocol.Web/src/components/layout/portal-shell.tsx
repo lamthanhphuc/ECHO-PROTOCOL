@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { financePeriods } from "@/components/admin/finance-copy";
 import { statusLabel } from "@/components/ui/status-badge";
 import { useEffect, useRef, type ReactNode } from "react";
 import type { SessionUser } from "@/lib/types/auth";
@@ -14,6 +15,7 @@ export function PortalShell({ session, items, children, mode }: {
   session: SessionUser; items: NavItem[]; children: ReactNode; mode: "PLAYER" | "ADMIN";
 }) {
   const pathname = usePathname();
+  const search = useSearchParams();
   const main = useRef<HTMLElement>(null);
   const mobileMenu = useRef<HTMLDetailsElement>(null);
   const focusAfterNavigation = useRef(false);
@@ -28,7 +30,6 @@ export function PortalShell({ session, items, children, mode }: {
     .sort((first, second) => second.href.length - first.href.length)[0]?.href;
   const navLabel = admin ? "Điều hướng quản trị" : "Điều hướng người chơi";
   const currentItem = items.find((item) => item.href === activeHref);
-  const operationsTheme = admin && (activeHref === "/admin" || activeHref === "/admin/activity" || activeHref === "/admin/matches" || activeHref === "/admin/finance");
   const groups = new Map<string, NavItem[]>();
   for (const item of items) {
     const group = item.group ?? navLabel;
@@ -40,16 +41,22 @@ export function PortalShell({ session, items, children, mode }: {
     else focusAfterNavigation.current = true;
   }
 
-  const mobileLink = (item: NavItem) => <Link key={item.href} href={item.href} onNavigate={() => navigate(item.href)}
+  const period = financePeriods.find(days => String(days) === search.get("days"));
+  function navHref(href: string) {
+    return admin && period && ["/admin", "/admin/activity", "/admin/finance"].includes(href)
+      ? href + "?days=" + period : href;
+  }
+
+  const mobileLink = (item: NavItem) => <Link key={item.href} href={navHref(item.href)} onNavigate={() => navigate(item.href)}
     aria-current={activeHref === item.href ? "page" : undefined} className="portal-nav-link flex min-h-11 items-center break-words text-sm">{item.label}</Link>;
-  return <div className={`admin-shell min-h-screen lg:grid lg:grid-cols-[252px_minmax(0,1fr)] ${operationsTheme ? "admin-operations-theme" : ""}`}>
+  return <div className={`admin-shell min-h-screen lg:grid lg:grid-cols-[252px_minmax(0,1fr)] ${admin ? "admin-operations-theme" : ""}`}>
     <a className="portal-skip" href="#portal-main">Đến nội dung chính</a>
     <aside className="panel sticky top-0 hidden h-dvh min-h-0 flex-col rounded-none border-y-0 border-l-0 p-4 lg:flex">
       <Brand />
       <nav className={`mt-4 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto [scrollbar-width:thin] [scrollbar-color:var(--line)_transparent] ${admin ? "admin-desktop-nav" : ""}`} aria-label={navLabel}>
         {items.map((item, index) => <div key={item.href}>
           {item.group && item.group !== items[index - 1]?.group && <p className="muted pb-1 pt-2 text-xs font-semibold uppercase tracking-wider">{item.group}</p>}
-          <Link href={item.href} onNavigate={() => navigate(item.href)}
+          <Link href={navHref(item.href)} onNavigate={() => navigate(item.href)}
           aria-current={activeHref === item.href ? "page" : undefined}
           className="portal-nav-link block">
           {item.label}
@@ -60,7 +67,7 @@ export function PortalShell({ session, items, children, mode }: {
     <div className="min-w-0">
       <header className={`admin-topbar flex min-h-16 items-center justify-between gap-4 border-b border-[var(--line)] px-4 md:px-7 ${admin ? "" : "lg:hidden"}`}>
         <div className="lg:hidden"><Brand compact /></div>
-        {admin && <div className="hidden min-w-0 lg:block"><p className="truncate text-sm font-semibold text-white">{currentItem?.label ?? "Tổng quan"}</p></div>}
+        {admin && <div className="hidden min-w-0 lg:block"><p className="truncate text-sm font-semibold text-white">{currentItem?.group ?? "Quản trị"}</p></div>}
         {admin && <div className="ml-auto min-w-0 text-right">
           <p className="break-words text-sm text-white">{session.username}</p>
           <p className="text-xs text-[var(--muted)]">{statusLabel(session.role)}</p>

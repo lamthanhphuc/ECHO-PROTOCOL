@@ -801,9 +801,13 @@ public sealed class AdminApiTests
         Assert.DoesNotContain("apikey", json);
     }
 
-    [Fact, Trait("Category", "AdminApiUnit")]
-    public async Task EconomyHistoryHttpRequiresAdminAndAuditsTheAuthenticatedActor()
+    [Theory, Trait("Category", "AdminApiUnit")]
+    [InlineData("vi-VN")]
+    [InlineData("en-US")]
+    [InlineData("")]
+    public async Task EconomyHistoryHttpRequiresAdminAndAuditsTheAuthenticatedActor(string culture)
     {
+        System.Globalization.CultureInfo.CurrentCulture = new(culture);
         await using var harness = await AdminHarness.CreateAsync();
         var admin = await harness.Db.Users.SingleAsync(user => user.Id == harness.AdminUserId);
         var player = await harness.Db.Users.FirstAsync(user => user.Role == UserRole.PLAYER);
@@ -816,9 +820,12 @@ public sealed class AdminApiTests
 
         client.DefaultRequestHeaders.Authorization = Bearer(CreateAccessToken(admin));
         Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync(path + "?action=KICK_PLAYER")).StatusCode);
+        foreach (var (easy, hard) in new[] { (.49m, 1m), (1m, 1.16m) })
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/admin/economy/rewards",
+                new { policyKey = "REWARD_V1", easyMultiplier = easy, hardMultiplier = hard, auditReason = "Invalid limit" })).StatusCode);
         var saved = await client.PostAsJsonAsync("/api/admin/economy/rewards", new
         {
-            policyKey = "REWARD_V1", win = 12, updatedByUserId = player.Id, auditReason = "HTTP audit test"
+            policyKey = "REWARD_V1", win = 12, easyMultiplier = .5m, hardMultiplier = 1.15m, updatedByUserId = player.Id, auditReason = "HTTP audit test"
         });
         saved.EnsureSuccessStatusCode();
         var audit = await client.GetFromJsonAsync<ApiResponse<AdminPagedResponse<EconomyHistoryEntry>>>(path + "?action=REWARD_SAVE");
@@ -837,9 +844,13 @@ public sealed class AdminApiTests
         Assert.Equal(nameof(UserRole.ADMIN), attribute.Roles);
     }
 
-    [Fact]
-    public async Task RewardPreviewRequiresAdminAndDoesNotWriteEvenAnAuditRow()
+    [Theory]
+    [InlineData("vi-VN")]
+    [InlineData("en-US")]
+    [InlineData("")]
+    public async Task RewardPreviewRequiresAdminAndDoesNotWriteEvenAnAuditRow(string culture)
     {
+        System.Globalization.CultureInfo.CurrentCulture = new(culture);
         await using var harness = await AdminHarness.CreateAsync();
         using var server = CreateHttpServer(harness.Db);
         using var client = server.CreateClient();
@@ -849,7 +860,7 @@ public sealed class AdminApiTests
         var admin = await harness.Db.Users.SingleAsync(user => user.Id == harness.AdminUserId);
         var player = await harness.Db.Users.SingleAsync(user => user.Role == UserRole.PLAYER);
         const string path = "/api/admin/economy/rewards/preview";
-        var request = new RewardPreviewRequest(new() { PolicyKey = "REWARD_V3" }, "Scene_A", "NORMAL",
+        var request = new RewardPreviewRequest(new() { PolicyKey = "REWARD_V3", EasyMultiplier = .5m, HardMultiplier = 1.15m }, "Scene_A", "NORMAL",
             "WIN", "STANDARD", 120, 120, 1m, 4, 2, 0, true, false);
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync(path, request)).StatusCode);
         client.DefaultRequestHeaders.Authorization = Bearer(CreateAccessToken(player));
@@ -857,6 +868,8 @@ public sealed class AdminApiTests
         client.DefaultRequestHeaders.Authorization = Bearer(CreateAccessToken(admin));
         foreach (var invalid in new[] { request with { ParticipationSeconds = 121 }, request with { Mode = "UNKNOWN" },
             request with { ObjectiveCompletion = 2 }, request with { MapId = "Salvage_SciFi" },
+            request with { Settings = new() { EasyMultiplier = .49m } },
+            request with { Settings = new() { HardMultiplier = 1.16m } },
             request with { Settings = new() { PolicyKey = "REWARD_V3", Maximum = 999 } } })
             Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(path, invalid)).StatusCode);
         var incomplete = new { request.Settings, request.Mode, request.Outcome, request.Difficulty, request.MapId, request.DurationSeconds };
@@ -892,11 +905,79 @@ public sealed class AdminApiTests
         Assert.All(examples, example => Assert.Contains(example, routes));
     }
 
-    private static TestServer CreateHttpServer(AppDbContext db) =>
+    [Fact]
+    public async Task ShopCreationRequiresExplicitPriceAndAdminEvenForFreeItems()
+    {
+        await using var harness = await AdminHarness.CreateAsync();
+        var db = harness.Db;
+        using var server = CreateHttpServer(db);
+        using var client = server.CreateClient();
+        const string path = "/api/admin/economy/items";
+        var itemId = Guid.Parse("13000000-0000-0000-0000-000000000001");
+        var listing = new { itemName = "Jammo", description = "Character", reason = "Publish approved item" };
+        var free = new { itemId, listing, price = 0, isActive = true };
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync(path, free)).StatusCode);
+        client.DefaultRequestHeaders.Authorization = Bearer(CreateAccessToken(await db.Users.FirstAsync(x => x.Role == UserRole.PLAYER)));
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(path, free)).StatusCode);
+        client.DefaultRequestHeaders.Authorization = Bearer(CreateAccessToken(await db.Users.SingleAsync(x => x.Id == harness.AdminUserId)));
+        var missingPrice = new { itemId = harness.ShopItemId, expectedPrice = 50, reason = "Review catalog price" };
+        foreach (var endpoint in new[] { "/api/admin/economy/prices", "/api/admin/economy/prices/apply" })
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(endpoint, missingPrice)).StatusCode);
+        Assert.Equal(50, await db.ShopItems.Where(x => x.ItemId == harness.ShopItemId).Select(x => x.Price).SingleAsync());
+        var missing = await client.PostAsJsonAsync(path, new { itemId, listing, isActive = true });
+        Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+        Assert.False(await db.ShopItems.AnyAsync(x => x.ItemId == itemId));
+        Assert.False(await db.AdminModerationActions.AnyAsync(x => x.TargetId == itemId));
+        (await client.PostAsJsonAsync(path, free)).EnsureSuccessStatusCode();
+        var created = await db.ShopItems.SingleAsync(x => x.ItemId == itemId);
+        Assert.Equal(0, created.Price);
+        Assert.Equal("CHARACTER", created.Category);
+        Assert.Equal(harness.AdminUserId, (await db.AdminModerationActions.SingleAsync(x => x.TargetId == itemId)).AdminUserId);
+    }
+
+    [Fact]
+    public async Task AdminSessionHttpHonorsExpiryLogoutAndLock()
+    {
+        await using var harness = await AdminHarness.CreateAsync();
+        var db = harness.Db;
+        var admin = await db.Users.SingleAsync(x => x.Id == harness.AdminUserId);
+        var jwt = Options.Create(new JwtSettings { Issuer = TestJwtIssuer, Audience = TestJwtAudience,
+            SecretKey = TestJwtSecret, ExpiryMinutes = 5, RefreshTokenExpiryDays = 1 });
+        var tokens = new JwtTokenService(jwt);
+        var auth = new AuthService(db, new BCryptPasswordHasher(), tokens, jwt);
+        using var server = CreateHttpServer(db, auth);
+        using var client = server.CreateClient();
+        var first = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        foreach (var id in new[] { first, other })
+            db.RefreshSessions.Add(new RefreshSession { Id = Guid.NewGuid(), UserId = admin.Id, FamilyId = id,
+                TokenHash = Guid.NewGuid().ToString("N"), CreatedAtUtc = DateTime.UtcNow, ExpiresAtUtc = DateTime.UtcNow.AddDays(1) });
+        await db.SaveChangesAsync();
+        const string path = "/api/admin/economy/history";
+        var current = Bearer(tokens.GenerateToken(admin, first).AccessToken);
+        var second = Bearer(tokens.GenerateToken(admin, other).AccessToken);
+        client.DefaultRequestHeaders.Authorization = Bearer(CreateAccessToken(admin));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(path)).StatusCode);
+        jwt.Value.ExpiryMinutes = -5;
+        client.DefaultRequestHeaders.Authorization = Bearer(tokens.GenerateToken(admin, first).AccessToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(path)).StatusCode);
+        client.DefaultRequestHeaders.Authorization = current;
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/api/auth/logout-current", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(path)).StatusCode);
+        client.DefaultRequestHeaders.Authorization = second;
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(path)).StatusCode);
+        admin.Status = UserStatus.LOCKED;
+        await db.SaveChangesAsync();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(path)).StatusCode);
+    }
+
+    private static TestServer CreateHttpServer(AppDbContext db, IAuthService? auth = null) =>
         new(new WebHostBuilder()
             .ConfigureServices(services =>
             {
                 services.AddLogging();
+                if (auth != null) services.AddSingleton(auth);
                 services.AddControllers()
                     .AddApplicationPart(typeof(AdminController).Assembly)
                     .AddJsonOptions(options =>
@@ -904,6 +985,11 @@ public sealed class AdminApiTests
                 services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                     .AddJwtBearer(options =>
                     {
+                        if (auth != null) options.Events = new JwtBearerEvents { OnTokenValidated = async context =>
+                        {
+                            if (!await JwtTokenService.IsSessionActiveAsync(context.Principal, db, context.HttpContext.RequestAborted))
+                                context.Fail("Session revoked");
+                        } };
                         options.TokenValidationParameters = new TokenValidationParameters
                         {
                             ValidateIssuerSigningKey = true,

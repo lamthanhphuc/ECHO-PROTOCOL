@@ -62,7 +62,7 @@ export default async function UserDetailPage({ params, searchParams }: { params:
   return <>
     <Link className="admin-link mb-5 inline-block" href={backHref}>← Người dùng</Link>
     <PageHeader title={name} description={user.username !== name ? user.username : undefined} />
-    {sections.length > 1 && <nav aria-label="Mục tài khoản" className="mb-5 flex flex-wrap gap-2">
+    {sections.length > 1 && <nav aria-label="Mục tài khoản" className="operation-tabs">
       {sections.map(([section, label]) =>
         <Link key={section} href={tabHref(section)} aria-current={tab === section ? "page" : undefined}
           className="portal-nav-link text-sm">{label}</Link>)}

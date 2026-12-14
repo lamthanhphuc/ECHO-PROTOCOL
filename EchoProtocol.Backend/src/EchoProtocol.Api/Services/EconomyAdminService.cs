@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Data;
+using System.Text.Json.Serialization;
 using EchoProtocol.Api.Common;
 using EchoProtocol.Api.Data;
 using EchoProtocol.Api.Entities;
@@ -10,7 +11,7 @@ using Npgsql;
 namespace EchoProtocol.Api.Services;
 
 public sealed record ProposeShopPrice(Guid ItemId, int ExpectedPrice,
-    [Range(0, 1000000)] int Price, [Required, StringLength(500, MinimumLength = 10)] string Reason,
+    [property: JsonRequired] [Range(0, 1000000)] int Price, [Required, StringLength(500, MinimumLength = 10)] string Reason,
     [Range(1, ProgressionCurveV3.LevelCap)] int? RequiredLevel = null, int? ExpectedRequiredLevel = null);
 
 public sealed record ChangeShopAvailability(bool IsActive, DateTimeOffset ExpectedUpdatedAtUtc,
@@ -69,9 +70,9 @@ public sealed partial class EconomyAdminService(AppDbContext db, TimeProvider cl
             });
 
         var items = await db.ShopItems.AsNoTracking().OrderBy(x => x.ItemName).ThenBy(x => x.ItemId)
-            .Select(x => new { x.ItemId, x.ItemName, x.Category, x.Price, x.RequiredLevel, x.IsActive, x.UpdatedAtUtc, x.SaleStartsAtUtc, x.SaleEndsAtUtc, x.DailyRentalLimit }).ToArrayAsync(ct);
+            .Select(x => new { x.ItemId, x.ItemName, x.Description, x.Category, x.Price, x.RequiredLevel, x.IsActive, x.UpdatedAtUtc, x.SaleStartsAtUtc, x.SaleEndsAtUtc, x.DailyRentalLimit }).ToArrayAsync(ct);
         var availabilityHistory = await db.AdminModerationActions.AsNoTracking()
-            .Where(x => x.Action == "SHOP_LIST" || x.Action == "SHOP_UNLIST" || x.Action == "SHOP_SCHEDULE" || x.Action == "SHOP_TOOL_RENTAL")
+            .Where(x => x.Action == "SHOP_CREATE" || x.Action == "SHOP_EDIT" || x.Action == "SHOP_LIST" || x.Action == "SHOP_UNLIST" || x.Action == "SHOP_SCHEDULE" || x.Action == "SHOP_TOOL_RENTAL")
             .OrderByDescending(x => x.CreatedAtUtc).Take(30).ToArrayAsync(ct);
         var proposals = await db.Set<ShopPriceProposal>().AsNoTracking().OrderBy(x => x.Status == "PENDING" ? 0 : 1)
             .ThenByDescending(x => x.ProposedAtUtc).Take(100).ToArrayAsync(ct);
@@ -98,7 +99,11 @@ public sealed partial class EconomyAdminService(AppDbContext db, TimeProvider cl
         var rewards = await db.RewardConfigurations.AsNoTracking()
             .SingleOrDefaultAsync(x => x.Id == RewardConfiguration.SharedId, ct)
             ?? new RewardConfiguration { PolicyKey = RewardPolicyV3.PolicyVersion };
-        return ServiceResult<object>.Success(new { items, proposals, availabilityHistory, saleBatches,
+        return ServiceResult<object>.Success(new { items,
+            AvailableItems = ShopCatalogSeeder.AuthoredItems.Where(def => items.All(x => x.ItemId != def.ItemId)
+                && (ShopCatalogSeeder.ParentItemId(def.ItemId) is not Guid parent || items.Any(x => x.ItemId == parent)))
+                .Select(def => new { def.ItemId, def.ItemName, def.Description, def.Category, def.Price }),
+            proposals, availabilityHistory, saleBatches,
             ToolRentalSoldToday = soldToday, ToolRentalCountLast30Days = rentalsLast30Days,
             ToolRentalStatsLast30Days = rentalStats, Rewards = rewards,
             RewardPolicy = rewards.PolicyKey, MaximumCurrencyPerMatch = rewards.Maximum,
@@ -234,7 +239,7 @@ public sealed partial class EconomyAdminService(AppDbContext db, TimeProvider cl
         if (request.Price == item.Price && (request.RequiredLevel ?? item.RequiredLevel) == item.RequiredLevel)
             return Fail("Không có thay đổi giá hoặc cấp mua.");
         if (item.Category == ShopItemCategories.TeamTool && request.RequiredLevel is > 1 &&
-            item.ItemName is not ("Core Stabilizer" or "Field Scanner"))
+            item.ItemId.ToString() is not ("12000000-0000-0000-0000-000000000006" or "12000000-0000-0000-0000-000000000001"))
             return Fail("Công cụ đội thiết yếu phải mở từ cấp 1.", ErrorCodes.ValidationError);
         var proposal = new ShopPriceProposal
         {

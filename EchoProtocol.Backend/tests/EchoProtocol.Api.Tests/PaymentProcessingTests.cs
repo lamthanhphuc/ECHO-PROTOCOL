@@ -173,6 +173,18 @@ public sealed class PaymentProcessingTests
         Assert.Equal(expected, provider.VerifyAndParseWebhook(payload.RootElement).Event!.Status);
     }
 
+    [Theory, Trait("Category", "M4PaymentProcessingUnit")]
+    [InlineData(-1, "signed-negative")]
+    [InlineData(0, "signed-zero")]
+    [InlineData(125_000, " ")]
+    public void SignedMalformedCallbackIsRejected(long amount, string reference)
+    {
+        var provider = CreatePayOSProvider(new StubHttpHandler(
+            _ => Task.FromException<HttpResponseMessage>(new NotSupportedException())));
+        using var payload = PayOSWebhook(reference, amount, "12");
+        Assert.False(provider.VerifyAndParseWebhook(payload.RootElement).IsValid);
+    }
+
     [Fact, Trait("Category", "M4PaymentProcessingUnit")]
     public void PayOSInvalidSignatureIsRejected()
     {
@@ -338,8 +350,9 @@ public sealed class PaymentProcessingTests
     [Theory, Trait("Category", "M4PaymentProcessingUnit")]
     [InlineData(124_999, "VND")]
     [InlineData(125_000, "USD")]
+    [InlineData(125_000, null)]
     public async Task SignedCallbackWithMismatchedAmountOrCurrencyDoesNotCredit(
-        long amount, string currency)
+        long amount, string? currency)
     {
         await using var harness = await Harness.CreateAsync(pending: true);
         var provider = CreatePayOSProvider(new StubHttpHandler(
@@ -669,15 +682,16 @@ public sealed class PaymentProcessingTests
 
     private static JsonDocument PayOSWebhook(
         string reference, long amount, string orderCode, bool validSignature = true,
-        string? status = null, string currency = "VND")
+        string? status = null, string? currency = "VND")
     {
         var data = new Dictionary<string, object>
         {
-            ["amount"] = amount, ["code"] = status is null ? "00" : "01", ["currency"] = currency,
+            ["amount"] = amount, ["code"] = status is null ? "00" : "01",
             ["description"] = "EP0000001", ["orderCode"] = long.Parse(orderCode),
             ["paymentLinkId"] = "link-1", ["reference"] = reference,
             ["transactionDateTime"] = "2026-09-21T15:00:00Z"
         };
+        if (currency is not null) data["currency"] = currency;
         if (status is not null) data["status"] = status;
         var signature = Sign(Canonical(data));
         if (!validSignature) signature = new string('0', 64);

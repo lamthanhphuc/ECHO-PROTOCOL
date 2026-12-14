@@ -1,5 +1,7 @@
 # EC2 operator release: verified archive 99d06438
 
+> Historical baseline. For the current Admin release use [the verified EC2 procedure](../../docs/ADMIN_RELEASE_RUNBOOK.md). The original three files omit the running application pins and the MongoDB replica set. Do not recreate services from that list.
+
 The release candidate is GitHub Actions run `40716370520`, artifact `ec2-images-99d06438cb26a3a31de9eaf3f56db02a0aa8d6c6`. It contains the Backend image for `linux/amd64`. This procedure is a **manual production gate**: a named operator must approve the maintenance window, backup evidence, migration plan, and application rollback compatibility before executing the mutation commands. Do not run it from an untrusted GitHub hosted runner or widen TCP/22.
 
 ## Read-only gate

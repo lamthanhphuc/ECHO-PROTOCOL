@@ -1,0 +1,16 @@
+# For an existing, initialized rs0. Never generate a new key for an existing volume.
+services:
+  mongodb:
+    command: ["mongod", "--wiredTigerCacheSizeGB", "0.25", "--replSet", "rs0", "--keyFile", "/etc/mongo-keyfile"]
+    environment:
+      GLIBC_TUNABLES: glibc.pthread.rseq=1
+    volumes:
+      - type: bind
+        source: ${MONGO_KEYFILE:-../secrets/mongo-rs0.key}
+        target: /etc/mongo-keyfile
+        read_only: true
+        bind:
+          create_host_path: false
+  backend:
+    environment:
+      ConnectionStrings__MongoDb: "mongodb://${MONGO_ROOT_USERNAME:?Mongo username required}:${MONGO_ROOT_PASSWORD:?Mongo password required}@mongodb:27017/?authSource=admin&replicaSet=rs0"

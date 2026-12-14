@@ -16,7 +16,7 @@ type Availability = NonNullable<EconomyData["availabilityHistory"]>[number];
 type Entry = { kind: "price"; data: Proposal } | { kind: "availability"; data: Availability };
 
 const labels: Record<string, string> = {
-  SHOP_LIST: "Mở bán", SHOP_UNLIST: "Ngừng bán", SHOP_SCHEDULE: "Đổi lịch bán", SHOP_TOOL_RENTAL: "Cập nhật gói 24 giờ",
+  SHOP_CREATE: "Thêm vật phẩm", SHOP_EDIT: "Sửa thông tin", SHOP_LIST: "Mở bán", SHOP_UNLIST: "Ngừng bán", SHOP_SCHEDULE: "Đổi lịch bán", SHOP_TOOL_RENTAL: "Cập nhật gói 24 giờ",
 };
 const itemId = (entry: Entry) => entry.kind === "price" ? entry.data.itemId : entry.data.targetId;
 const timestamp = (entry: Entry) => entry.kind === "price" ? entry.data.reviewedAtUtc ?? entry.data.proposedAtUtc : entry.data.createdAtUtc;

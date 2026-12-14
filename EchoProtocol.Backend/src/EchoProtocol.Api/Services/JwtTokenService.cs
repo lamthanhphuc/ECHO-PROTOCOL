@@ -2,7 +2,10 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
 using EchoProtocol.Api.Configurations;
+using EchoProtocol.Api.Data;
+using Microsoft.EntityFrameworkCore;
 using EchoProtocol.Api.Entities;
+using EchoProtocol.Api.Enums;
 using EchoProtocol.Api.Services.Interfaces;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
@@ -17,6 +20,24 @@ public class JwtTokenService : IJwtTokenService
     public static string AccountVersion(DateTime updatedAt) =>
         (updatedAt.Ticks / 10).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
+    public const string AdminFamilyClaim = "admin_family";
+
+    public static async Task<bool> IsSessionActiveAsync(ClaimsPrincipal? principal, AppDbContext db, CancellationToken ct)
+    {
+        if (!Guid.TryParse(principal?.FindFirstValue(ClaimTypes.NameIdentifier), out var userId)) return false;
+        var users = db.Users.AsNoTracking().Where(user => user.Id == userId && user.Status == UserStatus.ACTIVE);
+        if (principal!.IsInRole(nameof(UserRole.ADMIN)))
+        {
+            if (!Guid.TryParse(principal.FindFirstValue(AdminFamilyClaim), out var family)) return false;
+            var now = DateTime.UtcNow;
+            users = users.Where(user => user.Role == UserRole.ADMIN && db.RefreshSessions.Any(session =>
+                session.UserId == user.Id && session.FamilyId == family &&
+                session.RevokedAtUtc == null && session.ExpiresAtUtc > now));
+        }
+        var updatedAt = await users.Select(user => (DateTime?)user.UpdatedAt).SingleOrDefaultAsync(ct);
+        return updatedAt.HasValue && principal.FindFirstValue(AccountVersionClaim) == AccountVersion(updatedAt.Value);
+    }
+
     private readonly JwtSettings _settings;
 
     public JwtTokenService(IOptions<JwtSettings> settings)
@@ -24,13 +45,13 @@ public class JwtTokenService : IJwtTokenService
         _settings = settings.Value;
     }
 
-    public (string AccessToken, DateTime ExpiresAtUtc) GenerateToken(User user)
+    public (string AccessToken, DateTime ExpiresAtUtc) GenerateToken(User user, Guid? familyId = null)
     {
         var expiresAtUtc = DateTime.UtcNow.AddMinutes(_settings.ExpiryMinutes);
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_settings.SecretKey));
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
 
-        var claims = new[]
+        var claims = new List<Claim>
         {
             new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
             new Claim(AccountVersionClaim, AccountVersion(user.UpdatedAt)),
@@ -38,6 +59,9 @@ public class JwtTokenService : IJwtTokenService
             new Claim(ClaimTypes.Role, user.Role.ToString()),
             new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
         };
+
+        if (user.Role == UserRole.ADMIN && familyId.HasValue)
+            claims.Add(new Claim(AdminFamilyClaim, familyId.Value.ToString()));
 
         var token = new JwtSecurityToken(
             issuer: _settings.Issuer,

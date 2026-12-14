@@ -95,7 +95,7 @@ export default async function RemoteFixedPage({ searchParams }: { searchParams: 
       <PageHeader title="Cấu hình trận" />
       <Link className="button" href={path + queryString({ mapId: tab === "defaults" ? selectedMap : mapId, difficulty, gameVersion, create: 1 })}>Tạo cấu hình</Link>
     </div>
-    <nav aria-label="Mục cấu hình trận" className="flex flex-wrap gap-2">
+    <nav aria-label="Mục cấu hình trận" className="operation-tabs">
       {configurationTabs.map(([key, label]) => <Link key={key} className="portal-nav-link text-sm"
         aria-current={tab === key ? "page" : undefined}
         href={path + queryString({ tab: key === "current" ? undefined : key, mapId,

@@ -135,6 +135,14 @@ const paidHoldingId = "16000000-0000-0000-0000-000000000007";
 const transactionAccount = { userId: opsPlayerId, username: "host-qa", displayName: "Host QA" };
 const purchaseRow = { ...transactionAccount, purchaseId, shopItemId: outfitId, shopItemName: "Limited Coat",
   category: "CHARACTER_OUTFIT", status: "COMPLETED", walletTransactionId: purchaseReceiptId, priceAtPurchase: 50, createdAtUtc: opsTime };
+const template = { itemId: "13000000-0000-0000-0000-000000000001", itemName: "Jammo", description: "Expedition unit", category: "CHARACTER", price: 600 };
+const purchases = [
+  { ...purchaseRow, purchaseId: "16000000-0000-0000-0000-000000000008", shopItemId: itemId,
+    shopItemName: item.name, category: item.category, expiresAtUtc: "2026-12-09T10:00:00Z", walletTransactionId: "16000000-0000-0000-0000-000000000009" },
+  purchaseRow,
+  { ...purchaseRow, purchaseId: "16000000-0000-0000-0000-000000000010", shopItemId: "12000000-0000-0000-0000-000000000002",
+    shopItemName: "Noise Maker", category: "TEAM_TOOL", priceAtPurchase: 0, walletTransactionId: "16000000-0000-0000-0000-000000000011" },
+];
 const creditRow = { ...transactionAccount, transactionId: creditId, type: "PAYMENT_FULFILLMENT",
   amount: 100, balanceBefore: 10, balanceAfter: 110, reference: orderId, description: "WALLET_COIN_100", createdAtUtc: opsTime };
 const paymentOrder = () => ({ ...transactionAccount, paymentOrderId: orderId,
@@ -174,34 +182,49 @@ createServer(async (request, response) => {
   for await (const part of request) body += part;
   const input = body ? JSON.parse(body) : {};
   let data = null, status = 200, errorCode = null;
-  if (admin && path === `/api/admin/shop/items/${itemId}/image` && request.method === "POST") {
+  if (admin && path === "/api/auth/logout-current" && request.method === "POST") {
+    if (ops) ops.writes.push({ path });
+    if (auditRead?.path === path) status = auditRead.status;
+    data = true;
+  } else if (admin && path === `/api/admin/shop/items/${itemId}/image` && request.method === "POST") {
     imageOverride = input.image ?? null;
     data = { saved: true };
   } else if (path === `/api/shop/items/${itemId}/image` && imageOverride) {
     data = { image: imageOverride };
+  } else if (admin && request.method === "GET" && ops?.reports?.[path] && auditRead?.path !== path) {
+    data = ops.reports[path];
+    if (path.endsWith("/quality")) {
+      ops.qualityQuery = Object.fromEntries(url.searchParams);
+      const { version, build } = ops.qualityQuery;
+      const builds = data.builds.filter(row => (!version || row.version === version) && (!build || row.buildId === build));
+      if (builds.length !== data.builds.length) data = { ...data, builds, players: builds[0]?.players ?? 0, pingP95: builds[0]?.pingP95 };
+    }
   } else if ((admin || reconciliationAdmin) && path === "/api/admin/finance" && auditRead?.path !== path) {
     const days = Number(url.searchParams.get("days")) || 30;
+    const fromUtc = new Date(Date.UTC(2026, 11, 10 - days, -7)).toISOString().replace(".000Z", "Z");
+    const toUtc = "2026-12-09T00:00:00Z";
+    const rows = purchases.filter(row => row.createdAtUtc >= fromUtc && row.createdAtUtc <= toUtc &&
+      (!url.searchParams.has("userId") || url.searchParams.get("userId") === row.userId));
     const empty = days === 1;
+    const spending = rows.map(row => ({ itemId: row.shopItemId, name: row.shopItemName, category: row.category,
+      creditsSpent: row.priceAtPurchase, purchases: 1 }));
+    const creditsSpent = rows.reduce((sum, row) => sum + row.priceAtPurchase, 0);
     data = {
-      fromUtc: new Date(Date.UTC(2026, 11, 10 - days, -7)).toISOString().replace(".000Z", "Z"),
-      toUtc: "2026-12-09T00:00:00Z",
+      fromUtc, toUtc,
       paidTotals: [{ currency: "VND", orders: 2, amount: 50000, payers: 2 }],
-      creditsAdded: 500, creditsSpent: 50, purchaseCount: 1,
-      topItems: [{ itemId, name: item.name, category: "TEAM_TOOL", creditsSpent: 50, purchases: 1 }],
+      creditsAdded: 500, creditsSpent, purchaseCount: rows.length,
+      topItems: spending,
       awaitingCreditsCount: 1, awaitingCredits: [{ paymentOrderId: orderId, username: "Player QA", userId: opsPlayerId,
         currency: "VND", amount: 30000, paidAtUtc: opsTime }],
-      withoutPurchaseCount: 1, withoutPurchase: [{ userId: opsPlayerId, username: "Player QA",
-        creditsAdded: 500, balance: 575, lastTopUp: opsTime }],
+      withoutPurchaseCount: 1, withoutPurchase: [{ userId: opsGuestId, username: "Other QA",
+        creditsAdded: 500, balance: 500, lastTopUp: opsTime }],
     };
     if (empty) Object.assign(data, { paidTotals: [], creditsAdded: 0,
       creditsSpent: 0, purchaseCount: 0, topItems: [], awaitingCreditsCount: 0, awaitingCredits: [],
       withoutPurchaseCount: 0, withoutPurchase: [] });
     if (url.searchParams.get("details") === "true") {
-      data.rentalCreditsSpent = empty ? 0 : 50;
-      data.itemSpending = empty ? [] : [...data.topItems, {
-        itemId: outfitId, name: "Limited Coat", category: "CHARACTER_OUTFIT", creditsSpent: 0, purchases: 1,
-      }];
-      if (!empty) data.purchaseCount = 2;
+      data.rentalCreditsSpent = rows.filter(row => row.expiresAtUtc && row.category === "TEAM_TOOL").reduce((sum, row) => sum + row.priceAtPurchase, 0);
+      data.itemSpending = spending;
     }
     if (url.searchParams.get("details") === "true") data.detail = {
       paymentStatuses: empty ? [] : [{ status: "PAID", orders: 1 }, { status: "FULFILLED", orders: 1 },
@@ -211,9 +234,9 @@ createServer(async (request, response) => {
         { day: "2026-12-08", type: "PAYMENT_FULFILLMENT", inflow: 500, outflow: 0 },
         { day: "2026-12-08", type: "MATCH_REWARD", inflow: 100, outflow: 0 },
         { day: "2026-12-08", type: "EVENT_GIFT", inflow: 25, outflow: 0 },
-        { day: "2026-12-08", type: "PURCHASE", inflow: 0, outflow: 50 },
+        { day: "2026-12-08", type: "PURCHASE", inflow: 0, outflow: creditsSpent },
       ],
-      walletBalance: 575,
+      walletBalance: 525,
       creditPostingTime: empty ? { samples: 0, averageSeconds: null } : { samples: 2, averageSeconds: 85 },
       paymentSuccess: empty ? { successful: 0, resolved: 0 } : { successful: 2, resolved: 3 },
       topUpActivity: empty ? { firstTime: 0, repeat: 0, firstTopUpTime: { samples: 0, averageSeconds: null },
@@ -242,7 +265,7 @@ createServer(async (request, response) => {
     data = opsRoom();
   } else if (path === "/__operations") {
     if (request.method === "POST") ops = { closed: input.naturalClose ? "ROOM_LEASE_EXPIRED" : null, naturalClose: !!input.naturalClose,
-      inProgress: !!input.inProgress, locked: !!input.locked, records: [], writes: [], grants: [],
+      inProgress: !!input.inProgress, locked: !!input.locked, records: [], writes: [], grants: [], reports: input.reports,
       userMatrix: !!input.userMatrix, username: input.username, balance: 100, creditReceipts: {}, loseCreditResponse: !!input.loseCreditResponse, ownsItem: false,
       duplicateRooms: !!input.duplicateRooms, salvage: !!input.salvage, profileIssues: !!input.profileIssues, dashboardUnavailable: !!input.dashboardUnavailable,
       expiredMatch: !!input.expiredMatch, expiredRoom: !!input.expiredRoom, legacyMetadata: !!input.legacyMetadata,
@@ -257,7 +280,7 @@ createServer(async (request, response) => {
       for (const config of fixedConfigs) config.isActive = config.hasBeenActivated;
     }
     data = fixedChanges;
-  } else if (admin && !ops && path === "/api/admin/match-content") {
+  } else if (admin && path === "/api/admin/match-content") {
     data = { entries: [{ map: "SciFi", mode: "EXPEDITION" }, { map: "Scene_A", mode: "EXPEDITION" },
       { map: "Scene_B", mode: "PURGE" }], difficulties: ["EASY", "NORMAL", "HARD"], gameVersions: ["0.1.1", "0.1.2"] };
   } else if (admin && path === "/api/admin/remote-fixed/status") {
@@ -303,7 +326,9 @@ createServer(async (request, response) => {
         noiseMin: 0, noiseMax: 100, toolUsageMax: 15, noiseTypes: ["SPRINT"], objectiveTimeMin: 30,
         objectiveTimeMax: 900, historyMatches: 5, historyOpportunities: 20, historyMaxAgeDays: 30, historyHalfLifeDays: 7 } };
   } else if (admin && path === "/api/admin/balance-analytics") {
-    data = { total: 2, limit: 100, truncated: false, qualification: "INSUFFICIENT_SAMPLE", fixedMatches: 1, adaptiveMatches: 1,
+    const observedAtUtc = "2026-12-08T17:01:00Z";
+    const fromUtc = new Date(Date.parse(observedAtUtc) - Number(url.searchParams.get("days") || 30) * 86400000).toISOString();
+    data = { fromUtc, observedAtUtc, testOnly: url.searchParams.get("testOnly") === "true", total: 2, limit: 1000, truncated: false, qualification: "INSUFFICIENT_SAMPLE", fixedMatches: 1, adaptiveMatches: 1,
       cohorts: [{ group: "FIXED", matches: 1, wins: 1, averageSeconds: 600, players: 2, survivors: 2, recentMatchIds: [opsMatchId] },
         { group: "ADAPTIVE_HOLD", matches: 1, wins: 0, averageSeconds: 800, players: 2, survivors: 0, recentMatchIds: [] }],
       reasons: [{ reason: "HOLD_SAFE_WINDOW_CLOSED", matches: 1 }], approved: 0, applied: 0, clientObserved: 0, failedEffect: 0 };
@@ -354,23 +379,25 @@ createServer(async (request, response) => {
       walletTransaction: reconciliation.fulfilled ? creditRow : null };
   } else if (reconciliationAdmin && reconciliation && path === "/api/admin/wallet-transactions/" + creditId) {
     data = { entry: { ...creditRow, id: creditId, referenceId: orderId, purchase: null }, payment: paymentOrder() };
-  } else if (reconciliationAdmin && reconciliation && path === "/api/admin/wallet-transactions/" + purchaseReceiptId) {
-    data = { entry: { id: purchaseReceiptId, userId: opsPlayerId, type: "PURCHASE", amount: -50, balanceBefore: 110, balanceAfter: 60,
-      referenceId: purchaseId, createdAtUtc: opsTime, purchase: { ...purchaseRow, itemName: purchaseRow.shopItemName } } };
-  } else if (reconciliationAdmin && reconciliation && ["/api/admin/payments", "/api/admin/wallet-transactions", "/api/admin/purchases"].includes(path)) {
-    reconciliation.searches[path] = Object.fromEntries(url.searchParams);
+  } else if ((admin || reconciliationAdmin) && purchases.some(row => path === "/api/admin/wallet-transactions/" + row.walletTransactionId)) {
+    const row = purchases.find(row => path.endsWith(row.walletTransactionId));
+    data = { entry: { id: row.walletTransactionId, userId: row.userId, type: "PURCHASE", amount: -row.priceAtPurchase,
+      balanceBefore: 110, balanceAfter: 110 - row.priceAtPurchase,
+      referenceId: row.purchaseId, createdAtUtc: row.createdAtUtc, purchase: { ...row, itemName: row.shopItemName } } };
+  } else if ((admin && ops && path === "/api/admin/purchases") ||
+      (reconciliationAdmin && reconciliation && ["/api/admin/payments", "/api/admin/wallet-transactions", "/api/admin/purchases"].includes(path))) {
+    if (reconciliationAdmin) reconciliation.searches[path] = Object.fromEntries(url.searchParams);
     const filters = url.searchParams;
     const exact = (key, value) => !filters.has(key) || filters.get(key) === value;
     const range = (min, max, value, convert = Number) =>
       (!filters.has(min) || value >= convert(filters.get(min))) && (!filters.has(max) || value <= convert(filters.get(max)));
     const includes = (key, value) => !filters.has(key) || value.toLowerCase().includes(filters.get(key).toLowerCase());
-    const payment = paymentOrder();
     const rows = path.endsWith("/payments")
-      ? [payment].filter(row => exact("paymentOrderId", row.paymentOrderId) && exact("provider", row.provider)
+      ? [paymentOrder()].filter(row => exact("paymentOrderId", row.paymentOrderId) && exact("provider", row.provider)
         && exact("providerTransactionId", row.providerTransactionId) && exact("productReference", row.productReference)
         && exact("status", row.status) && range("minAmount", "maxAmount", row.amount))
       : path.endsWith("/purchases")
-        ? [purchaseRow].filter(row => exact("shopItemId", row.shopItemId) && exact("category", row.category)
+        ? purchases.filter(row => exact("shopItemId", row.shopItemId) && exact("category", row.category)
           && includes("itemName", row.shopItemName) && range("minPrice", "maxPrice", row.priceAtPurchase))
         : [creditRow, ...(reconciliation.includeZero ? [{ ...creditRow, transactionId: "zero-fixture", type: "MATCH_REWARD",
           amount: 0, balanceBefore: 110, balanceAfter: 110, description: "" }] : [])].filter(row =>
@@ -412,7 +439,6 @@ createServer(async (request, response) => {
     data = (ops.duplicateRooms ? [opsRoom(), opsOldRoom()] : [opsRoom()])
       .filter(room => (!code || room.fusionSessionName.includes(code)) && (url.searchParams.get("activeOnly") !== "true" || !room.closedAtUtc && !ops.expiredRoom));
   }
-  else if (admin && ops && path === "/api/admin/match-content") data = { entries: [{ map: "SciFi", mode: "EXPEDITION" }], difficulties: ["NORMAL"] };
   else if (admin && ops && path === "/api/admin/matches/logs") {
     const filters = url.searchParams;
     ops.matchFilters = Object.fromEntries(filters);
@@ -474,7 +500,7 @@ createServer(async (request, response) => {
     data = { holdings: ops.ownsItem ? [{ ...fixtureItem, source: "ADMIN_GRANT", acquiredAtUtc: opsTime }] : [],
       catalog: [fixtureItem], history: [] };
   }
-  else if (admin && ops && (path === "/api/admin/payments" || path === "/api/admin/purchases")) {
+  else if (admin && ops && ["/api/admin/payments", "/api/admin/wallet-transactions"].includes(path)) {
     if (path.endsWith("/payments") && ops.paymentsUnavailable) {
       response.writeHead(503, { "Content-Type": "application/json" });
       return response.end(JSON.stringify({ success: false, message: "Internal fixture diagnostic" }));
@@ -663,8 +689,20 @@ createServer(async (request, response) => {
       ? { confirmedOnly: 0, reportedErrorOnly: 0, confirmedAndReportedError: 0 }
       : { confirmedOnly: 2, reportedErrorOnly: 1, confirmedAndReportedError: 1 },
   };
+  else if (admin && ops && path === "/api/admin/economy/items" && request.method === "POST") {
+    ops.listing = { ...template, itemName: input.listing.itemName, description: input.listing.description, price: input.price,
+      isActive: input.isActive, requiredLevel: 3, updatedAtUtc: opsTime };
+    data = { itemId: template.itemId };
+  } else if (admin && ops?.listing && path === "/api/admin/economy/items/" + template.itemId + "/details") {
+    Object.assign(ops.listing, { itemName: input.listing.itemName, description: input.listing.description });
+    data = { itemId: template.itemId };
+  } else if (admin && ops?.listing && path === "/api/admin/economy/items/" + template.itemId + "/availability") {
+    ops.listing.isActive = input.isActive;
+    data = { itemId: template.itemId };
+  }
   else if (admin && path === "/api/admin/economy") data = {
-    items: [{ itemId: outfitId, itemName: "Limited Coat", category: "CHARACTER_OUTFIT", price: 50, requiredLevel: 1,
+    availableItems: ops?.listing ? [] : [template],
+    items: [...(ops?.listing ? [ops.listing] : []), { itemId: outfitId, itemName: "Limited Coat", category: "CHARACTER_OUTFIT", price: 50, requiredLevel: 1,
       isActive: true, updatedAtUtc: "2026-12-01T00:00:00Z" },
       { ...item, itemName: item.name, price: toolPrice, requiredLevel: toolLevel, isActive: true, updatedAtUtc: toolUpdatedAt, dailyRentalLimit: rentalLimit },
       ...(includeCatalogImages ? [

@@ -379,37 +379,12 @@ public static class ShopCatalogSeeder
                     out var item))
             {
                 db.ShopItems.Add(
-                    new ShopItem
-                    {
-                        ItemId = definition.ItemId,
-                        ItemName = definition.ItemName,
-                        Category = definition.Category,
-                        Price = definition.Price,
-                        DailyRentalLimit = definition.Category == "TEAM_TOOL"
-                            ? (definition.ItemName == "Field Scanner" ? 20 : 30) : null,
-                        RequiredLevel = definition.ItemName switch
-                        {
-                            "Jammo" => 3, "Nightmare" => 4, "Usurper" => 5, "Cursed Priest" => 6,
-                            "Terror Bringer" => 8, "Mercenary" => 10, "Soul Eater" => 12,
-                            "Core Stabilizer" => 4, "Field Scanner" => 6, _ => 1
-                        },
-                        Description = definition.Description,
-                        AssetReference = definition.AssetReference,
-                        IsActive = true,
-                        CreatedAtUtc = now,
-                        UpdatedAtUtc = now
-                    });
+                    NewItem(definition, now));
 
                 continue;
             }
 
             var changed = false;
-
-            if (item.ItemName != definition.ItemName)
-            {
-                item.ItemName = definition.ItemName;
-                changed = true;
-            }
 
             if (item.Category != definition.Category)
             {
@@ -417,12 +392,6 @@ public static class ShopCatalogSeeder
                 changed = true;
             }
 
-
-            if (item.Description != definition.Description)
-            {
-                item.Description = definition.Description;
-                changed = true;
-            }
 
             if (item.AssetReference != definition.AssetReference)
             {
@@ -491,7 +460,31 @@ public static class ShopCatalogSeeder
             legacyItems.Count);
     }
 
-    private sealed record ShopSeedDefinition(
+    internal static IEnumerable<ShopSeedDefinition> AuthoredItems => ProductionCatalog.Concat(PetCatalog);
+
+    internal static ShopItem NewItem(ShopSeedDefinition definition, DateTime now) =>
+        new ShopItem
+        {
+            ItemId = definition.ItemId,
+            ItemName = definition.ItemName,
+            Category = definition.Category,
+            Price = definition.Price,
+            DailyRentalLimit = definition.Category == "TEAM_TOOL"
+                ? (definition.ItemName == "Field Scanner" ? 20 : 30) : null,
+            RequiredLevel = definition.ItemName switch
+            {
+                "Jammo" => 3, "Nightmare" => 4, "Usurper" => 5, "Cursed Priest" => 6,
+                "Terror Bringer" => 8, "Mercenary" => 10, "Soul Eater" => 12,
+                "Core Stabilizer" => 4, "Field Scanner" => 6, _ => 1
+            },
+            Description = definition.Description,
+            AssetReference = definition.AssetReference,
+            IsActive = true,
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now
+        };
+
+    internal sealed record ShopSeedDefinition(
         Guid ItemId,
         string ItemName,
         string Category,

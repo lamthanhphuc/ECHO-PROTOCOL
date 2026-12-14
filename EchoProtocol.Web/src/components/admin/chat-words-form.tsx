@@ -77,8 +77,8 @@ export function ChatWordsForm({ initialWords, updatedAtUtc }: { initialWords: st
     }
   }
 
-  return <div className="max-w-4xl space-y-6">
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-700 pb-4">
+  return <div className="space-y-4">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] pb-4">
       <div>
         <h2 className="text-lg font-semibold text-white">Danh sách đang chặn</h2>
         <p className="mt-1 text-sm text-zinc-300">{savedWords.length}/256 mục đang chặn trong phòng chờ và trận đấu</p>
@@ -93,10 +93,10 @@ export function ChatWordsForm({ initialWords, updatedAtUtc }: { initialWords: st
       <div className="flex flex-col gap-2 sm:flex-row">
         <input id="new-chat-word" value={newWord} onChange={(event) => setNewWord(event.target.value)}
           maxLength={50} disabled={saving} placeholder="Ví dụ: cụm từ cần chặn"
-          className="min-w-0 flex-1 rounded border border-zinc-600 bg-zinc-950 px-3 py-2 text-zinc-100 placeholder:text-zinc-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-500" />
+          className="input min-w-0 flex-1" />
         <button type="submit" disabled={saving || !newWord.trim().normalize("NFC")} className="button button-secondary">Thêm vào danh sách</button>
       </div>
-      <p className="text-xs text-zinc-300">Mỗi mục tối đa 50 ký tự. Áp dụng cho cả chữ hoa và chữ thường.</p>
+      <p className="text-xs text-zinc-300">Tối đa 50 ký tự, không phân biệt hoa thường.</p>
     </form>
 
     <div className="space-y-3">
@@ -104,7 +104,7 @@ export function ChatWordsForm({ initialWords, updatedAtUtc }: { initialWords: st
         <div className="min-w-0 flex-1 sm:max-w-sm">
           <label htmlFor="search-chat-word" className="mb-1 block text-sm font-medium text-white">Tìm trong danh sách</label>
           <input id="search-chat-word" value={query} onChange={(event) => setQuery(event.target.value)}
-            placeholder="Nhập từ cần tìm" className="w-full rounded border border-zinc-600 bg-zinc-950 px-3 py-2 text-zinc-100 placeholder:text-zinc-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-500" />
+            placeholder="Nhập từ cần tìm" className="input" />
         </div>
         <p className="text-sm text-zinc-300">Hiển thị {visibleWords.length}/{words.length} mục</p>
       </div>

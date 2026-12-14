@@ -262,6 +262,14 @@ public sealed class AdminController(
     public Task<IActionResult> EndSaleBatch(Guid id, EndShopSaleBatch request, [FromServices] EconomyAdminService economy, CancellationToken ct) =>
         WithAdmin(admin => economy.EndSaleBatchAsync(admin, id, request, ct), ct);
 
+    [HttpPost("economy/items")]
+    public Task<IActionResult> CreateShopItem(CreateShopListing request, [FromServices] EconomyAdminService economy, CancellationToken ct) =>
+        WithAdmin(id => economy.CreateItemAsync(id, request, ct), ct);
+
+    [HttpPost("economy/items/{itemId:guid}/details")]
+    public Task<IActionResult> EditShopItem(Guid itemId, EditShopListing request, [FromServices] EconomyAdminService economy, CancellationToken ct) =>
+        WithAdmin(id => economy.EditItemAsync(id, itemId, request, ct), ct);
+
     [HttpPost("economy/items/{itemId:guid}/availability")]
     public Task<IActionResult> ChangeShopAvailability(Guid itemId, ChangeShopAvailability request,
         [FromServices] EconomyAdminService economy, CancellationToken ct) =>

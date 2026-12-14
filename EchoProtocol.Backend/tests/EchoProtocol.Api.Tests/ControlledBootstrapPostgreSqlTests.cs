@@ -35,6 +35,8 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         await using var verify = scope.CreateDbContext();
         var count = await verify.ShopItems.CountAsync();
         var scanner = await verify.ShopItems.SingleAsync(x => x.ItemName == "Field Scanner");
+        scanner.ItemName = "Scanner QA";
+        scanner.Description = "Updated description";
         scanner.Price = 123;
         scanner.RequiredLevel = 5;
         scanner.IsActive = false;
@@ -45,12 +47,44 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
 
         await Bootstrap();
         await verify.Entry(scanner).ReloadAsync();
+        Assert.Equal(("Scanner QA", "Updated description"), (scanner.ItemName, scanner.Description));
         Assert.Equal((123, 5, false), (scanner.Price, scanner.RequiredLevel, scanner.IsActive));
         Assert.Equal(count, await verify.ShopItems.CountAsync());
         var unchanged = await verify.AEDV02SceneContents.AsNoTracking().SingleAsync();
         Assert.Equal(registration.RegisteredAtUtc, unchanged.RegisteredAtUtc);
         Assert.Equal(registration.Fingerprint, unchanged.Fingerprint);
         Assert.Equal(profilePolicy.Version, (await verify.ProfileTuningVersions.AsNoTracking().SingleAsync()).Version);
+    }
+
+    [Fact, Trait("Category", "ControlledBootstrapPostgreSql")]
+    public async Task AdminLogoutIsVisibleAcrossApiInstances()
+    {
+        await using var scope = await PostgresScope.CreateAsync();
+        await using var db = scope.CreateDbContext();
+        var seed = new AdminSeedSettings { Username = "session-admin", Email = "session@echo.invalid",
+            Password = Guid.NewGuid().ToString("N") };
+        var hasher = new BCryptPasswordHasher();
+        await DbInitializer.InitializeAsync(db, Options.Create(seed), hasher, NullLogger.Instance);
+        var settings = Options.Create(new JwtSettings
+        {
+            Issuer = "test", Audience = "test", SecretKey = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)),
+            ExpiryMinutes = 60, RefreshTokenExpiryDays = 14
+        });
+        var auth = new AuthService(db, hasher, new JwtTokenService(settings), settings);
+        async Task<System.Security.Claims.ClaimsPrincipal> Login()
+        {
+            var login = await auth.LoginAsync(new() { Username = seed.Username, Password = seed.Password });
+            Assert.True(login.IsSuccess);
+            var token = new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler().ReadJwtToken(login.Data!.AccessToken);
+            return new(new System.Security.Claims.ClaimsIdentity(token.Claims, "Bearer"));
+        }
+        var first = await Login();
+        var second = await Login();
+        await using var reader = scope.CreateDbContext();
+        Assert.True(await JwtTokenService.IsSessionActiveAsync(first, reader, default));
+        await auth.LogoutAdminAsync(Guid.Parse(first.FindFirst(JwtTokenService.AdminFamilyClaim)!.Value), default);
+        Assert.False(await JwtTokenService.IsSessionActiveAsync(first, reader, default));
+        Assert.True(await JwtTokenService.IsSessionActiveAsync(second, reader, default));
     }
 
     [Fact, Trait("Category", "ControlledBootstrapPostgreSql")]

@@ -111,10 +111,11 @@ export function TransactionTable({ columns, label, children, empty, filters, adv
     </div>
     <div className="table-wrap rounded-lg">
       <table aria-label={label} className="transaction-table">
+        {empty && <caption className="caption-bottom p-3"><EmptyState title={empty} /></caption>}
         <thead><tr>{columns.map(column => <th key={column.label} scope="col" className={column.mobileHidden ? "hidden lg:table-cell" : undefined}>
           {trigger(column)}
         </th>)}</tr></thead>
-        <tbody>{empty ? <tr><td colSpan={columns.length}><EmptyState title={empty} /></td></tr> : children}</tbody>
+        <tbody>{!empty && children}</tbody>
       </table>
     </div>
   </>;

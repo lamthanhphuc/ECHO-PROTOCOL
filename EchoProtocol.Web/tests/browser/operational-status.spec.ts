@@ -194,9 +194,10 @@ test("admin distinguishes closing, confirmation and technical evidence", async (
   await request.post(fixture + "/__operations");
   await signIn(context, "ADMIN");
   await page.goto("/admin");
-  await expect(page.getByText("Người chơi có hoạt động gần đây")).toBeVisible();
-  await expect(page.getByText("Đang mở", { exact: true })).toBeVisible();
-  await page.goto("/admin/matches");
+  await expect(page.getByText("Người hoạt động gần đây (ước tính)")).toBeVisible();
+  await page.getByRole("link", { name: /Phòng đang mở/ }).click();
+  await expect(page).toHaveURL(/activeOnly=true/);
+  await expect(page.getByText("Đang mở", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Kết nối Photon", { exact: true })).toBeHidden();
   await page.getByRole("link", { name: "room-qa", exact: true }).click();
   await expect(page).toHaveURL(new RegExp("/admin/rooms/" + room));
@@ -248,7 +249,7 @@ test("dashboard keeps room and match data when payments are unavailable", async 
   await expect(finance.getByRole("heading", { level: 3 })).toHaveCount(2);
   await expect(finance.getByText("Tiền nạp đã xác nhận", { exact: true }).locator("..")).toContainText(/50[. ]000/);
   await expect(finance.getByText("Credits đã cộng từ nạp").locator("..")).toContainText("500");
-  await expect(finance.getByText("Credits đã chi mua vật phẩm").locator("..")).toContainText("50 Credits");
+  await expect(finance.getByText("Credits đã chi mua vật phẩm").locator("..")).toContainText("100 Credits");
   await expect(finance.getByText("Vật phẩm bán chạy nhất").locator("..")).toContainText("Field Scanner");
   await expect(finance.getByText("Người chơi đã nạp, chưa mua")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Hoạt động trong game" })).toBeVisible();
@@ -258,7 +259,7 @@ test("dashboard keeps room and match data when payments are unavailable", async 
     ["Giao dịch cần kiểm tra", "/admin/payments", "status", "PAID"],
     ["Chi tiết mua vật phẩm", "/admin/purchases", "", ""],
   ]) {
-    const href = await finance.getByRole("link", { name: new RegExp(label) }).getAttribute("href");
+    const href = await page.getByRole("link", { name: new RegExp(label) }).getAttribute("href");
     const target = new URL(href!, origin);
     expect(target.pathname).toBe(route);
     expect(target.searchParams.get("fromUtc")).toBe("2026-11-09T17:00:00Z");
@@ -279,7 +280,8 @@ test("dashboard keeps room and match data when payments are unavailable", async 
   await request.post(fixture + "/__audit-read", { data: { path: "/api/admin/finance", status: 503 } });
   try {
     await page.getByRole("button", { name: "Làm mới" }).click();
-    await expect(finance.getByRole("status")).toHaveText("Chưa tải được số liệu nạp và chi tiêu.");
+    await expect(finance.getByRole("status")).toHaveText("Chưa tải được dữ liệu");
+    await expect(page.getByText("Thiếu số liệu thanh toán")).toBeVisible();
     await expect(page.getByRole("link", { name: /Trận đang diễn ra/ })).toContainText("1");
     await expect(page.getByRole("heading", { name: "Hoạt động trong game" })).toBeVisible();
   } finally {
@@ -368,7 +370,8 @@ test("Salvage filters and profile issues link to an independent match detail", a
   await expect(page).toHaveURL(url => url.searchParams.get("maps") === "Salvage_SciFi");
   await expect(page.getByRole("table", { name: "Trận đấu" }).getByText("Thắng", { exact: true })).toBeVisible();
   await page.goto("/admin");
-  await expect(page.getByRole("heading", { name: "Phòng gần đây" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Phòng đang mở/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Phòng gần đây" })).toHaveCount(0);
   await expect(page.locator('a[href*="/profile-jobs"]')).toHaveCount(0);
   await page.goto("/admin/matches?tab=matches");
   await page.getByRole("link", { name: "Hồ sơ AI cần kiểm tra", exact: true }).click();
@@ -524,7 +527,7 @@ test("mobile admin keeps match filters on back and shows members before technica
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/admin");
   await expect(page.getByRole("link", { name: /Phòng đang mở/ })).toHaveAttribute("href", "/admin/matches?tab=rooms&activeOnly=true");
-  await expect(page.getByRole("link", { name: /Người chơi có hoạt động gần đây/ })).toHaveAttribute("href", "/admin/users?onlineEstimateOnly=true");
+  await expect(page.getByRole("link", { name: /Người hoạt động gần đây \(ước tính\)/ })).toHaveAttribute("href", "/admin/users?onlineEstimateOnly=true");
   await expect(page.getByText("Đi đến công việc")).toHaveCount(0);
   await page.goto("/admin/matches?tab=matches");
   await page.getByLabel("Mã trận hoặc mã phòng").fill("room-qa");

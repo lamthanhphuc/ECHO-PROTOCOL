@@ -75,6 +75,16 @@ public class AuthController : ControllerBase
         }
     }
 
+    [Authorize(Roles = "ADMIN")]
+    [HttpPost("logout-current")]
+    public async Task<IActionResult> LogoutCurrent(CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(JwtTokenService.AdminFamilyClaim), out var familyId))
+            return Unauthorized();
+        await _authService.LogoutAdminAsync(familyId, cancellationToken);
+        return Ok(ApiResponse<bool>.Ok(true, "Logged out"));
+    }
+
     [AllowAnonymous]
     [HttpPost("refresh")]
     public async Task<ActionResult<ApiResponse<AuthResponse>>> Refresh(
