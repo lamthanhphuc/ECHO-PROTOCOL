@@ -354,7 +354,7 @@ public sealed class AuthRefreshTokenTests
         Assert.True(await Active(first));
         Assert.True(await Active(rotated));
         var family = Guid.Parse(Principal(first).FindFirst(JwtTokenService.AdminFamilyClaim)!.Value);
-        await harness.Service.LogoutAdminAsync(family, default);
+        await harness.Service.LogoutCurrentAsync(family, default);
         Assert.False(await Active(first));
         Assert.False(await Active(rotated));
         Assert.True(await Active(second));

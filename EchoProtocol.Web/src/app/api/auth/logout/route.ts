@@ -7,7 +7,7 @@ import { getAccessToken, getSession, sessionCookieName } from "@/lib/auth/sessio
 export async function POST(request: Request): Promise<NextResponse> {
   if (!sameOrigin(request)) return NextResponse.json({ success: false, errorCode: "FORBIDDEN" }, { status: 403 });
   let location = "/login";
-  if ((await getSession())?.role === "ADMIN") {
+  if (await getSession()) {
     try {
       await backendRequest("/api/auth/logout-current", { method: "POST", token: await getAccessToken(), timeoutMs: 4000 });
     } catch (error) {

@@ -22,15 +22,24 @@ public class JwtTokenService : IJwtTokenService
 
     public const string AdminFamilyClaim = "admin_family";
 
+    public const string PlayerFamilyClaim = "player_family";
+
+    public static string? SessionFamily(ClaimsPrincipal principal) =>
+        principal.FindFirstValue(principal.IsInRole(nameof(UserRole.ADMIN)) ? AdminFamilyClaim : PlayerFamilyClaim);
+
     public static async Task<bool> IsSessionActiveAsync(ClaimsPrincipal? principal, AppDbContext db, CancellationToken ct)
     {
         if (!Guid.TryParse(principal?.FindFirstValue(ClaimTypes.NameIdentifier), out var userId)) return false;
         var users = db.Users.AsNoTracking().Where(user => user.Id == userId && user.Status == UserStatus.ACTIVE);
-        if (principal!.IsInRole(nameof(UserRole.ADMIN)))
+        var admin = principal!.IsInRole(nameof(UserRole.ADMIN));
+        var claim = SessionFamily(principal);
+        // Player tokens issued before family binding remain usable until their original expiry.
+        if (admin || claim != null)
         {
-            if (!Guid.TryParse(principal.FindFirstValue(AdminFamilyClaim), out var family)) return false;
+            if (!Guid.TryParse(claim, out var family)) return false;
+            var role = admin ? UserRole.ADMIN : UserRole.PLAYER;
             var now = DateTime.UtcNow;
-            users = users.Where(user => user.Role == UserRole.ADMIN && db.RefreshSessions.Any(session =>
+            users = users.Where(user => user.Role == role && db.RefreshSessions.Any(session =>
                 session.UserId == user.Id && session.FamilyId == family &&
                 session.RevokedAtUtc == null && session.ExpiresAtUtc > now));
         }
@@ -60,8 +69,8 @@ public class JwtTokenService : IJwtTokenService
             new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
         };
 
-        if (user.Role == UserRole.ADMIN && familyId.HasValue)
-            claims.Add(new Claim(AdminFamilyClaim, familyId.Value.ToString()));
+        if (familyId.HasValue)
+            claims.Add(new Claim(user.Role == UserRole.ADMIN ? AdminFamilyClaim : PlayerFamilyClaim, familyId.Value.ToString()));
 
         var token = new JwtSecurityToken(
             issuer: _settings.Issuer,

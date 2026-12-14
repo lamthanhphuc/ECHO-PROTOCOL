@@ -182,7 +182,7 @@ createServer(async (request, response) => {
   for await (const part of request) body += part;
   const input = body ? JSON.parse(body) : {};
   let data = null, status = 200, errorCode = null;
-  if (admin && path === "/api/auth/logout-current" && request.method === "POST") {
+  if ((admin || portalPlayer) && path === "/api/auth/logout-current" && request.method === "POST") {
     if (ops) ops.writes.push({ path });
     if (auditRead?.path === path) status = auditRead.status;
     data = true;

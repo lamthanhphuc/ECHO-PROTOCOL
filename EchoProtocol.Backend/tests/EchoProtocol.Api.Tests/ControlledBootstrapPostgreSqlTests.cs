@@ -82,7 +82,7 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         var second = await Login();
         await using var reader = scope.CreateDbContext();
         Assert.True(await JwtTokenService.IsSessionActiveAsync(first, reader, default));
-        await auth.LogoutAdminAsync(Guid.Parse(first.FindFirst(JwtTokenService.AdminFamilyClaim)!.Value), default);
+        await auth.LogoutCurrentAsync(Guid.Parse(first.FindFirst(JwtTokenService.AdminFamilyClaim)!.Value), default);
         Assert.False(await JwtTokenService.IsSessionActiveAsync(first, reader, default));
         Assert.True(await JwtTokenService.IsSessionActiveAsync(second, reader, default));
     }

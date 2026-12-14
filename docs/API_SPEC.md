@@ -850,14 +850,25 @@ to the approved deterministic fixed baseline with `FIXED_FALLBACK`, `NOT_EVALUAT
 
 ---
 
+## Session revocation
+
+Login and refresh issue a signed `admin_family` or `player_family` claim. On each
+authenticated request the API checks the active account, account version and
+a live refresh session in that family belonging to the same user. Rotation
+preserves the family. Independent logins have different families.
+
+`POST /api/auth/logout-current` takes a bearer token and no body. It revokes
+only the signed-in family, including rotated tokens. The Web portal clears
+its HTTP-only cookie even when server revocation cannot be confirmed and
+signals local-only logout in that case. Older Player tokens without a family
+can still access Player APIs until their original expiry, but receive 403
+from this endpoint. Admin tokens without a family are rejected.
+The game's `POST /api/auth/logout` still takes a refresh token and revokes
+the matching family. No client update is required.
+
 ## Admin
 
-**Auth:** Bearer JWT, role `ADMIN`  
-Admin access tokens carry a signed `admin_family` claim. The API checks the active
-account, account version and a live refresh session in that family on each request.
-`POST /api/auth/logout-current` accepts an authenticated admin with no body and
-revokes that family. The web logout route also expires its HTTP-only cookie. Login
-again after upgrading from admin tokens without a family claim.
+**Auth:** Bearer JWT, role `ADMIN`
 
 Chat word policy: `GET /api/chat/words` requires a signed-in player and returns `{ words, updatedAtUtc }` in the standard envelope. `GET /api/admin/chat-words` and `POST /api/admin/chat-words` require `ADMIN`; POST replaces the full blocked-word list with `{ "words": ["word", "phrase"] }` (at most 256 unique items, 50 characters each). Before the first admin save, the API displays the starting list and Unity uses its local filter. After saving, running clients replace that filter with the admin list on their next 60-second refresh; if the API is unavailable they retain their last known list.
 

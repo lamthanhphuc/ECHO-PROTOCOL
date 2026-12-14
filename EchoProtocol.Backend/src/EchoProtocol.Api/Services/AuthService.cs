@@ -446,7 +446,7 @@ public class AuthService : IAuthService
             "Current user loaded");
     }
 
-    public Task LogoutAdminAsync(Guid familyId, CancellationToken cancellationToken) =>
+    public Task LogoutCurrentAsync(Guid familyId, CancellationToken cancellationToken) =>
         RevokeFamilyAsync(familyId, DateTime.UtcNow, cancellationToken);
 
     private async Task RevokeFamilyAsync(

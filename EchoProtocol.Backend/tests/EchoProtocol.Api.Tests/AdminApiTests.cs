@@ -936,6 +936,49 @@ public sealed class AdminApiTests
     }
 
     [Fact]
+    public async Task PlayerLogoutRevokesOnlyTheSignedInFamilyAndKeepsExistingGameSessions()
+    {
+        await using var harness = await AdminHarness.CreateAsync();
+        var db = harness.Db;
+        var player = await db.Users.SingleAsync(x => x.Username == "player");
+        var jwt = Options.Create(new JwtSettings { Issuer = TestJwtIssuer, Audience = TestJwtAudience,
+            SecretKey = TestJwtSecret, ExpiryMinutes = 5, RefreshTokenExpiryDays = 1 });
+        var tokens = new JwtTokenService(jwt);
+        var hasher = new BCryptPasswordHasher();
+        var password = Guid.NewGuid().ToString("N");
+        player.PasswordHash = hasher.Hash(password);
+        await db.SaveChangesAsync();
+        var auth = new AuthService(db, hasher, tokens, jwt);
+        using var server = CreateHttpServer(db, auth);
+        using var client = server.CreateClient();
+        var web = (await auth.LoginAsync(new() { Username = player.Username, Password = password })).Data!;
+        var game = (await auth.LoginAsync(new() { Username = player.Username, Password = password })).Data!;
+        var rotated = (await auth.RefreshAsync(new() { RefreshToken = web.RefreshToken })).Data!;
+
+        async Task<HttpStatusCode> Me(string token)
+        {
+            client.DefaultRequestHeaders.Authorization = Bearer(token);
+            return (await client.GetAsync("/api/auth/me")).StatusCode;
+        }
+
+        var legacy = CreateAccessToken(player);
+        Assert.Equal(HttpStatusCode.OK, await Me(legacy));
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync("/api/auth/logout-current", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, await Me(web.AccessToken));
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/admin/economy/history")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/api/auth/logout-current", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, await Me(web.AccessToken));
+        Assert.Equal(HttpStatusCode.Unauthorized, await Me(rotated.AccessToken));
+        Assert.False((await auth.RefreshAsync(new() { RefreshToken = rotated.RefreshToken })).IsSuccess);
+        Assert.Equal(HttpStatusCode.OK, await Me(legacy));
+        Assert.Equal(HttpStatusCode.OK, await Me(game.AccessToken));
+        var next = (await auth.RefreshAsync(new() { RefreshToken = game.RefreshToken })).Data!;
+        Assert.Equal(HttpStatusCode.OK, await Me(next.AccessToken));
+        (await client.PostAsJsonAsync("/api/auth/logout", new { next.RefreshToken })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Unauthorized, await Me(next.AccessToken));
+    }
+
+    [Fact]
     public async Task AdminSessionHttpHonorsExpiryLogoutAndLock()
     {
         await using var harness = await AdminHarness.CreateAsync();
