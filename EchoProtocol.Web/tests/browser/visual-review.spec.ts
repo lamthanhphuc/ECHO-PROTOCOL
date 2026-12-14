@@ -57,7 +57,7 @@ test("review eight portal states against a separate screenshot directory", async
   await page.getByText("W".repeat(100), { exact: true }).first().waitFor();
   await capture("long-name");
   await page.goto("/admin/activity/matches?days=7");
-  await page.getByRole("table", { name: "Lượt chơi và kết quả theo bản đồ" }).waitFor();
+  await page.getByRole("figure", { name: "Trận bắt đầu", exact: true }).waitFor();
   await capture("mobile-report");
 
   await signIn(context, "PLAYER");

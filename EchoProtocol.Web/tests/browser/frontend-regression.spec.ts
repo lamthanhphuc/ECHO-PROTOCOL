@@ -71,10 +71,62 @@ test("match filters appear while the report is still loading", async ({ page, co
     await expect(retry).toHaveAttribute("href", "/admin/activity/matches?days=90");
     await request.post(fixture + "/__audit-read", { data: {} });
     await retry.click();
+    await page.getByRole("group", { name: "Lượt chơi và kết quả theo bản đồ" }).getByRole("button", { name: "Bảng số liệu" }).click();
     await expect(page.getByRole("table", { name: "Lượt chơi và kết quả theo bản đồ" })).toBeVisible();
   } finally {
     await request.post(fixture + "/__audit-read", { data: {} });
   }
+});
+
+test("match charts keep the selected metric, missing values and daily counts on mobile", async ({ page, context }) => {
+  await signIn(context, "commerce-admin-fixture", "ADMIN");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPage(page, "/admin/activity/matches?days=30", "Bản đồ và trận đấu");
+  const maps = page.getByRole("group", { name: "Lượt chơi và kết quả theo bản đồ" });
+  const values = maps.getByRole("figure").locator("strong");
+  await expect(values).toHaveText(["3", "2", "1"]);
+  await maps.getByRole("combobox").selectOption({ label: "Tỷ trọng chọn" });
+  await expect(values).toHaveText(["50%", "33,3%", "16,7%"]);
+  await maps.getByRole("combobox").selectOption({ label: "Tỷ lệ có kết quả" });
+  await expect(values).toHaveText(["66,7%", "100%", "—"]);
+  await expect(maps.getByText("Chưa có trận kết thúc")).toBeVisible();
+  await maps.getByRole("button", { name: "Bảng số liệu" }).click();
+  await expect(maps.getByRole("table")).toBeVisible();
+  await maps.getByRole("button", { name: "Biểu đồ" }).click();
+  await expect(values).toHaveText(["66,7%", "100%", "—"]);
+  const modes = page.getByRole("table", { name: "Trận bắt đầu theo chế độ và độ khó" });
+  await expect.poll(() => modes.evaluate(table => table.scrollWidth <= table.parentElement!.clientWidth)).toBe(true);
+  const daily = page.getByRole("group", { name: /Trận bắt đầu theo ngày/ });
+  await daily.getByRole("img", { name: "07/12/2026 · 2 trận" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(daily.getByRole("img", { name: "08/12/2026 · 0 trận" })).toBeFocused();
+  const events = page.getByRole("group", { name: "Hoạt động trong trận" });
+  await events.getByRole("combobox").selectOption({ label: "Cứu đồng đội" });
+  await expect(events.getByRole("figure").locator("strong")).toHaveText(["—", "0"]);
+  const loading = page.getByRole("group", { name: "Tải bản đồ và kết nối lại" });
+  await expect(loading.getByRole("figure").locator("strong")).toHaveText(["75%", "—"]);
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("lower match charts keep distinct replay samples, team counts and connection events", async ({ page, context }) => {
+  await signIn(context, "commerce-admin-fixture", "ADMIN");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPage(page, "/admin/activity/matches?days=30", "Bản đồ và trận đấu");
+  const replay = page.getByRole("group", { name: "Chơi lại theo bản đồ", exact: true });
+  await expect(replay).toContainText("3 / 4 lượt");
+  await expect(replay).toContainText("1 / 3 lượt");
+  await replay.getByRole("button", { name: "Bảng số liệu" }).click();
+  await expect(replay.getByRole("table")).toContainText("33,3%");
+  await replay.getByRole("button", { name: "Biểu đồ" }).click();
+  const wins = page.getByRole("group", { name: "Kết quả theo bản đồ", exact: true });
+  await wins.getByRole("combobox").selectOption({ label: "Thời lượng thua TB" });
+  await expect(wins.locator("strong")).toHaveText(["10 phút 0 giây", "—"]);
+  const teams = page.getByRole("heading", { name: "Số trận theo quy mô đội" }).locator("..");
+  await expect(teams.locator("dd")).toHaveText(["2 trận", "1 trận"]);
+  await page.getByText("Nhật ký kết nối", { exact: true }).click();
+  await expect(page.getByText("4 lượt · 2 trận", { exact: true })).toBeVisible();
+  await expect(page.getByText("3 lượt · 2 trận", { exact: true })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
 test("admin compares departure reasons and sees the actual second-match count", async ({ page, context }) => {
@@ -103,12 +155,20 @@ test("admin compares departure reasons and sees the actual second-match count", 
   const disconnectRate = page.getByRole("heading", { name: "Tỷ lệ mất kết nối trong trận" }).locator("..");
   await expect(disconnectRate).toContainText("25%");
   await expect(disconnectRate).toContainText("2 / 8 lượt người chơi");
+  const outcomes = page.getByRole("group", { name: "Kết quả theo bản đồ", exact: true });
+  await expect(outcomes.getByRole("figure").locator("strong")).toHaveText(["50%", "100%"]);
+  await outcomes.getByRole("button", { name: "Bảng số liệu" }).click();
   const results = page.getByRole("table", { name: "Kết quả theo bản đồ", exact: true });
   await expect(results.getByRole("columnheader", { name: "Thời lượng thắng TB" })).toBeVisible();
   await expect(results.getByRole("columnheader", { name: "Thời lượng thua TB" })).toBeVisible();
   await expect(results.getByRole("cell", { name: "20 phút 0 giây" })).toBeVisible();
   await expect(results.getByRole("cell", { name: "10 phút 0 giây" })).toBeVisible();
   await page.getByText("So sánh theo chế độ và độ khó", { exact: true }).click();
+  for (const name of ["Lý do rời trận theo chế độ", "Lý do rời trận theo độ khó", "Lý do rời trận theo bản đồ"]) {
+    const group = page.getByRole("group", { name, exact: true });
+    await expect(group.getByRole("figure").locator("dd")).toHaveText(["2 lượt", "1 lượt", "0 lượt", "1 lượt"]);
+    await group.getByRole("button", { name: "Bảng số liệu" }).click();
+  }
   const mode = page.getByRole("table", { name: "Lý do rời trận theo chế độ" });
   await expect(mode.getByRole("rowheader", { name: "Khám phá" })).toBeVisible();
   await expect(mode.getByRole("cell", { name: "2", exact: true })).toBeVisible();
@@ -129,8 +189,19 @@ test("admin compares departure reasons and sees the actual second-match count", 
   await expect(page.getByText("Sau khi mất kết nối", { exact: true })).toBeVisible();
   await expect(page.getByText("1 / 1 người quay lại", { exact: true })).toBeVisible();
   await page.getByText("Chế độ và thời gian chơi tiếp", { exact: true }).click();
+  const delay = page.getByRole("group", { name: "Chế độ và thời gian chơi tiếp", exact: true });
+  await delay.getByRole("combobox").selectOption({ label: "Thời gian trung bình" });
+  await expect(delay.locator("strong")).toHaveText("13 phút");
+  await delay.getByRole("button", { name: "Bảng số liệu" }).click();
   await expect(page.getByRole("cell", { name: "13 phút", exact: true })).toBeVisible();
   await page.getByText("Kết nối lại theo bản đồ và độ khó", { exact: true }).click();
+  const chart = page.getByRole("group", { name: "Kết nối lại theo bản đồ và độ khó", exact: true });
+  await expect(chart.locator("strong")).toHaveText(["75%", "0%"]);
+  await chart.getByRole("combobox").selectOption({ label: "P50" });
+  await expect(chart.locator("strong")).toHaveText(["2,4 giây", "—"]);
+  await chart.getByRole("combobox").selectOption({ label: "P95" });
+  await expect(chart.locator("strong")).toHaveText(["10 giây", "—"]);
+  await chart.getByRole("button", { name: "Bảng số liệu" }).click();
   const reconnect = page.getByRole("table", { name: "Kết nối lại theo bản đồ và độ khó" });
   const normal = reconnect.getByRole("row").filter({ hasText: "Thường" });
   await expect(normal.getByRole("cell", { name: "75%", exact: true })).toBeVisible();

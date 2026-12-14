@@ -669,7 +669,27 @@ createServer(async (request, response) => {
         endedParticipants: 6, survivors: 4, objectiveCompletion: null },
       { mapId: "Scene_B", difficulty: "EASY", results: 1, wins: 1, averageSeconds: 700, averageWinSeconds: 700, averageLossSeconds: null,
         endedParticipants: 2, survivors: 2, objectiveCompletion: null },
-    ], connections: [], gameplay: [],
+    ],
+    participation: url.searchParams.has("map") ? null : {
+      players: 4, participations: 8, singleMatchPlayers: 1,
+      teamSizes: [{ players: 2, matches: 2 }, { players: 4, matches: 1 }],
+    },
+    connections: url.searchParams.has("map") ? [] : [
+      { kind: "PlayerDisconnected", events: 4, matches: 2 },
+      { kind: "PlayerReconnected", events: 3, matches: 2 },
+    ],
+    gameplay: url.searchParams.has("map") ? [] : [
+      { mapId: "SciFi", difficulty: "NORMAL", participations: 6, detections: 3, downed: 2, revived: 1,
+        contribution: 0, objectiveActions: 2, rescueActions: null },
+      { mapId: "Scene_B", difficulty: "EASY", participations: 2, detections: 0, downed: 0, revived: 0,
+        contribution: 0, objectiveActions: 1, rescueActions: 0 },
+    ],
+    timings: url.searchParams.has("map") ? [] : [
+      { kind: "Loading", attempts: 5, succeeded: 3, failed: 1, cancelled: 1, pending: 0,
+        successfulPlayers: 3, successfulAverageMilliseconds: 4500 },
+      { kind: "Reconnect", attempts: 1, succeeded: 0, failed: 0, cancelled: 0, pending: 1,
+        successfulPlayers: 0, successfulAverageMilliseconds: null },
+    ],
     activity: url.searchParams.get("map") === "Salvage_SciFi"
       ? { allMapStarts: 6, players: 0, singleStartPlayers: 0, secondMatchPlayers: 0, maps: [], startsByModeAndDifficulty: [],
         startsByDay: [], startsByMapAndDifficulty: [] }

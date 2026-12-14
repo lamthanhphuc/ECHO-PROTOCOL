@@ -40,8 +40,10 @@ test("map tables accept arrow keys only when scrollable and allow Tab to leave",
   await session(context, "commerce-admin-fixture", "ADMIN");
   await page.setViewportSize(viewportSizes[0]);
   await page.goto("/admin/activity/matches");
-  await expect(page.getByRole("table", { name: "Chơi lại theo bản đồ" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Chơi lại theo bản đồ", exact: true })).toBeVisible();
   await page.locator("main details").evaluateAll(items => items.forEach(item => item.setAttribute("open", "")));
+  for (const button of await page.getByRole("button", { name: "Bảng số liệu", exact: true }).all()) await button.click();
+  await expect(page.getByRole("table", { name: "Chơi lại theo bản đồ" })).toBeVisible();
   const tables = page.locator("main table:visible").locator("..");
   await expect.poll(() => tables.count()).toBeGreaterThanOrEqual(9);
   for (const size of viewportSizes) {
