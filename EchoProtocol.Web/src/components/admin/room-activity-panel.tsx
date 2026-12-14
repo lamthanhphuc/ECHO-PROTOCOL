@@ -1,3 +1,5 @@
+import { MatchComparison } from "./match-comparison";
+import { CountReport } from "./match-bars";
 import Link from "next/link";
 import { Panel } from "@/components/ui/panel";
 import type { AdminRoomActivity } from "@/lib/types/admin";
@@ -31,6 +33,11 @@ export function RoomActivityPanel({ report, days, scope }: {
     totals.matches += row.matches;
     regions.set(label, totals);
   }
+  const closures: [string, number][] = [];
+  for (const [reason, label] of Object.entries(roomReasonLabels)) {
+    const row = report?.closuresByReason.find(item => item.reason === reason);
+    if (row) closures.push([label, row.count]);
+  }
 
   return <Panel className="mb-4">
     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -60,18 +67,16 @@ export function RoomActivityPanel({ report, days, scope }: {
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <section className="min-w-0">
           <h3 className="font-semibold">Lý do đóng phòng</h3>
-          {report.closuresByReason.length > 0 ? <dl className="mt-2 divide-y divide-[var(--line)]">
-            {Object.entries(roomReasonLabels).map(([reason, label]) => {
-              const row = report.closuresByReason.find(item => item.reason === reason);
-              return row && <div key={reason} className="flex justify-between gap-3 py-2 text-sm">
-                <dt>{label}</dt><dd className="font-semibold tabular-nums">{formatNumber(row.count)}</dd>
-              </div>;
-            })}
-          </dl> : <p className="muted mt-2 text-sm">Chưa có phòng đã mở nào đóng trong kỳ.</p>}
+          {closures.length > 0 ? <CountReport title="Lý do đóng phòng" category="Lý do" unit="phòng" rows={closures} />
+            : <p className="muted mt-2 text-sm">Chưa có phòng đã mở nào đóng trong kỳ.</p>}
         </section>
         <section className="min-w-0">
           <h3 className="font-semibold">Khu vực kết nối thực tế</h3>
-          {regions.size > 0 ? <div className="mt-2 overflow-x-auto">
+          {regions.size > 0 ? <MatchComparison title="Khu vực kết nối thực tế"
+            labels={[...regions.keys()]} series={[
+              { label: "Phòng đã mở", values: [...regions.values()].map(row => row.rooms) },
+              { label: "Trận đã bắt đầu", values: [...regions.values()].map(row => row.matches) },
+            ]}>
             <table aria-label="Khu vực kết nối thực tế" className="!min-w-0 text-sm [&_th]:!whitespace-normal">
               <thead><tr>
                 <th scope="col">Khu vực</th>
@@ -84,7 +89,7 @@ export function RoomActivityPanel({ report, days, scope }: {
                 <td className="text-right tabular-nums">{formatNumber(row.matches)}</td>
               </tr>)}</tbody>
             </table>
-          </div> : <p className="muted mt-2 text-sm">Chưa có phòng mở hoặc trận bắt đầu trong kỳ.</p>}
+          </MatchComparison> : <p className="muted mt-2 text-sm">Chưa có phòng mở hoặc trận bắt đầu trong kỳ.</p>}
         </section>
       </div>
     </> : <p className="muted mt-3 text-sm" role="status">Chưa tải được thống kê phòng.</p>}

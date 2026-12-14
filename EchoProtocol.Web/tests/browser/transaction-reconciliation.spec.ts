@@ -29,6 +29,9 @@ test("finance cards distinguish paid cash from actual Credits and link to reconc
   await expect(page.getByText("Credits đã chi mua vật phẩm").locator("..")).toContainText("100");
   await expect(page.getByRole("link", { name: "Field Scanner" })).toBeVisible();
   await expect(page.getByText("Trong đó, thuê dụng cụ", { exact: true }).locator("..")).toContainText("50 Credits");
+  const items = page.getByRole("group", { name: "Credits thực trả theo vật phẩm" });
+  await expect(items.locator("li").filter({ hasText: "Noise Maker" }).locator("strong")).toHaveText("0");
+  await items.getByRole("button", { name: "Bảng số liệu" }).click();
   const itemSpending = page.getByRole("table", { name: "Credits thực trả theo vật phẩm" });
   await expect(itemSpending.getByRole("row", { name: /Field Scanner/ }).getByRole("cell", { name: "50", exact: true })).toBeVisible();
   await expect(itemSpending.getByRole("row", { name: /Noise Maker/ }).getByRole("cell", { name: "0", exact: true })).toBeVisible();
@@ -57,11 +60,18 @@ test("finance cards distinguish paid cash from actual Credits and link to reconc
   await expect(repeatTime).toContainText("30 phút");
   await expect(repeatTime).toContainText("1 cặp lần nạp liên tiếp có lần sau trong kỳ");
   await topUpActivity.getByText("Tiền nạp theo người", { exact: true }).click();
+  const payerChart = topUpActivity.getByRole("group", { name: "Tiền nạp theo người · VND" });
+  await expect(payerChart.locator("strong")).toHaveText(/30[. ]000/);
+  await payerChart.getByRole("combobox").selectOption({ index: 1 });
+  await expect(payerChart.locator("strong")).toHaveText(/85[. ]000/);
+  await payerChart.getByRole("button", { name: "Bảng số liệu" }).click();
   const payerTable = topUpActivity.getByRole("table", { name: "Tiền nạp theo người" });
   const payer = payerTable.getByRole("row", { name: /Player QA/ });
   await expect(payer.getByRole("cell")).toHaveText([/30[. ]000/, /85[. ]000/]);
   await payer.getByRole("link", { name: "Player QA" }).click();
   await expect(page).toHaveURL(new RegExp("userId=" + player));
+  await expect(payerChart).toBeVisible();
+  if (await payerChart.getByRole("figure").isVisible()) await payerChart.getByRole("button", { name: "Bảng số liệu" }).click();
   await expect(payerTable.getByRole("row", { name: /Player QA/ })).toBeVisible();
   await page.getByRole("link", { name: "Xem tất cả người chơi" }).click();
   await expect(page).not.toHaveURL(/userId=/);

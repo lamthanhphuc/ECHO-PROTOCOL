@@ -1,3 +1,5 @@
+import { MatchComparison } from "@/components/admin/match-comparison";
+import { CountReport } from "@/components/admin/match-bars";
 import { RecordCell, RecordTable } from "@/components/ui/record-table";
 import Link from "next/link";
 import { difficultyLabel, mapLabel } from "@/lib/utils/game-labels";
@@ -49,6 +51,8 @@ export default async function BalanceAnalyticsPage({ searchParams }: { searchPar
     adminApi.balanceAnalytics(queryString({ days, map, difficulty, teamSize, baseline, testOnly: String(testOnly) })),
     adminApi.matchContent(),
   ]);
+  const minutes = (seconds: number) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 }).format(seconds / 60) + " phút";
+  const groups = data.cohorts;
 
   return <>
     <PageHeader title="Báo cáo trận đấu" />
@@ -101,39 +105,45 @@ export default async function BalanceAnalyticsPage({ searchParams }: { searchPar
         Cần cả hai nhóm, đủ bằng chứng, cùng bản đồ, độ khó, quy mô đội, bản game và cấu hình tương thích. Không so sánh khi báo cáo bị cắt.
       </details>
       {data.cohorts.length === 0 ? <p className="muted">Chưa có kết quả trận phù hợp.</p> :
-        <RecordTable label="So sánh kết quả theo nhóm" headings={["Nhóm trận", "Số trận", "Tỷ lệ thắng", "Thời lượng trung bình", "Tỷ lệ sống sót", "Trận gần đây"]}>
-          {data.cohorts.map(row => <tr role="row" key={row.group}>
-            <RecordCell label="Nhóm trận">{labels[row.group] ?? "Chưa xác định"}</RecordCell>
-            <RecordCell label="Số trận">{formatNumber(row.matches)}</RecordCell>
-            <RecordCell label="Tỷ lệ thắng">{resultRate(row.wins, row.matches, "thắng", "trận")}</RecordCell>
-            <RecordCell label="Thời lượng trung bình">{new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 }).format(row.averageSeconds / 60)} phút</RecordCell>
-            <RecordCell label="Tỷ lệ sống sót">{resultRate(row.survivors, row.players, "sống sót", "người")}</RecordCell>
-            <RecordCell label="Trận gần đây">
-              <div className="flex flex-wrap gap-x-3 gap-y-1">
-                {row.recentMatchIds.map((id, index) => <Link key={id} className="admin-link" href={`/admin/matches/${id}`}>Trận {index + 1}</Link>)}
-              </div>
-            </RecordCell>
-          </tr>)}
-        </RecordTable>}
+        <MatchComparison title="So sánh kết quả theo nhóm" labels={groups.map(row => labels[row.group] ?? "Chưa xác định")}
+          series={[
+            { label: "Số trận", values: groups.map(row => row.matches) },
+            { label: "Tỷ lệ thắng", ratios: true, values: groups.map(row => row.matches > 0 ? row.wins / row.matches : null),
+              detail: groups.map(row => formatNumber(row.wins) + " thắng / " + formatNumber(row.matches) + " trận") },
+            { label: "Thời lượng trung bình", values: groups.map(row => row.averageSeconds),
+              formatted: groups.map(row => minutes(row.averageSeconds)) },
+            { label: "Tỷ lệ sống sót", ratios: true, values: groups.map(row => row.players > 0 ? row.survivors / row.players : null),
+              detail: groups.map(row => formatNumber(row.survivors) + " sống sót / " + formatNumber(row.players) + " người") },
+          ]}>
+          <RecordTable label="So sánh kết quả theo nhóm" headings={["Nhóm trận", "Số trận", "Tỷ lệ thắng", "Thời lượng trung bình", "Tỷ lệ sống sót", "Trận gần đây"]}>
+            {data.cohorts.map(row => <tr role="row" key={row.group}>
+              <RecordCell label="Nhóm trận">{labels[row.group] ?? "Chưa xác định"}</RecordCell>
+              <RecordCell label="Số trận">{formatNumber(row.matches)}</RecordCell>
+              <RecordCell label="Tỷ lệ thắng">{resultRate(row.wins, row.matches, "thắng", "trận")}</RecordCell>
+              <RecordCell label="Thời lượng trung bình">{minutes(row.averageSeconds)}</RecordCell>
+              <RecordCell label="Tỷ lệ sống sót">{resultRate(row.survivors, row.players, "sống sót", "người")}</RecordCell>
+              <RecordCell label="Trận gần đây">
+                <div className="flex flex-wrap gap-x-3 gap-y-1">
+                  {row.recentMatchIds.map((id, index) => <Link key={id} className="admin-link" href={`/admin/matches/${id}`}>Trận {index + 1}</Link>)}
+                </div>
+              </RecordCell>
+            </tr>)}
+          </RecordTable>
+        </MatchComparison>}
     </Panel>
     <Panel className="mt-5">
       <details>
         <summary className="admin-section-title cursor-pointer">Chi tiết điều chỉnh</summary>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <StatCard label="Đã duyệt thay đổi" value={data.approved + " lần"} />
-          <StatCard label="Game đã áp dụng" value={data.applied + " lần"} />
-          <StatCard label="Máy người chơi ghi nhận" value={data.clientObserved + " lần"} />
-          <StatCard label="Áp dụng thất bại" value={data.failedEffect + " lần"} />
-        </div>
+        <CountReport title="Chi tiết điều chỉnh" category="Ghi nhận" unit="lần" rows={[
+          ["Đã duyệt thay đổi", data.approved], ["Game đã áp dụng", data.applied],
+          ["Máy người chơi ghi nhận", data.clientObserved], ["Áp dụng thất bại", data.failedEffect],
+        ]} />
         <p className="muted mt-3 text-sm">Hoàn tác đã xác nhận · {data.confirmedRollbacks == null ? "Chưa ghi nhận" : data.confirmedRollbacks + " lần"}</p>
         <h3 className="mt-4 font-semibold">Lý do giữ nguyên hoặc dùng cấu hình dự phòng</h3>
         {data.reasons.length === 0 ? <p className="muted mt-2">Chưa ghi nhận lý do.</p> :
           <>
-            <ul className="mt-2 space-y-1 text-sm">
-              {data.reasons.filter(row => Object.hasOwn(reasonLabels, row.reason)).map(row => <li key={row.reason}>
-                {reasonLabels[row.reason]} · {formatNumber(row.matches)} trận
-              </li>)}
-            </ul>
+            <CountReport title="Lý do giữ nguyên hoặc dùng cấu hình dự phòng" category="Lý do" unit="trận"
+              rows={data.reasons.map(row => [reasonLabels[row.reason] ?? row.reason, row.matches])} />
             <details className="muted mt-2 text-xs">
               <summary className="cursor-pointer">Mã lý do và số trận</summary>
               <ul className="mt-2 space-y-1 break-all">{data.reasons.map(row => <li key={row.reason}>

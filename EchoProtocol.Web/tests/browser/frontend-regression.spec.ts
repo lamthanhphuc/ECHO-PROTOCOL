@@ -25,12 +25,18 @@ test("admin reporting, configuration and account screens render at the current v
   ]) await openPage(page, path, heading);
   await openPage(page, "/admin/balance-analytics", "Báo cáo trận đấu");
   await expect(page.getByText("Trận có AI đánh giá", { exact: true })).toBeVisible();
+  const groups = page.getByRole("group", { name: "So sánh kết quả theo nhóm" });
+  await expect(groups.locator("figure strong")).toHaveText(["1", "1"]);
+  await expect(page.getByText("Chưa đủ dữ liệu để so sánh hiệu quả giữa hai nhóm.")).toBeVisible();
+  await groups.getByRole("button", { name: "Bảng số liệu" }).click();
   await expect(page.getByRole("row").filter({ hasText: "Giữ nguyên độ khó" })).toBeVisible();
   await expect(page.getByRole("cell", { name: "1 thắng / 1 trận (100%)" })).toBeVisible();
   await expect(page.getByText("Hoàn tác đã xác nhận", { exact: false })).toBeHidden();
   await expect(page.getByText("Chi tiết điều chỉnh", { exact: true })).toBeVisible();
   await page.getByText("Chi tiết điều chỉnh", { exact: true }).click();
-  await expect(page.getByText("Chờ thời điểm phù hợp để đổi độ khó · 1 trận")).toBeVisible();
+  await expect(page.getByText("Chờ thời điểm phù hợp để đổi độ khó").locator("..")).toContainText("1 trận");
+  await page.getByRole("group", { name: "Chi tiết điều chỉnh", exact: true }).getByRole("button", { name: "Bảng số liệu" }).click();
+  await expect(page.getByRole("table", { name: "Chi tiết điều chỉnh" }).getByRole("row")).toHaveCount(5);
   await openPage(page, "/admin/ai-profile", "Cách tính hồ sơ AI");
   const projection = { scores: [{ dimension: "Survival", matchScore: 75, updatedScore: 63 }],
     countedNoise: 20, objectiveSpeed: null, historyMatches: 5, historyOpportunities: 20,

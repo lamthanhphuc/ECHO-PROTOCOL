@@ -1,3 +1,5 @@
+import { MatchView } from "@/components/admin/match-comparison";
+import { CountReport } from "@/components/admin/match-bars";
 import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { DashboardRefresh } from "@/components/admin/dashboard-refresh";
@@ -129,27 +131,39 @@ async function Operations({ data }: { data: Promise<DashboardData | null> }) {
       </Link>
     </div>
     {!started ? <p className="muted mt-3 text-sm">Chưa có trận trong kỳ</p> :
-      <figure className="panel mt-3 rounded-lg px-4 py-3" aria-label="Trạng thái ghi nhận kết quả">
-        <div className="relative flex h-3" aria-hidden="true">
-          {segments.map(s => <div key={s.label} className="status-segment"
-            style={{ width: 100 * s.count / started + "%", background: s.color }}>
-            {s.count > 0 && <span className="chart-tip left-1/2 -translate-x-1/2">
-              {s.label} · {fraction(s.count, started)}
-            </span>}
-          </div>)}
-        </div>
-        <figcaption className="mt-2 flex flex-wrap justify-between gap-x-4 gap-y-2 text-[.8125rem]">
-          {segments.map(s => {
-            const content = <><span className="mr-2 inline-block size-2.5" style={{ background: s.color }} />
-              {s.label} <b>{formatNumber(s.count)}</b> <span className="muted">({percent.format(s.count / started)})</span></>;
-            const tip = <span aria-hidden="true" className={"chart-tip " + (s.href === scope.results ? "left-0" : "right-0")}>
-              {formatNumber(s.count)} / {formatNumber(started)} trận
-            </span>;
-            return s.href ? <Link key={s.label} className="chart-point hover:underline" href={s.href}>{content}{tip}</Link>
-              : <span className="chart-point" tabIndex={0} key={s.label}>{content}{tip}</span>;
-          })}
-        </figcaption>
-      </figure>}
+      <MatchView title="Trạng thái ghi nhận kết quả" chart={
+        <figure className="panel mt-3 rounded-lg px-4 py-3" aria-label="Trạng thái ghi nhận kết quả">
+          <div className="relative flex h-3" aria-hidden="true">
+            {segments.map(s => <div key={s.label} className="status-segment"
+              style={{ width: 100 * s.count / started + "%", background: s.color }}>
+              {s.count > 0 && <span className="chart-tip left-1/2 -translate-x-1/2">
+                {s.label} · {fraction(s.count, started)}
+              </span>}
+            </div>)}
+          </div>
+          <figcaption className="mt-2 flex flex-wrap justify-between gap-x-4 gap-y-2 text-[.8125rem]">
+            {segments.map(s => {
+              const content = <><span className="mr-2 inline-block size-2.5" style={{ background: s.color }} />
+                {s.label} <b>{formatNumber(s.count)}</b> <span className="muted">({percent.format(s.count / started)})</span></>;
+              const tip = <span aria-hidden="true" className={"chart-tip " + (s.href === scope.results ? "left-0" : "right-0")}>
+                {formatNumber(s.count)} / {formatNumber(started)} trận
+              </span>;
+              return s.href ? <Link key={s.label} className="chart-point hover:underline" href={s.href}>{content}{tip}</Link>
+                : <span className="chart-point" tabIndex={0} key={s.label}>{content}{tip}</span>;
+            })}
+          </figcaption>
+        </figure>
+      }>
+        <table aria-label="Trạng thái ghi nhận kết quả" className="finance-table w-full text-sm tabular-nums">
+          <thead><tr><th scope="col">Trạng thái</th><th scope="col" className="text-right">Số trận</th>
+            <th scope="col" className="text-right">Tỷ lệ</th></tr></thead>
+          <tbody>{segments.map(s => <tr key={s.label}>
+            <th scope="row">{s.href ? <Link className="admin-link" href={s.href}>{s.label}</Link> : s.label}</th>
+            <td className="text-right">{formatNumber(s.count)}</td>
+            <td className="text-right">{percent.format(s.count / started)}</td>
+          </tr>)}</tbody>
+        </table>
+      </MatchView>}
   </section>;
 }
 
@@ -172,17 +186,20 @@ async function OfficialMatches({ data, href }: { data: Promise<AdminMatchAnalyti
     <h3 className="muted mb-2">Lượt bắt đầu theo bản đồ</h3>
     {!activity || !maps.every(row => validCount(row.started)) ? <p>Chưa có số liệu bản đồ</p>
       : !peak ? <p>Chưa có trận chính thức trong kỳ</p> :
-      <ul className="space-y-2">
-        {maps.map(({ mapId, started }) => {
-          const label = matchMapLabel(mapId ?? "");
-          return <li key={mapId} tabIndex={0} className="chart-point grid grid-cols-[minmax(0,1.4fr)_1fr_auto] items-center gap-3">
-            <span>{label}</span>
-            <span className="h-2 rounded-sm bg-[var(--line)]"><span className="block h-full rounded-sm bg-[var(--series)]" style={{ width: 100 * started / peak + "%" }} /></span>
-            <strong className="min-w-5 text-right">{formatNumber(started)}</strong>
-            <span className="chart-tip right-0" aria-hidden="true">{label} · {formatNumber(started)} lượt bắt đầu</span>
-          </li>;
-        })}
-      </ul>}
+      <CountReport title="Lượt bắt đầu theo bản đồ" category="Bản đồ" unit="trận"
+        rows={maps.map(row => [matchMapLabel(row.mapId ?? ""), row.started])} chart={
+        <ul className="space-y-2">
+          {maps.map(({ mapId, started }) => {
+            const label = matchMapLabel(mapId ?? "");
+            return <li key={mapId} tabIndex={0} className="chart-point grid grid-cols-[minmax(0,1.4fr)_1fr_auto] items-center gap-3">
+              <span>{label}</span>
+              <span className="h-2 rounded-sm bg-[var(--line)]"><span className="block h-full rounded-sm bg-[var(--series)]" style={{ width: 100 * started / peak + "%" }} /></span>
+              <strong className="min-w-5 text-right">{formatNumber(started)}</strong>
+              <span className="chart-tip right-0" aria-hidden="true">{label} · {formatNumber(started)} lượt bắt đầu</span>
+            </li>;
+          })}
+        </ul>
+      } />}
     <dl className="mt-3 space-y-2 border-t border-[var(--line)] pt-3">
       <Metric label="Thắng / kết quả trong kỳ">{wins}</Metric>
       <Metric label="Người đạt mốc trận thứ hai">{fraction(activity?.secondMatchPlayers, activity?.players)}</Metric>

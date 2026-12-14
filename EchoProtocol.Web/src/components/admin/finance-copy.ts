@@ -50,7 +50,6 @@ export const financeCopy = {
   wallet: "Dòng Credits", inflow: "Credits vào", outflow: "Credits ra", net: "Thay đổi trong kỳ",
   balance: "Số dư hiện tại", movement: "Nguồn giao dịch", walletTrend: "Credits vào và ra theo ngày",
   walletLink: "Xem lịch sử số dư", date: "Ngày", clearUser: "Xem tất cả người chơi",
-  chartValues: "Xem số liệu theo ngày",
   withoutPurchase: "Người chơi đã nạp, chưa mua", topUpThisPeriod: "Đã nạp trong kỳ",
   noPlayers: "Không có người chơi phù hợp trong khoảng đã chọn.", missingPlayer: "Không tìm thấy người chơi.",
   playerLimit: (total: number) => `Hiện 20 người nạp gần nhất trong ${total} người phù hợp.`,

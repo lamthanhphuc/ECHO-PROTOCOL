@@ -1,3 +1,4 @@
+import { MatchView } from "./match-comparison";
 import { DailyBars } from "./daily-bars";
 import { financeCopy } from "./finance-copy";
 
@@ -20,7 +21,7 @@ export function FinanceChart({ title, rows, labels, format, fromUtc, toUtc }: {
   }
   const maxValue = Math.max(1, ...rows.flatMap(row => row.values));
   const tones = ["bg-[var(--finance-primary,#ef9a90)]", "bg-[var(--finance-secondary,#9aa8bf)]"];
-  return <>
+  return <MatchView title={title} chart={
     <figure className="mt-3" aria-label={title}>
       <figcaption className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
         {labels.map((label, i) => <span key={label} className="muted flex items-center gap-2">
@@ -31,18 +32,16 @@ export function FinanceChart({ title, rows, labels, format, fromUtc, toUtc }: {
         date: day, values, label: copy.reportDay(day) + " · " + values.map((value, i) => labels[i] + " " + format(value)).join(" · "),
       }))} />
     </figure>
-    <details className="mt-3 text-sm">
-      <summary className="admin-link cursor-pointer">{copy.chartValues}</summary>
-      <table className="finance-table mt-2 w-full">
-        <caption className="sr-only">{title}</caption>
-        <thead><tr><th scope="col" className="text-left">{copy.date}</th>
-          {labels.map(label => <th key={label} scope="col" className="text-right">{label}</th>)}
-        </tr></thead>
-        <tbody>{days.map(row => <tr key={row.day} className="border-t border-[var(--line)]">
-          <th scope="row" className="py-1 text-left font-normal">{copy.reportDay(row.day)}</th>
-          {row.values.map((value, i) => <td key={labels[i]} className="text-right tabular-nums">{format(value)}</td>)}
-        </tr>)}</tbody>
-      </table>
-    </details>
-  </>;
+  }>
+    <table className="finance-table w-full text-sm">
+      <caption className="sr-only">{title}</caption>
+      <thead><tr><th scope="col" className="text-left">{copy.date}</th>
+        {labels.map(label => <th key={label} scope="col" className="text-right">{label}</th>)}
+      </tr></thead>
+      <tbody>{days.map(row => <tr key={row.day} className="border-t border-[var(--line)]">
+        <th scope="row" className="py-1 text-left font-normal">{copy.reportDay(row.day)}</th>
+        {row.values.map((value, i) => <td key={labels[i]} className="text-right tabular-nums">{format(value)}</td>)}
+      </tr>)}</tbody>
+    </table>
+  </MatchView>;
 }

@@ -190,6 +190,10 @@ test("economy tabs, price modal cancellation, and scoped analytics", async ({ pa
   await expect(missingReceipts.getByRole("cell", { name: "1 / 2", exact: true })).toBeVisible();
   await expect(missingReceipts.getByRole("link", { name: "Xem trận" })).toHaveAttribute(
     "href", "/admin/matches/14000000-0000-0000-0000-000000000002");
+  const rewards = rewardAudit.getByRole("group", { name: "Credits thưởng theo nhóm trận" });
+  await rewards.getByRole("combobox").selectOption({ label: "XP TB mỗi lượt" });
+  await expect(rewards.locator("strong")).toHaveText(["20", "80", "—"]);
+  await rewards.getByRole("button", { name: "Bảng số liệu" }).click();
   const rewardsByMatch = rewardAudit.getByRole("table", { name: "Credits thưởng theo nhóm trận" });
   const purgeRewards = rewardsByMatch.getByRole("row", { name: /Thanh trừng/ });
   for (const value of ["Vùng ngập · Săn alien", "Thanh trừng", "Khó", "2", "50", "80"])
@@ -200,6 +204,19 @@ test("economy tabs, price modal cancellation, and scoped analytics", async ({ pa
   await expect(experience.getByText("Tổng XP do admin cấp", { exact: true }).locator("..").locator("dd")).toHaveText("456 XP");
   const wallet = page.getByRole("heading", { name: "Hoạt động ví · 30 ngày" }).locator("..");
   await expect(wallet.getByText("XP quản trị cấp", { exact: true })).toHaveCount(0);
+  for (const name of ["Người chơi đạt mốc cấp", "Ngoại trang tiến trình đã nhận"]) {
+    const chart = page.getByRole("group", { name, exact: true });
+    await expect(chart.getByRole("figure")).toBeVisible();
+    await chart.getByRole("button", { name: "Bảng số liệu" }).click();
+  }
+  const flows = wallet.getByRole("group", { name: "Nguồn biến động số dư" });
+  await expect(flows.locator("strong")).toHaveText(["+120", "-60"]);
+  const bars = flows.locator("li > div[aria-hidden] > div");
+  const barBounds = await bars.evaluateAll(items => items.map(el => el.getBoundingClientRect().toJSON()));
+  expect(barBounds[0].width).toBeCloseTo(barBounds[1].width * 2, 0);
+  expect(barBounds[0].left).toBeCloseTo(barBounds[1].right, 0);
+  await flows.getByRole("button", { name: "Bảng số liệu" }).click();
+  await expect(flows.getByRole("table")).toContainText("-60");
   const milestones = page.getByRole("table", { name: "Người chơi đạt mốc cấp" });
   const levelThree = milestones.getByRole("row").filter({ hasText: "Cấp 3" });
   await expect(levelThree.locator(".portal-record-value")).toHaveText(["Cấp 3", "2", "1", "2"]);
@@ -215,6 +232,10 @@ test("economy tabs, price modal cancellation, and scoped analytics", async ({ pa
   const cohorts = page.getByRole("table", { name: "Dữ liệu phần thưởng theo nhóm trận" });
   await expect(cohorts).toBeHidden();
   await page.getByText("Cân bằng phần thưởng", { exact: true }).click();
+  const cohortChart = page.getByRole("group", { name: "Dữ liệu phần thưởng theo nhóm trận" });
+  await cohortChart.getByRole("combobox").selectOption({ label: "Thời gian thắng trung vị (phút)" });
+  await expect(cohortChart.locator("strong")).toHaveText(["—", "18"]);
+  await cohortChart.getByRole("button", { name: "Bảng số liệu" }).click();
   const v3 = cohorts.getByRole("row").filter({ hasText: "Thưởng theo đóng góp, bản đồ và độ khó" });
   await expect(v3.getByRole("cell", { name: "—", exact: true })).toHaveCount(2);
   await page.getByRole("combobox", { name: "Cách tính thưởng" }).selectOption("SALVAGE_DAILY_V2");

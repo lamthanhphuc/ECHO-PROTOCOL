@@ -1,3 +1,4 @@
+import { MatchView } from "./match-comparison";
 import type { AdminGameActivity } from "@/lib/types/admin";
 import { formatNumber } from "@/lib/utils/format";
 import { formatCalendarDate } from "@/lib/utils/vietnam-time";
@@ -12,7 +13,7 @@ export function PlayerTrend({ report }: { report: AdminGameActivity }) {
   const gaps = daily.some(day => day.players == null);
   const registrations = daily.some(day => day.registrations != null);
   const title = "Người mở game theo ngày";
-  return <>
+  return <MatchView title={title} chart={
     <figure className="mt-3 text-[.8125rem]">
       <figcaption className="muted mb-3 flex flex-wrap justify-between gap-x-3">
         <span>Người / ngày</span>
@@ -30,18 +31,16 @@ export function PlayerTrend({ report }: { report: AdminGameActivity }) {
         </div>
       </div>
     </figure>
-    <details className="mt-3 text-sm">
-      <summary className="admin-link cursor-pointer">Xem số liệu từng ngày</summary>
-      <table className="finance-table mt-2 w-full">
-        <caption className="sr-only">{title}</caption>
-        <thead><tr><th scope="col">Ngày</th><th scope="col" className="text-right">Mở game</th>
-          {registrations && <th scope="col" className="text-right">Đăng ký</th>}</tr></thead>
-        <tbody>{[...daily].reverse().map(day => <tr key={day.date}>
-          <th scope="row" className="font-normal">{formatCalendarDate(day.date)}</th>
-          <td className="text-right">{formatNumber(day.players)}</td>
-          {registrations && <td className="text-right">{formatNumber(day.registrations)}</td>}
-        </tr>)}</tbody>
-      </table>
-    </details>
-  </>;
+  }>
+    <table className="finance-table w-full text-sm">
+      <caption className="sr-only">{title}</caption>
+      <thead><tr><th scope="col">Ngày</th><th scope="col" className="text-right">Mở game</th>
+        {registrations && <th scope="col" className="text-right">Đăng ký</th>}</tr></thead>
+      <tbody>{[...daily].reverse().map(day => <tr key={day.date}>
+        <th scope="row" className="font-normal">{formatCalendarDate(day.date)}</th>
+        <td className="text-right">{formatNumber(day.players)}</td>
+        {registrations && <td className="text-right">{formatNumber(day.registrations)}</td>}
+      </tr>)}</tbody>
+    </table>
+  </MatchView>;
 }

@@ -1,3 +1,5 @@
+import { MatchComparison } from "@/components/admin/match-comparison";
+import { CountReport } from "@/components/admin/match-bars";
 import Link from "next/link";
 import { PlayerTrend } from "@/components/admin/player-trend";
 import { GameActivityTabs } from "@/components/admin/game-activity-tabs";
@@ -11,6 +13,10 @@ const periods = [1, 7, 30, 90];
 const percent = new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 1 });
 const formatDay = (day: string) => day.split("-").reverse().join("/");
 const count = (value: number | null) => value === null ? "—" : formatNumber(value);
+
+function retentionSample(returned: number, eligible: number) {
+  return eligible > 0 ? formatNumber(returned) + " / " + formatNumber(eligible) + " người" : "Chưa đủ ngày theo dõi";
+}
 
 export default async function GameActivityPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const requested = Number((await searchParams).days);
@@ -66,11 +72,8 @@ export default async function GameActivityPage({ searchParams }: { searchParams:
             </dl>
             {report.players.levels.length > 0 && <details className="mt-4 border-t border-[var(--line)] pt-3">
               <summary className="cursor-pointer text-sm">Số người theo cấp hiện tại</summary>
-              <dl className="mt-2 grid gap-x-8 sm:grid-cols-2 lg:grid-cols-3">
-                {report.players.levels.map(row => <div key={row.level} className="flex justify-between gap-3 border-b border-[var(--line)] py-1.5 text-sm">
-                  <dt>Cấp {row.level}</dt><dd className="tabular-nums">{formatNumber(row.players)}</dd>
-                </div>)}
-              </dl>
+              <CountReport title="Số người theo cấp hiện tại" category="Cấp" unit="người"
+                rows={report.players.levels.map(row => ["Cấp " + row.level, row.players])} />
             </details>}
           </Panel>}
           <Panel>
@@ -95,18 +98,13 @@ export default async function GameActivityPage({ searchParams }: { searchParams:
             <h2 className="admin-section-title">Hành trình người chơi mới</h2>
             <span className="muted text-sm">Trận chính thức · Tính từ {formatDay(report.funnel.from)}</span>
           </div>
-          <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-            {([
+          <CountReport title="Hành trình người chơi mới" category="Mốc hoạt động" unit="người" rows={[
               ["Đăng ký từ mốc này", report.funnel.registered],
               ["Đã mở game", report.funnel.openedGame],
               ["Đã vào trận", report.funnel.enteredMatch],
               ["Có trận ghi kết quả", report.funnel.hasMatchResult],
               ["Có biên nhận thưởng", report.funnel.hasRewardReceipt],
-            ] as const).map(([label, value]) => <div key={label} className="rounded-md border border-[var(--line)] px-3 py-2.5">
-              <dt className="muted text-sm">{label}</dt>
-              <dd className="mt-1 text-xl font-semibold tabular-nums">{formatNumber(value)}</dd>
-            </div>)}
-          </dl>
+          ]} />
           {report.funnel.playedAgain !== undefined && <dl className="mt-3 flex items-baseline justify-between gap-3 border-t border-[var(--line)] pt-3">
             <dt className="muted text-sm">Đã bắt đầu từ hai trận trong kỳ</dt>
             <dd className="font-semibold tabular-nums">{formatNumber(report.funnel.playedAgain)} người</dd>
@@ -123,8 +121,19 @@ export default async function GameActivityPage({ searchParams }: { searchParams:
         <Panel>
           <h2 className="admin-section-title">Người chơi mới quay lại</h2>
           <p className="muted mt-2 text-sm">Theo dõi người đăng ký từ ngày bắt đầu ghi nhận và mở game lần đầu trong kỳ đã chọn.</p>
-          {report.retention.some(point => point.eligible > 0) ? <div className="mt-3 overflow-x-auto">
-            <table className="w-full !min-w-0 text-left text-sm">
+          {report.retention.some(point => point.eligible > 0) ? <MatchComparison title="Người chơi mới quay lại"
+            labels={report.retention.map(row => "Sau " + row.day + " ngày")}
+            series={[
+              { label: "Tỷ lệ đúng ngày", ratios: true,
+                values: report.retention.map(row => row.eligible > 0 ? row.returned / row.eligible : null),
+                detail: report.retention.map(row => retentionSample(row.returned, row.eligible)) },
+              { label: "Tỷ lệ từ ngày đó", ratios: true,
+                values: report.retention.map(row => row.eligible > 0 ? row.returnedOnOrAfter / row.eligible : null),
+                detail: report.retention.map(row => retentionSample(row.returnedOnOrAfter, row.eligible)) },
+              { label: "Đủ ngày theo dõi", values: report.retention.map(row => row.eligible) },
+              { label: "Quay lại đúng ngày", values: report.retention.map(row => row.eligible > 0 ? row.returned : null) },
+            ]}>
+            <table aria-label="Người chơi mới quay lại" className="finance-table w-full text-left text-sm">
               <thead><tr className="border-b border-[var(--line)]">
                 <th scope="col" className="py-2 pr-3">Thời điểm</th>
                 <th scope="col" className="py-2 pr-3 text-right">Đủ ngày theo dõi</th>
@@ -140,7 +149,7 @@ export default async function GameActivityPage({ searchParams }: { searchParams:
                 <td className="py-2 text-right">{point.eligible > 0 ? percent.format(point.returnedOnOrAfter / point.eligible) : "—"}</td>
               </tr>)}</tbody>
             </table>
-          </div> : <p className="muted mt-2 text-sm">Chưa đủ dữ liệu để tính tỷ lệ quay lại.</p>}
+          </MatchComparison> : <p className="muted mt-2 text-sm">Chưa đủ dữ liệu để tính tỷ lệ quay lại.</p>}
         </Panel>
       </div>}
   </>;

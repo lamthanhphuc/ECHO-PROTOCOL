@@ -1,3 +1,4 @@
+import { MatchComparison } from "./match-comparison";
 import Link from "next/link";
 import { Panel } from "@/components/ui/panel";
 import { RecordCell, RecordTable } from "@/components/ui/record-table";
@@ -49,17 +50,27 @@ export function EconomyRewardAudit({ data }: { data: NonNullable<EconomyData["re
     </details>}
     <h3 className="mt-4 border-t border-[var(--line)] pt-3 font-semibold">Credits thưởng theo nhóm trận</h3>
     {data.groups.length > 0 ? <div className="mt-2">
-      <RecordTable label="Credits thưởng theo nhóm trận"
-        headings={["Bản đồ", "Chế độ", "Độ khó", "Lượt có biên nhận", "Credits thưởng", "XP TB mỗi lượt"]}>
-        {data.groups.map(row => <tr role="row" key={JSON.stringify([row.mapId, row.difficulty])}>
-          <RecordCell label="Bản đồ">{matchMapLabel(row.mapId ?? "")}</RecordCell>
-          <RecordCell label="Chế độ">{row.mode ? modeLabel(row.mode) : "Chưa rõ"}</RecordCell>
-          <RecordCell label="Độ khó">{matchDifficultyLabel(row.difficulty ?? "")}</RecordCell>
-          <RecordCell label="Lượt có biên nhận">{formatNumber(row.receipts)}</RecordCell>
-          <RecordCell label="Credits thưởng">{formatNumber(row.credits)}</RecordCell>
-          <RecordCell label="XP TB mỗi lượt">{averageXp(row.experience, row.xpSamples)}</RecordCell>
-        </tr>)}
-      </RecordTable>
+      <MatchComparison title="Credits thưởng theo nhóm trận"
+          labels={data.groups.map(row => matchMapLabel(row.mapId ?? "") + " · " + matchDifficultyLabel(row.difficulty ?? ""))}
+          series={[
+            { label: "Credits thưởng", values: data.groups.map(row => row.credits),
+              detail: data.groups.map(row => (row.mode ? modeLabel(row.mode) : "Chưa rõ") + " · " + formatNumber(row.receipts) + " lượt có biên nhận") },
+            { label: "Lượt có biên nhận", values: data.groups.map(row => row.receipts) },
+            { label: "XP TB mỗi lượt", values: data.groups.map(row => row.xpSamples > 0 ? row.experience / row.xpSamples : null),
+              formatted: data.groups.map(row => averageXp(row.experience, row.xpSamples)) },
+          ]}>
+        <RecordTable label="Credits thưởng theo nhóm trận"
+          headings={["Bản đồ", "Chế độ", "Độ khó", "Lượt có biên nhận", "Credits thưởng", "XP TB mỗi lượt"]}>
+          {data.groups.map(row => <tr role="row" key={JSON.stringify([row.mapId, row.difficulty])}>
+            <RecordCell label="Bản đồ">{matchMapLabel(row.mapId ?? "")}</RecordCell>
+            <RecordCell label="Chế độ">{row.mode ? modeLabel(row.mode) : "Chưa rõ"}</RecordCell>
+            <RecordCell label="Độ khó">{matchDifficultyLabel(row.difficulty ?? "")}</RecordCell>
+            <RecordCell label="Lượt có biên nhận">{formatNumber(row.receipts)}</RecordCell>
+            <RecordCell label="Credits thưởng">{formatNumber(row.credits)}</RecordCell>
+            <RecordCell label="XP TB mỗi lượt">{averageXp(row.experience, row.xpSamples)}</RecordCell>
+          </tr>)}
+        </RecordTable>
+      </MatchComparison>
     </div> : <p className="muted mt-2 text-sm">Chưa có biên nhận thưởng trong kỳ.</p>}
     <p className="muted mt-2 text-xs">Tính theo ngày kết thúc trận. XP trung bình chỉ tính lượt có ghi nhận XP.</p>
   </Panel>;

@@ -761,7 +761,11 @@ createServer(async (request, response) => {
     walletTelemetry: {
       days: 30, players: 1, walletP50: 200, walletP90: 200,
       experienceSources: { gameplay: 100, admin: 0, adminGrants: 0 },
-      flows: [], purchasesByCategory: [], cohorts: [], unlocks: [],
+      flows: [{ source: "MATCH_REWARD", credits: 120, transactions: 3 }, { source: "PURCHASE", credits: -60, transactions: 2 }],
+      purchasesByCategory: [{ category: "TEAM_TOOL", creditsSpent: 60, purchases: 2 }],
+      cohorts: [{ matchesInWindow: "3–5", players: 1, walletP50: 200, walletP90: 200, gameplayCredits: 120, purchases: 2 }],
+      unlocks: [{ itemName: "Field Scanner", requiredLevel: 3, price: 60, priceWasSnapshotted: false,
+        walletAtUnlock: 120, affordabilityRatio: 2, historyComplete: false, userId: opsPlayerId, itemId, unlockedAtUtc: opsTime }],
     },
     rewardAudit: url.searchParams.get("rewardAudit") === "true" ? {
       days: 30, complete: 4, pending: 1, missing: 1, experience: 200, xpSamples: 4,

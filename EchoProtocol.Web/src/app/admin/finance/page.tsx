@@ -1,3 +1,5 @@
+import { MatchComparison } from "@/components/admin/match-comparison";
+import { CountReport } from "@/components/admin/match-bars";
 import Link from "next/link";
 import { Suspense } from "react";
 import { FinanceChart } from "@/components/admin/finance-chart";
@@ -37,6 +39,7 @@ function WalletSummary({ report, detail, walletHref }: {
     outflow += entry.outflow;
   }
   const metrics = [[copy.inflow, inflow], [copy.outflow, outflow], [copy.net, inflow - outflow], [copy.balance, detail.walletBalance]] as const;
+  const sources = [...byType].sort(([a], [b]) => label(a).localeCompare(label(b), "vi"));
   return <Panel>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="admin-section-title">{copy.wallet}</h2>
@@ -48,22 +51,30 @@ function WalletSummary({ report, detail, walletHref }: {
       </div>)}
     </dl>
     <div className="grid gap-5 xl:grid-cols-2">
-      <table className="finance-table w-full self-start text-sm">
-        <thead><tr className="border-b border-[var(--line)]">
-          <th scope="col" className="py-2 text-left">{copy.movement}</th>
-          <th scope="col" className="py-2 text-right">{copy.inflow}</th>
-          <th scope="col" className="py-2 text-right">{copy.outflow}</th>
-        </tr></thead>
-        <tbody>
-          {!byType.size && <tr><td className="muted py-2" colSpan={3}>{copy.noActivity}</td></tr>}
-          {[...byType].sort(([a], [b]) => label(a).localeCompare(label(b), "vi")).map(([type, [added, spent]]) =>
-            <tr key={type} className="border-b border-[var(--line)]">
-              <th scope="row" className="py-2 text-left font-normal">{label(type)}</th>
-              <td className="py-2 text-right tabular-nums">{number(added)}</td>
-              <td className="py-2 text-right tabular-nums">{number(spent)}</td>
-            </tr>)}
-        </tbody>
-      </table>
+      <div className="min-w-0">
+        <h3 className="text-sm font-semibold">{copy.movement}</h3>
+        {sources.length ? <MatchComparison title={copy.movement} labels={sources.map(([type]) => label(type))}
+          series={[
+            { label: copy.inflow, values: sources.map(([, [added]]) => added) },
+            { label: copy.outflow, values: sources.map(([, [, spent]]) => spent) },
+          ]}>
+          <table aria-label={copy.movement} className="finance-table w-full self-start text-sm">
+            <thead><tr className="border-b border-[var(--line)]">
+              <th scope="col" className="py-2 text-left">{copy.movement}</th>
+              <th scope="col" className="py-2 text-right">{copy.inflow}</th>
+              <th scope="col" className="py-2 text-right">{copy.outflow}</th>
+            </tr></thead>
+            <tbody>
+              {sources.map(([type, [added, spent]]) =>
+                <tr key={type} className="border-b border-[var(--line)]">
+                  <th scope="row" className="py-2 text-left font-normal">{label(type)}</th>
+                  <td className="py-2 text-right tabular-nums">{number(added)}</td>
+                  <td className="py-2 text-right tabular-nums">{number(spent)}</td>
+                </tr>)}
+            </tbody>
+          </table>
+        </MatchComparison> : <p className="muted mt-2 text-sm">{copy.noActivity}</p>}
+      </div>
       <div className="min-w-0">
         <h3 className="font-semibold">{copy.walletTrend}</h3>
         <FinanceChart title={copy.walletTrend} rows={[...byDay].map(([day, values]) => ({ day, values }))}
@@ -92,6 +103,11 @@ async function FinanceReport({ days, userId }: { days: number; userId: string })
   const payerTotals = report.paidTotals.flatMap(({ currency, amount, payers }) =>
     payers ? [{ currency, average: amount / payers, payers }] : []);
   const itemSpending = report.itemSpending ?? report.topItems;
+  const itemLink = (item: typeof itemSpending[number]) =>
+    <Link className="admin-link break-words font-medium"
+        href={"/admin/purchases" + queryString({ ...filters, shopItemId: item.itemId })}>{item.name || "—"}</Link>;
+  const playerLink = (player: { userId: string; username: string }) => userId ? player.username :
+    <Link className="admin-link break-words" href={"/admin/finance" + queryString({ days, userId: player.userId })}>{player.username}</Link>;
   return <div className="space-y-4">
     <FinanceSummaryCards report={report} userId={userId} detailed />
     <details className="muted text-xs">
@@ -158,23 +174,33 @@ async function FinanceReport({ days, userId }: { days: number; userId: string })
         <summary className="cursor-pointer font-semibold">{copy.payerTopUps}</summary>
         {!payerTopUps.length ? <p className="muted mt-2 text-sm">{copy.noPlayers}</p> : <>
           {topUpActivity.firstTime + topUpActivity.repeat > 20 && <p className="muted mt-2 text-sm">{copy.payerTopUpLimit}</p>}
-          <div className="mt-2 overflow-x-auto">
-            <table aria-label={copy.payerTopUps} className="finance-table w-full text-sm [&_th]:!whitespace-normal">
-              <thead><tr>
-                <th scope="col" className="text-left">{copy.payerName}</th>
-                <th scope="col" className="!text-right">{copy.payerPeriodAmount}</th>
-                <th scope="col" className="!text-right">{copy.payerLifetimeAmount}</th>
-              </tr></thead>
-              <tbody>{payerTopUps.map(player => <tr key={player.userId + "/" + player.currency}>
-                <th scope="row" className="text-left normal-case tracking-normal">
-                  {userId ? player.username : <Link className="admin-link break-words"
-                    href={"/admin/finance" + queryString({ days, userId: player.userId })}>{player.username}</Link>}
-                </th>
-                <td className="text-right tabular-nums">{money(player.periodAmount, player.currency)}</td>
-                <td className="text-right font-semibold tabular-nums">{money(player.lifetimeAmount, player.currency)}</td>
-              </tr>)}</tbody>
-            </table>
-          </div>
+          {[...new Set(payerTopUps.map(row => row.currency))].map(currency => {
+            const players = payerTopUps.filter(row => row.currency === currency);
+            return <MatchComparison key={currency} title={copy.payerTopUps + " · " + currency}
+              labels={players.map(playerLink)} series={[
+                { label: copy.payerPeriodAmount + " · " + currency, values: players.map(row => row.periodAmount),
+                  formatted: players.map(row => money(row.periodAmount, currency)) },
+                { label: copy.payerLifetimeAmount + " · " + currency, values: players.map(row => row.lifetimeAmount),
+                  formatted: players.map(row => money(row.lifetimeAmount, currency)) },
+              ]}>
+              <div className="mt-2 overflow-x-auto">
+                <table aria-label={copy.payerTopUps} className="finance-table w-full text-sm [&_th]:!whitespace-normal">
+                  <thead><tr>
+                    <th scope="col" className="text-left">{copy.payerName}</th>
+                    <th scope="col" className="!text-right">{copy.payerPeriodAmount}</th>
+                    <th scope="col" className="!text-right">{copy.payerLifetimeAmount}</th>
+                  </tr></thead>
+                  <tbody>{players.map(player => <tr key={player.userId + "/" + player.currency}>
+                    <th scope="row" className="text-left normal-case tracking-normal">
+                      {playerLink(player)}
+                    </th>
+                    <td className="text-right tabular-nums">{money(player.periodAmount, player.currency)}</td>
+                    <td className="text-right font-semibold tabular-nums">{money(player.lifetimeAmount, player.currency)}</td>
+                  </tr>)}</tbody>
+                </table>
+              </div>
+            </MatchComparison>;
+          })}
         </>}
       </details>}
     </Panel>}
@@ -207,41 +233,45 @@ async function FinanceReport({ days, userId }: { days: number; userId: string })
             fromUtc={report.fromUtc} toUtc={report.toUtc} />)}
           <h3 className="mt-5 border-t border-[var(--line)] pt-3 text-sm font-semibold">{copy.statusStats}</h3>
           {detail.paymentStatuses.length === 0 ? <p className="muted mt-2 text-sm">{copy.noOrders}</p> :
-            <dl className="mt-2 grid gap-x-4 gap-y-2 text-sm sm:grid-cols-2">
-              {detail.paymentStatuses.map(row => <div key={row.status} className="flex justify-between gap-3">
-                <dt className="muted">{label(row.status)}</dt><dd className="tabular-nums">{number(row.orders)}</dd>
-              </div>)}
-            </dl>}
+            <CountReport title={copy.statusStats} category="Trạng thái" unit="đơn"
+              rows={detail.paymentStatuses.map(row => [label(row.status), row.orders])} />}
         </>}
       </Panel>
       <Panel className="min-w-0">
         <h2 className="admin-section-title">{copy.topItems}</h2>
         {!itemSpending.length ? <p className="muted mt-2">{copy.noPurchases}</p> :
-          <div className="mt-2 max-h-[28rem] overflow-auto" tabIndex={itemSpending.length > 8 ? 0 : undefined}>
-            <table aria-label={copy.topItems} className="finance-table w-full text-sm">
-              <thead className="sticky top-0 bg-[var(--panel)]"><tr className="border-b border-[var(--line)]">
-                <th scope="col" className="py-2 text-left">{copy.item}</th>
-                <th scope="col" className="hidden px-2 py-2 text-left sm:table-cell">{copy.category}</th>
-                <th scope="col" className="px-1 py-2 text-right">{copy.count}</th>
-                <th scope="col" className="py-2 text-right">{copy.actualCredits}</th>
-              </tr></thead>
-              <tbody>{itemSpending.map(item => <tr key={item.itemId} className="border-b border-[var(--line)]">
-                <td className="py-2">
-                  <div className="flex items-center gap-2">
-                    {item.name && <span className="hidden shrink-0 sm:block"><ShopItemImage itemId={item.itemId} name={item.name} /></span>}
-                    <div className="min-w-0">
-                      <Link className="admin-link break-words font-medium"
-                        href={"/admin/purchases" + queryString({ ...filters, shopItemId: item.itemId })}>{item.name || "—"}</Link>
-                      <p className="muted mt-1 text-xs sm:hidden">{label(item.category)}</p>
+          <MatchComparison title={copy.topItems} labels={itemSpending.map(itemLink)}
+            series={[
+              { label: copy.actualCredits, values: itemSpending.map(item => item.creditsSpent),
+                detail: itemSpending.map(item => label(item.category) + " · " + number(item.purchases) + " lượt mua") },
+              { label: copy.count, values: itemSpending.map(item => item.purchases),
+                detail: itemSpending.map(item => label(item.category) + " · " + number(item.creditsSpent) + " Credits") },
+            ]}>
+            <div className="mt-2 max-h-[28rem] overflow-auto" tabIndex={itemSpending.length > 8 ? 0 : undefined}>
+              <table aria-label={copy.topItems} className="finance-table w-full text-sm">
+                <thead className="sticky top-0 bg-[var(--panel)]"><tr className="border-b border-[var(--line)]">
+                  <th scope="col" className="py-2 text-left">{copy.item}</th>
+                  <th scope="col" className="hidden px-2 py-2 text-left sm:table-cell">{copy.category}</th>
+                  <th scope="col" className="px-1 py-2 text-right">{copy.count}</th>
+                  <th scope="col" className="py-2 text-right">{copy.actualCredits}</th>
+                </tr></thead>
+                <tbody>{itemSpending.map(item => <tr key={item.itemId} className="border-b border-[var(--line)]">
+                  <td className="py-2">
+                    <div className="flex items-center gap-2">
+                      {item.name && <span className="hidden shrink-0 sm:block"><ShopItemImage itemId={item.itemId} name={item.name} /></span>}
+                      <div className="min-w-0">
+                        {itemLink(item)}
+                        <p className="muted mt-1 text-xs sm:hidden">{label(item.category)}</p>
+                      </div>
                     </div>
-                  </div>
-                </td>
-                <td className="muted hidden px-2 py-2 sm:table-cell">{label(item.category)}</td>
-                <td className="px-1 py-2 text-right tabular-nums">{number(item.purchases)}</td>
-                <td className="py-2 text-right tabular-nums">{number(item.creditsSpent)}</td>
-              </tr>)}</tbody>
-            </table>
-          </div>}
+                  </td>
+                  <td className="muted hidden px-2 py-2 sm:table-cell">{label(item.category)}</td>
+                  <td className="px-1 py-2 text-right tabular-nums">{number(item.purchases)}</td>
+                  <td className="py-2 text-right tabular-nums">{number(item.creditsSpent)}</td>
+                </tr>)}</tbody>
+              </table>
+            </div>
+          </MatchComparison>}
       </Panel>
     </div>
     {detail && <WalletSummary report={report} detail={detail}

@@ -118,8 +118,11 @@ test("partial coverage, keyboard, map groups and pending reconnect", async ({ pa
   await expect(first.locator(".daily-bar")).toHaveCSS("height", "0px");
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("img", { name: /11\/11\/2026 · 4 người/ })).toBeFocused();
-  await page.keyboard.press("Tab");
-  const summary = page.getByText("Xem số liệu từng ngày");
+  await page.keyboard.press("ArrowLeft");
+  await expect(first).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  const summary = page.getByRole("group", { name: "Người mở game theo ngày", exact: true })
+    .getByRole("button", { name: "Bảng số liệu" });
   await expect(summary).toBeFocused();
   await expect(summary).toHaveCSS("outline-style", "solid");
   await page.keyboard.press("Enter");
@@ -216,7 +219,8 @@ test("90 days on mobile, zero samples, and no private payload in the overview", 
   await expect(page.getByText("Vào phòng thất bại").locator("..")).toContainText("—");
   await expect(page.getByText("Ping P95").locator("..")).toContainText("—");
   await expect(page.locator(".daily-column")).toHaveCount(90);
-  await page.getByText("Xem số liệu từng ngày").click();
+  await page.getByRole("group", { name: "Người mở game theo ngày", exact: true })
+    .getByRole("button", { name: "Bảng số liệu" }).click();
   await expect(page.getByRole("table").getByRole("row")).toHaveCount(91);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.getByText("Menu quản trị", { exact: false }).first().click();
@@ -257,10 +261,46 @@ test("admin menu and report tabs share the overview theme at desktop and mobile 
   }
 });
 
+test("player charts keep retention samples and the selected metric when switching views", async ({ page, request }) => {
+  await setup(request, { [activity]: {
+    ...engagement, players: { ...engagement.players, levels: [{ level: 1, players: 7 }, { level: 2, players: 2 }] },
+    funnel: { from: "2026-11-10", registered: 12, openedGame: 10, enteredMatch: 8, hasMatchResult: 6, hasRewardReceipt: 5 },
+    retention: [
+      { day: 1, eligible: 10, returned: 3, returnedOnOrAfter: 8 },
+      { day: 7, eligible: 4, returned: 0, returnedOnOrAfter: 2 },
+      { day: 30, eligible: 0, returned: 0, returnedOnOrAfter: 0 },
+    ],
+  } });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/admin/activity?days=30");
+  await page.getByText("Số người theo cấp hiện tại", { exact: true }).click();
+  const group = (name: string) => page.getByRole("group", { name, exact: true });
+  const retention = group("Người chơi mới quay lại");
+  await expect(retention.locator("strong")).toHaveText(["30%", "0%", "—"]);
+  await retention.getByRole("combobox").selectOption({ label: "Tỷ lệ từ ngày đó" });
+  await expect(retention.locator("strong")).toHaveText(["80%", "50%", "—"]);
+  for (const name of ["Người chơi mới quay lại", "Người mở game theo ngày", "Số người theo cấp hiện tại", "Hành trình người chơi mới"]) {
+    const section = group(name);
+    await section.getByRole("button", { name: "Bảng số liệu" }).click();
+    await expect(section.getByRole("table")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await section.getByRole("button", { name: "Biểu đồ" }).click();
+    await expect(section.getByRole("button", { name: "Biểu đồ" })).toHaveAttribute("aria-pressed", "true");
+  }
+  await expect(retention.locator("strong")).toHaveText(["80%", "50%", "—"]);
+});
+
 test("quality drilldown keeps its build across periods and releases it on version change", async ({ page, request }) => {
   await setup(request, { [quality]: { ...performanceReport, versions: ["1.0", "2.0"] } });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/admin/activity/quality");
+  const builds = page.getByRole("group", { name: "Chất lượng theo bản game", exact: true });
+  await expect(builds.locator("figure strong")).toHaveText(["40 FPS", "60 FPS"]);
+  await builds.getByRole("combobox").selectOption({ label: "Ping P95" });
+  await expect(builds.locator("figure strong")).toHaveText(["36 ms", "70 ms"]);
+  await builds.getByRole("button", { name: "Bảng số liệu" }).click();
+  await expect(builds.getByRole("table")).toContainText("P95 70 ms");
+  await builds.getByRole("button", { name: "Biểu đồ" }).click();
   await expect(page.getByRole("link", { name: "Bản 00000000…0002" })).toBeVisible();
   await page.getByRole("link", { name: "Bản 00000000…0001" }).click();
   const apply = page.getByRole("button", { name: "Áp dụng", exact: true });

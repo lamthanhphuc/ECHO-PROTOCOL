@@ -1,3 +1,4 @@
+import { MatchComparison } from "./match-comparison";
 import { Panel } from "@/components/ui/panel";
 import { RecordCell, RecordTable } from "@/components/ui/record-table";
 import type { EconomyData } from "@/lib/types/operations";
@@ -26,28 +27,41 @@ export function EconomyProgressionReport({ data, days }: { data: Progression; da
       <section className="min-w-0">
         <h3 className="mb-2 font-semibold">Người chơi đạt mốc cấp</h3>
         {data.milestones.length > 0 ? <>
-          <RecordTable label="Người chơi đạt mốc cấp"
-            headings={["Mốc cấp", "Tổng số người", "XP từ trận", "XP do admin cấp"]}>
-            {data.milestones.map(row => <tr role="row" key={row.level} className="tabular-nums">
-              <RecordCell label="Mốc cấp">Cấp {formatNumber(row.level)}</RecordCell>
-              <RecordCell label="Tổng số người">{formatNumber(row.players)}</RecordCell>
-              <RecordCell label="XP từ trận">{formatNumber(row.matchPlayers)}</RecordCell>
-              <RecordCell label="XP do admin cấp">{formatNumber(row.adminPlayers)}</RecordCell>
-            </tr>)}
-          </RecordTable>
+          <MatchComparison title="Người chơi đạt mốc cấp" labels={data.milestones.map(row => "Cấp " + formatNumber(row.level))}
+              series={[
+                { label: "Tổng số người", values: data.milestones.map(row => row.players) },
+                { label: "Người đạt mốc từ XP trận", values: data.milestones.map(row => row.matchPlayers) },
+                { label: "Người đạt mốc từ XP admin cấp", values: data.milestones.map(row => row.adminPlayers) },
+              ]}>
+            <RecordTable label="Người chơi đạt mốc cấp"
+              headings={["Mốc cấp", "Tổng số người", "XP từ trận", "XP do admin cấp"]}>
+              {data.milestones.map(row => <tr role="row" key={row.level} className="tabular-nums">
+                <RecordCell label="Mốc cấp">Cấp {formatNumber(row.level)}</RecordCell>
+                <RecordCell label="Tổng số người">{formatNumber(row.players)}</RecordCell>
+                <RecordCell label="XP từ trận">{formatNumber(row.matchPlayers)}</RecordCell>
+                <RecordCell label="XP do admin cấp">{formatNumber(row.adminPlayers)}</RecordCell>
+              </tr>)}
+            </RecordTable>
+          </MatchComparison>
           <p className="muted mt-2 text-xs">Tổng số người đếm mỗi người một lần ở từng mốc.</p>
         </> : <p className="muted text-sm">Chưa ghi nhận người chơi lên cấp trong kỳ.</p>}
       </section>
       <section className="min-w-0">
         <h3 className="mb-2 font-semibold">Ngoại trang tiến trình đã nhận</h3>
-        {data.cosmetics.length > 0 ? <RecordTable label="Ngoại trang tiến trình đã nhận"
-          headings={["Ngoại trang", "Đã nhận trong kỳ", "Tổng đã nhận"]}>
-          {data.cosmetics.map(row => <tr role="row" key={row.rewardKey} className="tabular-nums">
-            <RecordCell label="Ngoại trang">{row.name}</RecordCell>
-            <RecordCell label="Đã nhận trong kỳ">{formatNumber(row.inPeriod)}</RecordCell>
-            <RecordCell label="Tổng đã nhận">{formatNumber(row.received)}</RecordCell>
-          </tr>)}
-        </RecordTable> : <p className="muted text-sm">Chưa ghi nhận lượt cấp ngoại trang tiến trình.</p>}
+        {data.cosmetics.length > 0 ? <MatchComparison title="Ngoại trang tiến trình đã nhận"
+            labels={data.cosmetics.map(row => row.name)} series={[
+              { label: "Đã nhận trong kỳ", values: data.cosmetics.map(row => row.inPeriod) },
+              { label: "Tổng đã nhận", values: data.cosmetics.map(row => row.received) },
+            ]}>
+          <RecordTable label="Ngoại trang tiến trình đã nhận"
+            headings={["Ngoại trang", "Đã nhận trong kỳ", "Tổng đã nhận"]}>
+            {data.cosmetics.map(row => <tr role="row" key={row.rewardKey} className="tabular-nums">
+              <RecordCell label="Ngoại trang">{row.name}</RecordCell>
+              <RecordCell label="Đã nhận trong kỳ">{formatNumber(row.inPeriod)}</RecordCell>
+              <RecordCell label="Tổng đã nhận">{formatNumber(row.received)}</RecordCell>
+            </tr>)}
+          </RecordTable>
+        </MatchComparison> : <p className="muted text-sm">Chưa ghi nhận lượt cấp ngoại trang tiến trình.</p>}
       </section>
     </div>
   </Panel>;

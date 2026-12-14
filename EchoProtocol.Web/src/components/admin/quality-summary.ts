@@ -2,9 +2,13 @@ import type { AdminGameQualityBuild } from "@/lib/types/admin";
 
 const decimal = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 });
 
+export function perSample(numerator: number, denominator: number) {
+  return denominator > 0 && numerator >= 0 && Number.isFinite(numerator) ? numerator / denominator : null;
+}
+
 export function measure(numerator: number, denominator: number, unit: string) {
-  return denominator > 0 && numerator >= 0 && Number.isFinite(numerator)
-    ? decimal.format(numerator / denominator) + " " + unit : "—";
+  const value = perSample(numerator, denominator);
+  return value == null ? "—" : decimal.format(value) + " " + unit;
 }
 
 export function fps(frames: number, milliseconds: number) {

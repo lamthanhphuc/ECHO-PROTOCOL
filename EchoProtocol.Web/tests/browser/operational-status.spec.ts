@@ -329,6 +329,11 @@ test("room summary reports real regions and keeps its period across room filters
   await expect(page.getByText("Phòng đã đóng", { exact: true }).locator("..")).toContainText("8");
   await expect(page.getByText("Đóng khi chưa từng bắt đầu trận", { exact: true }).locator("..")).toContainText("4");
   await expect(page.getByText("Chủ phòng rời phòng", { exact: true }).locator("..")).toContainText("3");
+  const regionChart = page.getByRole("group", { name: "Khu vực kết nối thực tế" });
+  await expect(regionChart.locator("li").filter({ hasText: "Singapore" })).toContainText("8");
+  await regionChart.getByRole("combobox").selectOption({ label: "Trận đã bắt đầu" });
+  await expect(regionChart.locator("li").filter({ hasText: "Singapore" })).toContainText("11");
+  await regionChart.getByRole("button", { name: "Bảng số liệu" }).click();
   const regions = page.getByRole("table", { name: "Khu vực kết nối thực tế" });
   await expect(regions.getByRole("row", { name: /Singapore/ }).getByRole("cell", { name: "11", exact: true })).toBeVisible();
   await expect(regions.getByRole("rowheader", { name: "Chưa ghi nhận khu vực" })).toBeVisible();
