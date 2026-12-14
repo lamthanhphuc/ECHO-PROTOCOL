@@ -65,6 +65,7 @@ public class AppDbContext : DbContext
     public DbSet<AEDV02VerifiedSource> AEDV02VerifiedSources => Set<AEDV02VerifiedSource>();
     public DbSet<AEDV02SceneContent> AEDV02SceneContents => Set<AEDV02SceneContent>();
     public DbSet<AEDV02SkillObservation> AEDV02SkillObservations => Set<AEDV02SkillObservation>();
+    public DbSet<PaymentPackageVersion> PaymentPackageVersions => Set<PaymentPackageVersion>();
     public DbSet<PaymentOrder> PaymentOrders => Set<PaymentOrder>();
     public DbSet<PaymentCheckout> PaymentCheckouts => Set<PaymentCheckout>();
     public DbSet<PaymentProviderEvent> PaymentProviderEvents => Set<PaymentProviderEvent>();

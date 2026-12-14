@@ -1990,6 +1990,45 @@ namespace EchoProtocol.Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EchoProtocol.Api.Entities.PaymentPackageVersion", b =>
+                {
+                    b.Property<string>("ProductReference")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("AdminUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Amount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("ChangedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("PreviousJson")
+                        .HasColumnType("text");
+
+                    b.Property<int>("WalletCredit")
+                        .HasColumnType("integer");
+
+                    b.HasKey("ProductReference", "Revision");
+
+                    b.HasIndex("ChangedAtUtc");
+
+                    b.ToTable("PaymentPackageVersions");
+                });
+
             modelBuilder.Entity("EchoProtocol.Api.Entities.PaymentProviderEvent", b =>
                 {
                     b.Property<Guid>("PaymentProviderEventId")
