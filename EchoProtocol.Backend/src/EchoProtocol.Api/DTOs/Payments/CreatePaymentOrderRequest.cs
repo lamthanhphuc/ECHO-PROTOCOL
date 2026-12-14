@@ -5,6 +5,7 @@ namespace EchoProtocol.Api.DTOs.Payments;
 
 public sealed class CreatePaymentOrderRequest
 {
+    public int? ExpectedRevision { get; set; }
     public string ProductReference { get; set; } = string.Empty;
     public string Provider { get; set; } = string.Empty;
     public string IdempotencyKey { get; set; } = string.Empty;

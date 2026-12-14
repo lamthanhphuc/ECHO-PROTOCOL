@@ -15,7 +15,8 @@ export default async function TopUpPage() {
     {catalog.items.length === 0 ? <p className="muted">Hiện chưa có gói nạp khả dụng.</p> :
       <div className="grid gap-3 sm:grid-cols-2">
         {catalog.items.map(item => <article key={item.productReference} className="panel flex flex-wrap items-center justify-between gap-3 rounded-lg px-4 py-3">
-          <div><h2 className="font-semibold">{formatNumber(item.walletCredit)} Credits</h2>
+          <div className="min-w-0 max-w-full">{item.revision ? <p className="mb-1 break-words text-sm">{item.displayName}</p> : null}
+            <h2 className="font-semibold">{formatNumber(item.walletCredit)} Credits</h2>
             <p className="muted mt-1 text-sm tabular-nums">{formatMoney(item.amount, item.currency)}</p></div>
           <Link className="button" href={`/wallet?product=${encodeURIComponent(item.productReference)}`}>Chọn gói</Link>
         </article>)}

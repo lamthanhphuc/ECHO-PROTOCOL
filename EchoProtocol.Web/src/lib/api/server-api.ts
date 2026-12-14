@@ -12,6 +12,7 @@ import type { ProfileTuningData, RemoteGameplayField } from "@/lib/types/profile
 import type { EconomyAuditPage, EconomyData, GameAnnouncement, MatchContent, ShopPromotionsData } from "@/lib/types/operations";
 import type { BalanceAnalytics, PlayerAIHistory } from "@/lib/types/balance-analytics";
 import type {
+  AdminPaymentPackages,
   PaymentCatalog,
   PaymentCheckout,
   PaymentOrder,
@@ -133,6 +134,7 @@ export const adminApi = {
   user: (id: string) => authorized<AdminUser>(`/api/admin/users/${encodeURIComponent(id)}`),
   userProgression: (id: string) => authorized<AdminUserProgression>(`/api/admin/users/${encodeURIComponent(id)}/experience`),
   playerInventory: (userId: string) => authorized<AdminInventory>(`/api/admin/users/${encodeURIComponent(userId)}/inventory`),
+  paymentPackages: (page: number) => authorized<AdminPaymentPackages>("/api/admin/payment-packages?page=" + page),
   payments: (query: string) => authorized<AdminPaymentsPage>(`/api/admin/payments${query}`),
   payment: (id: string) =>
     authorized<AdminPaymentDetail>(`/api/admin/payments/${encodeURIComponent(id)}`),

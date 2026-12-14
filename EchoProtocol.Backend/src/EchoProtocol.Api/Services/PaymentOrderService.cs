@@ -57,11 +57,16 @@ public sealed class PaymentOrderService : IPaymentOrderService
                 : Fail("Payment provider is not allowed", ErrorCodes.PaymentProviderInvalid);
         }
 
-        var productResult = ResolveProduct(productReference);
+        var version = await _db.PaymentPackageVersions.AsNoTracking()
+            .Where(x => x.ProductReference == productReference)
+            .OrderByDescending(x => x.Revision).FirstOrDefaultAsync(cancellationToken);
+        var productResult = ResolveProduct(productReference, version);
         if (!productResult.IsSuccess)
             return Fail(productResult.Message, productResult.ErrorCode!);
 
         var product = productResult.Data!;
+        if (request.ExpectedRevision is { } expected && product.Revision != expected)
+            return Fail("Payment package changed", ErrorCodes.PaymentPackageChanged);
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
         ShopItem? purchasedItem = null;
@@ -264,9 +269,9 @@ public sealed class PaymentOrderService : IPaymentOrderService
             .FirstOrDefault(item =>
                 item.Length > 0 && string.Equals(item, requestedProvider, StringComparison.OrdinalIgnoreCase));
 
-    private ServiceResult<PaymentProductSettings> ResolveProduct(string productReference)
+    private ServiceResult<PaymentProductSettings> ResolveProduct(string productReference, PaymentPackageVersion? version)
     {
-        if (_catalog.Products.Length == 0)
+        if (_catalog.Products.Length == 0 && version is null)
             return ServiceResult<PaymentProductSettings>.Failure(
                 "Payment product catalog is not configured",
                 ErrorCodes.PaymentConfigurationMissing);
@@ -279,6 +284,7 @@ public sealed class PaymentOrderService : IPaymentOrderService
                 ErrorCodes.PaymentConfigurationInvalid);
 
         var product = matches.SingleOrDefault();
+        if (version is not null) product = PaymentPackages.Product(version, product);
         if (product is null || !product.IsActive)
             return ServiceResult<PaymentProductSettings>.Failure(
                 "Payment product is unknown or disabled",

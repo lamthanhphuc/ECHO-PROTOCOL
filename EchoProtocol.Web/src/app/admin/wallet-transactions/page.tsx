@@ -27,7 +27,7 @@ const changeFields: TransactionField[] = [{
 
 function transactionLabel(item: AdminWalletTransaction) {
   if (item.type === "PURCHASE") return item.description?.startsWith("Mua ") ? item.description : "Mua vật phẩm";
-  if (item.type === "PAYMENT_FULFILLMENT" && item.description) return "Nạp Credits · " + paymentProductLabel(item.description);
+  if (item.type === "PAYMENT_FULFILLMENT" && item.description) return "Nạp Credits · " + paymentProductLabel(item.description, item.amount);
   return statusLabel(item.type);
 }
 

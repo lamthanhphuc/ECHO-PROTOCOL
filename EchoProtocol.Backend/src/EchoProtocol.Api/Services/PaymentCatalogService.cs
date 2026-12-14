@@ -1,3 +1,4 @@
+using EchoProtocol.Api.Entities;
 using EchoProtocol.Api.Common;
 using EchoProtocol.Api.Configurations;
 using EchoProtocol.Api.DTOs.Payments;
@@ -11,7 +12,7 @@ public sealed class PaymentCatalogService(IOptions<PaymentCatalogSettings> optio
 {
     private readonly PaymentCatalogSettings _catalog = options.Value;
 
-    public ServiceResult<PaymentCatalogResponse> GetActiveWalletProducts()
+    public ServiceResult<PaymentCatalogResponse> GetActiveWalletProducts(IReadOnlyList<PaymentPackageVersion>? versions = null)
     {
         var provider = _catalog.AllowedProviders
             .Select(item => item.Trim().ToUpperInvariant())
@@ -19,11 +20,11 @@ public sealed class PaymentCatalogService(IOptions<PaymentCatalogSettings> optio
         if (provider is null)
             return Fail("PAYOS is not configured as an allowed payment provider");
 
-        var products = _catalog.Products
+        var products = PaymentPackages.Merge(_catalog.Products, versions ?? [])
             .Where(item => item.IsActive &&
                 string.Equals(item.Purpose.Trim(), "WALLET_CREDIT", StringComparison.OrdinalIgnoreCase))
             .ToArray();
-        if (products.Length == 0)
+        if (products.Length == 0 && versions is not { Count: > 0 })
             return Fail("No active wallet payment products are configured");
 
         if (products.GroupBy(item => item.ProductReference.Trim(), StringComparer.Ordinal)
@@ -46,6 +47,7 @@ public sealed class PaymentCatalogService(IOptions<PaymentCatalogSettings> optio
                 .ThenBy(item => item.ProductReference, StringComparer.Ordinal)
                 .Select(item => new PaymentCatalogItemResponse
                 {
+                    Revision = item.Revision,
                     ProductReference = item.ProductReference.Trim(),
                     DisplayName = item.DisplayName.Trim(),
                     Amount = item.Amount,

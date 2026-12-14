@@ -7,7 +7,30 @@ export type PaymentStatus =
   | "CANCELLED"
   | "EXPIRED";
 
+export interface PaymentPackage {
+  productReference: string;
+  revision: number;
+  displayName: string;
+  amount: number;
+  walletCredit: number;
+  isActive: boolean;
+}
+
+export interface AdminPaymentPackages {
+  items: PaymentPackage[];
+  page: number;
+  totalPages: number;
+  history: {
+    admin: string | null;
+    adminUserId: string;
+    changedAtUtc: string;
+    before: PaymentPackage | null;
+    after: PaymentPackage;
+  }[];
+}
+
 export interface PaymentCatalogItem {
+  revision?: number;
   productReference: string;
   displayName: string;
   amount: number;
@@ -21,6 +44,7 @@ export interface PaymentCatalog {
 }
 
 export interface CreatePaymentOrderRequest {
+  expectedRevision?: number;
   productReference: string;
   provider: "PAYOS";
   idempotencyKey: string;

@@ -57,6 +57,53 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
     }
 
     [Fact, Trait("Category", "ControlledBootstrapPostgreSql")]
+    public async Task PaymentPackageMigrationPreservesExistingOrdersAndSerializesEdits()
+    {
+        await using var scope = await PostgresScope.CreateAsync("20261211230000_AllowKickAcknowledgement");
+        await using var db = scope.CreateDbContext();
+        var seed = new AdminSeedSettings { Username = "package-admin", Email = "pack@echo.invalid",
+            Password = Guid.NewGuid().ToString("N") };
+        await DbInitializer.InitializeAsync(db, Options.Create(seed), new BCryptPasswordHasher(), NullLogger.Instance);
+        var actor = await db.Users.Select(x => x.Id).SingleAsync();
+        var order = new PaymentOrder
+        {
+            PaymentOrderId = Guid.NewGuid(), UserId = actor, Provider = "PAYOS", Purpose = "WALLET_CREDIT",
+            ProductReference = "WALLET_COIN_500", Amount = 20000, Currency = "VND",
+            WalletCreditAmount = 500, FulfillmentKind = Enums.PaymentFulfillmentKind.WALLET_CREDIT,
+            Status = Enums.PaymentOrderStatus.CREATED, IdempotencyKey = "pre-migration",
+            RequestFingerprint = new string('a', 64), CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow
+        };
+        db.PaymentOrders.Add(order);
+        await db.SaveChangesAsync();
+        await db.Database.MigrateAsync();
+        Assert.Empty(await db.PaymentPackageVersions.ToListAsync());
+        var options = Options.Create(new PaymentCatalogSettings
+        {
+            AllowedProviders = ["PAYOS"],
+            Products = [new PaymentProductSettings { ProductReference = order.ProductReference, DisplayName = "Original",
+                Currency = "VND", Amount = 20000, Purpose = "WALLET_CREDIT", FulfillmentKind = "WALLET_CREDIT",
+                WalletCreditAmount = 500, IsActive = true, ExpiresAfterMinutes = 30 }]
+        });
+        async Task<Microsoft.AspNetCore.Mvc.IActionResult> Edit(int credits)
+        {
+            await using var writer = scope.CreateDbContext();
+            var api = new Controllers.AdminPaymentPackagesController(writer, options, TimeProvider.System);
+            var http = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+            http.User = new(new System.Security.Claims.ClaimsIdentity([
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, actor.ToString())], "Bearer"));
+            api.ControllerContext = new() { HttpContext = http };
+            return await api.Save(new() { ProductReference = order.ProductReference, DisplayName = "Revised",
+                ExpectedRevision = 0, Amount = 30000, WalletCredit = credits, IsActive = true }, default);
+        }
+        var edits = await Task.WhenAll(Edit(700), Edit(800));
+        Assert.Single(edits.OfType<Microsoft.AspNetCore.Mvc.OkObjectResult>());
+        Assert.Single(edits.OfType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>());
+        Assert.Single(await db.PaymentPackageVersions.ToListAsync());
+        var saved = await db.PaymentOrders.AsNoTracking().SingleAsync();
+        Assert.Equal((order.PaymentOrderId, 20000m, 500), (saved.PaymentOrderId, saved.Amount, saved.WalletCreditAmount!.Value));
+    }
+
+    [Fact, Trait("Category", "ControlledBootstrapPostgreSql")]
     public async Task AdminLogoutIsVisibleAcrossApiInstances()
     {
         await using var scope = await PostgresScope.CreateAsync();

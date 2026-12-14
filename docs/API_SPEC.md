@@ -938,8 +938,11 @@ No provider checkout, callback, fulfillment, or refund endpoint is part of M4-05
 
 Requires JWT Bearer authentication. `userId`, amount, currency, purpose, status,
 provider transaction identifiers, and fulfillment state are never accepted from
-the client. Amount, currency, and purpose come from the authoritative
-`PaymentCatalog` backend configuration.
+the client. The server resolves price and Credits from the current package.
+The portal includes `expectedRevision` from the public catalog. A stale selection
+returns HTTP 409 (`PAYMENT_PACKAGE_CHANGED`). A disabled product returns 404.
+Existing clients can omit the revision. Retrying an existing order key checks
+the stored request first, even if that product has since changed or closed.
 
 ```json
 {
@@ -956,9 +959,9 @@ configured, the API returns `PAYMENT_CONFIGURATION_MISSING` and creates no order
 
 ### `GET /api/payments/catalog`
 
-Requires JWT Bearer authentication. Returns active wallet-credit products from
-the same authoritative `PaymentCatalog` configuration used for order creation
-and fulfillment. The response exposes only safe display data:
+Public. Returns active wallet-credit products only. Configured products start
+at revision 0. Each approved change supersedes the previous offer. An empty
+list after disabling all packages is valid.
 
 ```json
 {
@@ -966,6 +969,7 @@ and fulfillment. The response exposes only safe display data:
     {
       "productReference": "WALLET_COIN_500",
       "displayName": "Gói 500 Coins",
+      "revision": 0,
       "amount": 20000,
       "currency": "VND",
       "walletCredit": 500,
@@ -974,6 +978,21 @@ and fulfillment. The response exposes only safe display data:
   ]
 }
 ```
+
+### `GET /api/admin/payment-packages?page=1` and `POST /api/admin/payment-packages`
+
+Both routes require ADMIN. The list includes disabled packages and pages of
+20 history entries with actor, UTC time, previous and current terms. To create,
+send a unique `TOPUP_` followed by 32 hexadecimal UUID digits as `productReference`,
+`expectedRevision: -1`, `displayName`, integer VND `amount`, integer `walletCredit`
+and boolean `isActive`. To edit or suspend, keep the reference and submit the
+current revision. Concurrent changes return 409. No delete endpoint exists.
+
+Only new orders use edited terms. Fulfillment reads the stored entitlement.
+Keep the original `PaymentCatalog` in configuration for legacy orders lacking
+that snapshot. Deploy the additive `AddPaymentPackageVersions` migration before
+the API and retain its table during application rollback. An older API cannot
+read overrides. Suspend new checkouts if rollback would restore stale offers.
 
 ### `GET /api/payments/orders/{paymentOrderId}`
 

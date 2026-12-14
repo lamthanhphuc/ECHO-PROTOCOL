@@ -44,7 +44,7 @@ export function WalletReceipt({ detail, admin = false }: { detail: WalletDetail;
         : "/inventory?source=purchased"}>{admin ? "Xem vật phẩm trong kho đồ" : "Xem kho đồ"}</Link>
     </div>}
     {payment && <div className="mt-5 border-t border-[var(--line)] pt-4">
-      <h2 className="text-lg font-semibold">{paymentProductLabel(payment.productReference)}</h2>
+      <h2 className="text-lg font-semibold">{paymentProductLabel(payment.productReference, entry.amount)}</h2>
       <p>{formatMoney(payment.amount, payment.currency)} · {statusLabel(payment.status)}</p>
       <Link className="admin-link mt-2 inline-block" href={admin ? `/admin/payments/${payment.paymentOrderId}` : `/wallet/history/${payment.paymentOrderId}`}>Xem đơn thanh toán</Link>
     </div>}

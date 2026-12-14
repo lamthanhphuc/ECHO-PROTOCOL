@@ -154,6 +154,7 @@ const paymentOrder = () => ({ ...transactionAccount, paymentOrderId: orderId,
   paidAtUtc: opsTime, fulfilledAtUtc: reconciliation.fulfilled ? opsTime : null, createdAtUtc: opsTime, updatedAtUtc: opsTime });
 const portalOrderId = "17000000-0000-0000-0000-000000000001";
 const portalLedgerId = "17000000-0000-0000-0000-000000000002";
+let packages;
 const portalProducts = [500, 750].map(walletCredit => ({ productReference: "WALLET_COIN_" + walletCredit,
   walletCredit, displayName: "Credit pack " + walletCredit, amount: walletCredit * 40, currency: "VND", provider: "PAYOS" }));
 let portalProfileMode = "normal";
@@ -573,6 +574,24 @@ createServer(async (request, response) => {
     announcement = null;
     loadoutRevision = 0;
     teamTools = [];
+  } else if (path === "/__packages" && request.method === "POST") {
+    packages = input.reset ? null : { items: portalProducts.map(p => ({ ...p, revision: 0, isActive: true })),
+      page: 1, totalPages: 1, history: [] };
+    data = {};
+  } else if (packages && reconciliationAdmin && path === "/api/admin/payment-packages") {
+    data = packages;
+    if (request.method === "POST") {
+      const before = packages.items.find(item => item.productReference === input.productReference);
+      if ((before?.revision ?? -1) !== input.expectedRevision) status = 409;
+      else {
+        const after = { ...input, provider: "PAYOS", currency: "VND", revision: (before?.revision ?? 0) + 1 };
+        packages.items = [...packages.items.filter(item => item !== before), after];
+        packages.history.unshift({ admin: "Admin", changedAtUtc: opsTime, before, after });
+        data = after;
+      }
+    }
+  } else if (packages && path === "/api/payments/catalog") {
+    data = { items: packages.items.filter(item => item.isActive) };
   } else if (path === "/api/payments/catalog") {
     data = { items: reconciliation?.changedPack
       ? [...portalProducts, { ...portalProducts[0], productReference: "RECONCILIATION_PACK", walletCredit: 400 }]

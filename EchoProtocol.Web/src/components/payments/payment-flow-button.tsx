@@ -6,6 +6,7 @@ import type { ApiResponse } from "@/lib/types/common";
 import type { PaymentCheckout, PaymentOrder } from "@/lib/types/payment";
 
 const paymentErrors: Record<string, string> = {
+  PAYMENT_PACKAGE_CHANGED: "Gói nạp đã thay đổi. Tải lại trang để kiểm tra giá và Credits.",
   PAYMENT_PRODUCT_INVALID: "Gói này hiện không còn bán. Hãy tải lại trang và chọn gói khác.",
   PAYMENT_PROVIDER_UNAVAILABLE: "Cổng thanh toán tạm thời gián đoạn. Hãy thử lại sau.",
   PAYMENT_ORDER_EXPIRED: "Đơn đã hết hạn. Bạn có thể tạo đơn mới nếu chưa chuyển tiền.",
@@ -19,8 +20,8 @@ function paymentError(response: Response, code: string | null | undefined, fallb
   return code && Object.hasOwn(paymentErrors, code) ? paymentErrors[code] : fallback;
 }
 
-export function PaymentFlowButton({ productReference, provider = "PAYOS" }: {
-  productReference: string; provider?: "PAYOS";
+export function PaymentFlowButton({ productReference, provider = "PAYOS", expectedRevision }: {
+  productReference: string; provider?: "PAYOS"; expectedRevision?: number;
 }) {
   const attempt = useRef<{ key: string; orderId?: string } | null>(null);
   const [loading, setLoading] = useState(false);
@@ -36,7 +37,7 @@ export function PaymentFlowButton({ productReference, provider = "PAYOS" }: {
       if (!current.orderId) {
         const response = await fetch("/api/bff/payments/orders", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ productReference, provider, idempotencyKey: current.key }),
+          body: JSON.stringify({ productReference, provider, expectedRevision, idempotencyKey: current.key }),
         });
         const payload = await response.json() as ApiResponse<PaymentOrder>;
         if (!response.ok || !payload.data?.paymentOrderId) {

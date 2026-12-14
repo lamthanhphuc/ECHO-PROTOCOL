@@ -436,3 +436,45 @@ test("payment recovery requires verified evidence, confirms the retry and can re
   expect((await (await request.get(fixture)).json()).data.retries).toBe(2);
   await request.post(fixture, { data: { fulfilled: true } });
 });
+
+test("admin creates, edits and disables a top-up package with attributed history", async ({ page, request }) => {
+  const setup = "http://127.0.0.1:3422/__packages";
+  await request.post(setup, { data: {} });
+  try {
+    await page.goto("/admin/payment-packages");
+    const table = page.getByRole("table", { name: "Gói nạp" });
+    await expect(table.getByText("Credit pack 500")).toBeVisible();
+    if (process.env.ECHO_PACKAGES_DIR) await page.screenshot({ path: process.env.ECHO_PACKAGES_DIR + "/packages.png" });
+    await page.getByRole("button", { name: "Thêm gói nạp" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Tên gói").fill("Gói cuối tuần");
+    await dialog.getByLabel("Giá bán (VND)").fill("40000");
+    await dialog.getByLabel("Số Credits").fill("1050");
+    await dialog.getByText("Lưu gói").click();
+    await page.getByRole("button", { name: "Xác nhận" }).click();
+    const edit = table.getByRole("button", { name: "Chỉnh sửa Gói cuối tuần" });
+    await expect(edit).toBeVisible();
+    await page.goto("/topup");
+    await expect(page.getByText("Gói cuối tuần")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "1.050 Credits" })).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/admin/payment-packages");
+    await edit.click();
+    await dialog.getByLabel("Giá bán (VND)").fill("42000");
+    await dialog.getByLabel("Số Credits").fill("1100");
+    await dialog.getByLabel("Mở bán").uncheck();
+    if (process.env.ECHO_PACKAGES_DIR) await page.screenshot({ path: process.env.ECHO_PACKAGES_DIR + "/edit-mobile.png" });
+    await dialog.getByText("Lưu gói").click();
+    await page.getByRole("button", { name: "Xác nhận" }).click();
+    await expect(table.getByText("Ngừng bán")).toBeVisible();
+    await expect(page.getByText(/Trước · Gói cuối tuần.*40.000.*1.050/)).toBeVisible();
+    await expect(page.getByText(/Sau · Gói cuối tuần.*42.000.*1.100/)).toBeVisible();
+    await expect(page.locator("ol").getByText("Admin", { exact: true })).toHaveCount(2);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.goto("/topup");
+    await expect(page.getByText("Gói cuối tuần")).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "500 Credits" })).toBeVisible();
+  } finally {
+    await request.post(setup, { data: { reset: true } });
+  }
+});

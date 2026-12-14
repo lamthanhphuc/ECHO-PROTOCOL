@@ -16,6 +16,7 @@ const items = [
   { href: "/admin/ai-profile", label: "Cách tính hồ sơ AI", group: "AI và báo cáo" },
   { href: "/admin/balance-analytics", label: "Báo cáo trận đấu", group: "AI và báo cáo" },
   { href: "/admin/finance", label: "Nạp và chi", group: "Cửa hàng và giao dịch" },
+  { href: "/admin/payment-packages", label: "Quản lý gói nạp", group: "Cửa hàng và giao dịch" },
   { href: "/admin/economy", label: "Giá và phần thưởng", group: "Cửa hàng và giao dịch" },
   { href: eventPromotionPages[0].href, aliases: [eventPromotionPages[1].href], label: "Sự kiện và ưu đãi", group: "Cửa hàng và giao dịch" },
   { href: transactionPages[0].href, aliases: transactionPages.slice(1).map(page => page.href), label: "Giao dịch", group: "Cửa hàng và giao dịch" },

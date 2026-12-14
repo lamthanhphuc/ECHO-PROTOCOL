@@ -98,6 +98,7 @@ public static class ErrorCodes
     public const string ScenarioRosterEmpty = "SCENARIO_ROSTER_EMPTY";
     public const string PaymentConfigurationMissing = "PAYMENT_CONFIGURATION_MISSING";
     public const string PaymentConfigurationInvalid = "PAYMENT_CONFIGURATION_INVALID";
+    public const string PaymentPackageChanged = "PAYMENT_PACKAGE_CHANGED";
     public const string PaymentProductInvalid = "PAYMENT_PRODUCT_INVALID";
     public const string PaymentProviderInvalid = "PAYMENT_PROVIDER_INVALID";
     public const string PaymentIdempotencyConflict = "PAYMENT_IDEMPOTENCY_CONFLICT";

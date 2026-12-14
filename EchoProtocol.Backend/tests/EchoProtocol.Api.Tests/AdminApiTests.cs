@@ -936,6 +936,65 @@ public sealed class AdminApiTests
     }
 
     [Fact]
+    public async Task PaymentPackageChangesAreAdminOnlyAndPreserveOrdersAndAudit()
+    {
+        await using var harness = await AdminHarness.CreateAsync();
+        var db = harness.Db;
+        var admin = await db.Users.SingleAsync(x => x.Id == harness.AdminUserId);
+        var player = await db.Users.SingleAsync(x => x.Username == "player");
+        using var server = CreateHttpServer(db);
+        using var client = server.CreateClient();
+        const string path = "/api/admin/payment-packages";
+        const string code = "WALLET_COIN_500";
+        const string orders = "/api/payments/orders";
+        var edit = new { productReference = code, expectedRevision = 0, displayName = "New", amount = 30000, walletCredit = 800, isActive = true };
+        var order = new { productReference = code, expectedRevision = 0, provider = "PAYOS", idempotencyKey = "original" };
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(path)).StatusCode);
+        client.DefaultRequestHeaders.Authorization = Bearer(CreateAccessToken(player));
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(path, edit)).StatusCode);
+        (await client.PostAsJsonAsync(orders, order)).EnsureSuccessStatusCode();
+        var first = await db.PaymentOrders.AsNoTracking().SingleAsync(x => x.IdempotencyKey == "original");
+
+        client.DefaultRequestHeaders.Authorization = Bearer(CreateAccessToken(admin));
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(path, edit with { walletCredit = 0 })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(path, edit with { amount = -1 })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(path, edit with { displayName = " " })).StatusCode);
+        (await client.PostAsJsonAsync(path, edit)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(path, edit)).StatusCode);
+        var change = await db.PaymentPackageVersions.SingleAsync();
+        Assert.Equal(admin.Id, change.AdminUserId);
+        Assert.Equal(500, JsonSerializer.Deserialize<PaymentPackage>(change.PreviousJson!)!.WalletCredit);
+        var published = await client.GetFromJsonAsync<ApiResponse<PaymentCatalogResponse>>("/api/payments/catalog");
+        var item = Assert.Single(published!.Data!.Items);
+        Assert.Equal(("New", 30000m, 800, 1), (item.DisplayName, item.Amount, item.WalletCredit, item.Revision));
+
+        client.DefaultRequestHeaders.Authorization = Bearer(CreateAccessToken(player));
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(orders, order with { idempotencyKey = "stale" })).StatusCode);
+        (await client.PostAsJsonAsync(orders, order with { expectedRevision = 1, idempotencyKey = "new" })).EnsureSuccessStatusCode();
+        var second = await db.PaymentOrders.SingleAsync(x => x.IdempotencyKey == "new");
+        Assert.Equal((30000m, 800), (second.Amount, second.WalletCreditAmount!.Value));
+        client.DefaultRequestHeaders.Authorization = Bearer(CreateAccessToken(admin));
+        (await client.PostAsJsonAsync(path, edit with { expectedRevision = 1, isActive = false })).EnsureSuccessStatusCode();
+        Assert.Empty((await client.GetFromJsonAsync<ApiResponse<PaymentCatalogResponse>>("/api/payments/catalog"))!.Data!.Items);
+        var added = edit with { productReference = $"TOPUP_{Guid.NewGuid():N}", expectedRevision = -1 };
+        (await client.PostAsJsonAsync(path, added)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(path, added)).StatusCode);
+        var history = (await client.GetFromJsonAsync<ApiResponse<JsonElement>>(path))!.Data.GetProperty("history");
+        Assert.Equal(3, history.GetArrayLength());
+        Assert.Equal(admin.Username, history[0].GetProperty("admin").GetString());
+
+        client.DefaultRequestHeaders.Authorization = Bearer(CreateAccessToken(player));
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync(orders, order with { idempotencyKey = "off" })).StatusCode);
+        (await client.PostAsJsonAsync(orders, order)).EnsureSuccessStatusCode();
+        var original = await db.PaymentOrders.AsNoTracking().SingleAsync(x => x.IdempotencyKey == "original");
+        Assert.Equal((first.PaymentOrderId, 20000m, 500), (original.PaymentOrderId, original.Amount, original.WalletCreditAmount!.Value));
+        (await client.PostAsJsonAsync(orders, order with { productReference = added.productReference,
+            expectedRevision = 1, idempotencyKey = "added" })).EnsureSuccessStatusCode();
+        Assert.False(await db.PaymentOrders.AnyAsync(x => x.IdempotencyKey == "stale" || x.IdempotencyKey == "off"));
+    }
+
+    [Fact]
     public async Task PlayerLogoutRevokesOnlyTheSignedInFamilyAndKeepsExistingGameSessions()
     {
         await using var harness = await AdminHarness.CreateAsync();
@@ -1020,6 +1079,19 @@ public sealed class AdminApiTests
             .ConfigureServices(services =>
             {
                 services.AddLogging();
+                services.AddSingleton(db);
+                services.AddSingleton(TimeProvider.System);
+                services.AddSingleton(Options.Create(new PaymentCatalogSettings
+                {
+                    AllowedProviders = ["PAYOS"],
+                    Products = [new PaymentProductSettings
+                    {
+                        ProductReference = "WALLET_COIN_500", Purpose = "WALLET_CREDIT", DisplayName = "Original",
+                        Currency = "VND", Amount = 20000, WalletCreditAmount = 500, IsActive = true,
+                        FulfillmentKind = "WALLET_CREDIT", ExpiresAfterMinutes = 30
+                    }]
+                }));
+                services.AddScoped<IPaymentCatalogService, PaymentCatalogService>();
                 if (auth != null) services.AddSingleton(auth);
                 services.AddControllers()
                     .AddApplicationPart(typeof(AdminController).Assembly)
@@ -1049,8 +1121,7 @@ public sealed class AdminApiTests
                     });
                 services.AddAuthorization();
                 services.AddScoped<IAdminQueryService>(_ => new AdminQueryService(db));
-                services.AddScoped<IPaymentOrderService>(_ =>
-                    new PaymentOrderService(db, Options.Create(new PaymentCatalogSettings()), TimeProvider.System));
+                services.AddScoped<IPaymentOrderService, PaymentOrderService>();
                 services.AddScoped<IPaymentCheckoutService, UnusedPaymentCheckoutService>();
                 services.AddScoped(_ => new AdminBalanceAnalyticsService(db));
                 services.AddScoped(_ => new EconomyAdminService(db, TimeProvider.System));

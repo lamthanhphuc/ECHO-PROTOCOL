@@ -7,6 +7,7 @@ public sealed class PaymentCatalogResponse
 
 public sealed class PaymentCatalogItemResponse
 {
+    public int Revision { get; init; }
     public string ProductReference { get; init; } = string.Empty;
     public string DisplayName { get; init; } = string.Empty;
     public decimal Amount { get; init; }

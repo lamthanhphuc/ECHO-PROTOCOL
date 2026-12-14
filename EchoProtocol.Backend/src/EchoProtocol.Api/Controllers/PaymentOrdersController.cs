@@ -97,7 +97,7 @@ public sealed class PaymentOrdersController(
     private static int StatusFor(string? errorCode) => errorCode switch
     {
         ErrorCodes.PaymentProductInvalid => StatusCodes.Status404NotFound,
-        ErrorCodes.PaymentIdempotencyConflict or ErrorCodes.PaymentOrderConflict => StatusCodes.Status409Conflict,
+        ErrorCodes.PaymentPackageChanged or ErrorCodes.PaymentIdempotencyConflict or ErrorCodes.PaymentOrderConflict => StatusCodes.Status409Conflict,
         ErrorCodes.PaymentOrderForbidden => StatusCodes.Status403Forbidden,
         ErrorCodes.PaymentOrderNotFound => StatusCodes.Status404NotFound,
         ErrorCodes.PaymentProviderUnavailable or ErrorCodes.PaymentCheckoutRecoveryPending =>

@@ -10,6 +10,7 @@ public sealed class PaymentCatalogSettings
 
 public sealed class PaymentProductSettings
 {
+    public int Revision { get; init; }
     public string ProductReference { get; init; } = string.Empty;
     public string DisplayName { get; init; } = string.Empty;
     public string Purpose { get; init; } = string.Empty;
