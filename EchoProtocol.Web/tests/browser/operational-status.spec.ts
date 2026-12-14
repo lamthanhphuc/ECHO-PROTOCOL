@@ -145,7 +145,7 @@ test("room statuses reflect a running match and a room expired without an admin 
   await expect(page.getByText("Phòng hết thời gian chờ kết nối.")).toBeVisible();
   await expect(page.getByText("Đã đóng", { exact: true })).toBeVisible();
   await expect(page.getByText("ROOM_LEASE_EXPIRED", { exact: true })).toBeHidden();
-  await expect(page.getByText(/Đang chờ game xác nhận/)).toHaveCount(0);
+  await expect(page.getByText(/Chưa có xác nhận từ chủ phòng/)).toHaveCount(0);
 });
 
 test("payment return follows the backend from paid to fulfilled, with no stale waiting notice", async ({ page, context, request }) => {
@@ -224,11 +224,13 @@ test("admin distinguishes closing, confirmation and technical evidence", async (
   await page.getByRole("button", { name: "Đóng phòng", exact: true }).click();
   await close.getByLabel("Lý do đóng").fill(reason);
   await close.getByRole("button", { name: "Xác nhận đóng phòng" }).click();
-  await expect(page.locator(".portal-status").filter({ hasText: "Đã gửi yêu cầu đóng · Đang chờ game xác nhận" })).toBeVisible();
+  await expect(page.locator(".portal-status").filter({ hasText: "Đã đóng trên hệ thống · Chưa có xác nhận từ chủ phòng" })).toBeVisible();
   await expect(page.getByText(/Chủ phòng đã xác nhận lúc/)).toHaveCount(0);
+  const refresh = page.getByRole("button", { name: "Kiểm tra xác nhận" });
+  await expect(refresh).toBeVisible();
   await request.post(fixture + "/__operations/ack");
-  await page.reload();
-  await expect(page.getByText("Đã đóng", { exact: true })).toBeVisible();
+  await expect(page.getByText("Đã đóng", { exact: true })).toBeVisible({ timeout: 10000 });
+  await expect(refresh).toHaveCount(0);
   await expect(page.getByText(/Chủ phòng đã xác nhận lúc/)).toBeVisible();
   await expect(page.getByText("Kết nối Photon", { exact: true })).toBeHidden();
   await page.locator("summary").filter({ hasText: /^Chi tiết kỹ thuật$/ }).last().click();

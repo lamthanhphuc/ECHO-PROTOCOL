@@ -1,4 +1,5 @@
 using EchoProtocol.Api.DTOs.Admin;
+using EchoProtocol.Api.DTOs.MatchAuthority;
 using EchoProtocol.Api.Entities;
 using EchoProtocol.Api.Enums;
 using EchoProtocol.Api.Services;
@@ -9,6 +10,43 @@ namespace EchoProtocol.Api.Tests;
 
 public sealed partial class MatchResultPostgreSqlIntegrationTests
 {
+    [Fact, Trait("Category", "M4PostgreSqlIntegration")]
+    public async Task RoomCloseAcknowledgementPreservesAuditHistoryAndRequiresTheHost()
+    {
+        await using var scope = await PostgresScope.CreateAsync("20261214083403_AddPaymentPackageVersions");
+        var seed = await scope.SeedMatchAsync();
+        await using var db = scope.CreateDbContext();
+        await db.Users.Where(user => user.Id == seed.PlayerId)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(user => user.Role, UserRole.ADMIN));
+        var rooms = new RoomSessionService(db);
+        var room = await rooms.CreateAsync(seed.HostId, new CreateRoomRequest(Guid.NewGuid(), "close-test", "asia"), default);
+        var id = room.Data!.RoomInstanceId;
+        var close = new CloseRoomRequest(Guid.NewGuid(), "Admin closed this room");
+        Assert.True((await rooms.CloseAsync(seed.PlayerId, id, close, default)).IsSuccess);
+        await db.Database.MigrateAsync();
+
+        Assert.False((await rooms.AckCloseAsync(seed.PlayerId, id, default)).IsSuccess);
+        Assert.Null((await rooms.GetForAdminAsync(seed.PlayerId, id, default)).Data!.HostExecutedAtUtc);
+        var action = db.AdminModerationActions.Where(row => row.Id == close.ActionId);
+        await Assert.ThrowsAsync<Npgsql.PostgresException>(() =>
+            action.ExecuteUpdateAsync(setters => setters.SetProperty(row => row.HostExecutedAtUtc, row => row.CreatedAtUtc.AddMinutes(-1))));
+        await Assert.ThrowsAsync<Npgsql.PostgresException>(() =>
+            action.ExecuteUpdateAsync(setters => setters.SetProperty(row => row.HostExecutedAtUtc, DateTime.UtcNow)
+                .SetProperty(row => row.Reason, "Changed")));
+        Assert.True((await rooms.AckCloseAsync(seed.HostId, id, default)).IsSuccess);
+        var confirmed = (await rooms.GetForAdminAsync(seed.PlayerId, id, default)).Data!.HostExecutedAtUtc;
+        Assert.NotNull(confirmed);
+        Assert.True((await rooms.AckCloseAsync(seed.HostId, id, default)).IsSuccess);
+        var listed = Assert.Single((await rooms.ListForAdminAsync(seed.PlayerId, default)).Data!);
+        Assert.Equal(confirmed, listed.HostExecutedAtUtc);
+
+        await Assert.ThrowsAsync<Npgsql.PostgresException>(() =>
+            action.ExecuteUpdateAsync(setters => setters.SetProperty(row => row.HostExecutedAtUtc, DateTime.UtcNow.AddMinutes(1))));
+        await Assert.ThrowsAsync<Npgsql.PostgresException>(() =>
+            action.ExecuteUpdateAsync(setters => setters.SetProperty(row => row.HostExecutedAtUtc, (DateTime?)null)));
+        await Assert.ThrowsAsync<Npgsql.PostgresException>(() => action.ExecuteDeleteAsync());
+    }
+
     [Fact, Trait("Category", "M4PostgreSqlIntegration")]
     public async Task KickAcknowledgementMigrationPreservesExistingActionsAndProtectsTheirHistory()
     {

@@ -1,9 +1,21 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AdminDialog } from "@/components/ui/admin-dialog";
 import { adminRoomClosePending } from "./connection-evidence";
+import { DashboardRefresh } from "./dashboard-refresh";
+
+export function RoomCloseRefresh({ closedAtUtc }: { closedAtUtc: string }) {
+  const router = useRouter();
+  useEffect(() => {
+    const age = Date.now() - Date.parse(closedAtUtc);
+    if (age > 30000) return;
+    const timers = [2500, 6000, 12000].map(delay => setTimeout(() => router.refresh(), delay));
+    return () => timers.forEach(clearTimeout);
+  }, [closedAtUtc, router]);
+  return <DashboardRefresh label="Kiểm tra xác nhận" />;
+}
 
 export function CloseRoomForm({ roomInstanceId, roomName }: { roomInstanceId: string; roomName: string }) {
   const router = useRouter();

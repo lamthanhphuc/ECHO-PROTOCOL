@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { CloseRoomForm } from "@/components/admin/close-room-form";
+import { CloseRoomForm, RoomCloseRefresh } from "@/components/admin/close-room-form";
 import { RoomStatus, roomExpired } from "@/components/admin/connection-evidence";
 import { KickPlayersPanel } from "@/components/admin/kick-players-panel";
 import { CopyReference } from "@/components/admin/copy-reference";
@@ -44,9 +44,11 @@ export default async function RoomPage({ params, searchParams }: {
       </dl>
       {room.closedAtUtc && <div className="mt-3 space-y-1 text-sm">
         {room.hostExecutedAtUtc && <p>Chủ phòng đã xác nhận lúc {formatAdminDate(room.hostExecutedAtUtc)}</p>}
-        <p>{room.closeReason === "HOST_LEFT" ? "Chủ phòng đã rời phòng."
+        {room.adminCloseRequested && !room.hostExecutedAtUtc && <RoomCloseRefresh closedAtUtc={room.closedAtUtc} />}
+        <p>{room.adminCloseRequested ? "Đã đóng theo yêu cầu quản trị."
+          : room.closeReason === "HOST_LEFT" ? "Chủ phòng đã rời phòng."
           : room.closeReason === "ROOM_LEASE_EXPIRED" ? "Phòng hết thời gian chờ kết nối."
-          : room.adminCloseRequested ? "Đã đóng theo yêu cầu quản trị." : "Phòng đã đóng."}</p>
+          : "Phòng đã đóng."}</p>
       </div>}
       <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
         {currentMatchHref && <Link className="admin-link" href={currentMatchHref}>{current?.[0].match.isLive ? "Xem trận hiện tại" : "Xem trận gần nhất"}</Link>}

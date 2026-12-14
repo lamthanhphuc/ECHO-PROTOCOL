@@ -77,7 +77,7 @@ const opsRoom = () => ({ roomInstanceId: opsRoomId, fusionSessionName: "room-qa"
   hostUserId: opsPlayerId, hostUsername: "host-qa", region: "auto", matchPublished: true, currentMatchId: ops.closed ? null : opsMatchId,
   createdAtUtc: opsTime, activatedAtUtc: opsTime, leaseExpiresAtUtc: ops.expiredRoom ? opsTime : new Date(Date.now() + 600_000).toISOString(),
   matchInProgress: ops.inProgress && opsMatchActive(),
-  closedAtUtc: ops.closed ? opsTime : null, closeReason: ops.closed ? ops.closed : null, hostExecutedAtUtc: ops.acknowledged ? opsTime : null, adminCloseRequested: !!ops.closed && !ops.naturalClose });
+  closedAtUtc: ops.closed ? ops.closedAtUtc ?? opsTime : null, closeReason: ops.closed ? ops.closed : null, hostExecutedAtUtc: ops.acknowledgedAtUtc ?? null, adminCloseRequested: !!ops.closed && !ops.naturalClose });
 const opsOldRoomId = "14000000-0000-0000-0000-000000000091";
 const opsOldMatchId = "14000000-0000-0000-0000-000000000092";
 const opsOldRoom = () => ({ ...opsRoom(), roomInstanceId: opsOldRoomId, hostUsername: "old-host-qa",
@@ -266,7 +266,7 @@ createServer(async (request, response) => {
     if (request.method === "POST") { portalProfileMode = input.mode ?? "normal"; portalWalletFilter = {}; }
     data = portalWalletFilter;
   } else if (ops && path === "/__operations/ack" && request.method === "POST") {
-    ops.acknowledged = true;
+    ops.acknowledgedAtUtc = new Date().toISOString();
     data = opsRoom();
   } else if (path === "/__operations") {
     if (request.method === "POST") ops = { closed: input.naturalClose ? "ROOM_LEASE_EXPIRED" : null, naturalClose: !!input.naturalClose,
@@ -545,6 +545,7 @@ createServer(async (request, response) => {
     ops.writes.push({ path, ...input });
   } else if (admin && ops && path === "/api/admin/rooms/" + opsRoomId + "/close" && request.method === "POST") {
     ops.closed = input.reason;
+    ops.closedAtUtc = new Date().toISOString();
     ops.writes.push({ path, ...input });
     data = opsRoom();
   } else if (path === "/__commerce" && request.method === "POST") {

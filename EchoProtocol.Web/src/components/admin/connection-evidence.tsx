@@ -2,7 +2,7 @@ import type { AdminMatch, AdminUser } from "@/lib/types/admin";
 import { formatAdminDate } from "@/lib/utils/format";
 import { StatusBadge } from "@/components/ui/status-badge";
 
-export const adminRoomClosePending = "Đã gửi yêu cầu đóng · Đang chờ game xác nhận";
+export const adminRoomClosePending = "Đã đóng trên hệ thống · Chưa có xác nhận từ chủ phòng";
 
 export function roomExpired(leaseExpiresAtUtc: string | undefined, observedAtUtc: string) {
   return !!leaseExpiresAtUtc && Date.parse(leaseExpiresAtUtc) <= Date.parse(observedAtUtc);
