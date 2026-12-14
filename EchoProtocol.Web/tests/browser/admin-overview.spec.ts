@@ -229,7 +229,8 @@ test("admin menu and report tabs share the overview theme at desktop and mobile 
   await page.goto("/admin");
   const menu = page.getByRole("navigation", { name: "Điều hướng quản trị", exact: true });
   const paths = await menu.getByRole("link").evaluateAll(links => links.map(link => link.getAttribute("href")!));
-  expect(paths).toHaveLength(14);
+  expect(paths).toHaveLength(15);
+  expect(paths).toContain("/admin/payment-packages");
   const shell = page.locator(".admin-shell");
   const background = await shell.evaluate(node => getComputedStyle(node).backgroundColor);
   for (const path of [...paths, "/admin/activity/matches", "/admin/activity/quality", "/admin/matches?tab=matches",

@@ -161,6 +161,10 @@ let portalProfileMode = "normal";
 let portalWalletFilter = {};
 const portalRewards = [{ rewardKey: "fixture-reward", category: "PROFILE_BADGE", displayName: "Dấu ấn người chơi",
   requiredLevel: 2, owned: true, equipped: false, grantedAtUtc: opsTime }];
+function initialPackages() {
+  return { items: portalProducts.map(p => ({ ...p, revision: 0, isActive: true })),
+    page: 1, totalPages: 1, history: [] };
+}
 const portalOrder = { paymentOrderId: portalOrderId, productReference: portalProducts[0].productReference,
   purpose: "WALLET_CREDIT", status: "PAID", fulfillmentKind: "WALLET_CREDIT", walletCreditAmount: 500,
   amount: portalProducts[0].amount, currency: "VND", provider: "PAYOS", createdAtUtc: opsTime, paidAtUtc: opsTime };
@@ -574,9 +578,10 @@ createServer(async (request, response) => {
     announcement = null;
     loadoutRevision = 0;
     teamTools = [];
+  } else if (admin && path === "/api/admin/payment-packages" && request.method === "GET") {
+    data = initialPackages();
   } else if (path === "/__packages" && request.method === "POST") {
-    packages = input.reset ? null : { items: portalProducts.map(p => ({ ...p, revision: 0, isActive: true })),
-      page: 1, totalPages: 1, history: [] };
+    packages = input.reset ? null : initialPackages();
     data = {};
   } else if (packages && reconciliationAdmin && path === "/api/admin/payment-packages") {
     data = packages;
