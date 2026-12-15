@@ -29,7 +29,7 @@ internal sealed record AdaptiveMatchEvidenceDiagnostics(string? SourceFingerprin
     AdaptiveRuntimePlanEvidence? RuntimePlan, AdaptiveSupportEvidence Support);
 
 public sealed class AdaptiveMatchAuditService(AppDbContext db, ITelemetryEventRepository telemetry,
-    ILogger<AdaptiveMatchAuditService> logger, IMemoryCache cache)
+    ILogger<AdaptiveMatchAuditService> logger, IMemoryCache cache, ProfileTuningService tuning)
 {
     public async Task<ServiceResult<object>> GetAsync(Guid matchId, CancellationToken ct)
     {
@@ -64,7 +64,7 @@ public sealed class AdaptiveMatchAuditService(AppDbContext db, ITelemetryEventRe
         var pending = ledger.Any(x => x.ApplyStatus == "PENDING");
         var profile = await db.MatchProfileProcessingJobs.AsNoTracking().Where(x => x.MatchId == matchId)
             .Select(x => new { x.Status, x.Attempts, x.LastError, x.NextAttemptAtUtc, x.ProfileTuningVersion }).SingleOrDefaultAsync(ct);
-        var mayReprocess = match.Status == MatchAuthorityStatus.Ended && (profile?.Status is "COMPLETED" or "FAILED") &&
+        var mayReprocess = match.Status == MatchAuthorityStatus.Ended && (profile?.Status is "COMPLETED" or "FAILED" or "INVALID") &&
             await MatchEligibility.ForProfileResults(db.MatchResults).AnyAsync(x => x.MatchId == matchId, ct);
         if (pending || mayReprocess)
         {
@@ -146,7 +146,7 @@ public sealed class AdaptiveMatchAuditService(AppDbContext db, ITelemetryEventRe
         var evidence = BuildEvidenceDiagnostics(latestSource, latestPlanRow, latestPlanValues,
             new AdaptiveSupportEvidence(ordinarySupport, emergencySupport), latestPlanRow != null);
         var reprocessBlock = !mayReprocess ? null : accepted is null ? "UNAVAILABLE"
-            : !ProfileTuningService.HasMatchBoundaries(accepted) ? "BOUNDARIES" : null;
+            : await tuning.ReprocessBlockAsync(matchId, accepted, ct);
         mayReprocess &= reprocessBlock is null;
         var teamProfile = await db.TeamProfiles.AsNoTracking().Where(x => x.MatchId == matchId).Select(x => new
         {

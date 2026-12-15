@@ -62,6 +62,7 @@ public sealed class MatchProfilePostProcessingWorker(
                 .SetProperty(item => item.LeaseExpiresAtUtc, leaseUntil), ct);
         if (claimed == 0) return;
 
+        DateTime? deadline = null;
         try
         {
             var repository = scope.ServiceProvider.GetRequiredService<ITelemetryEventRepository>();
@@ -73,7 +74,7 @@ public sealed class MatchProfilePostProcessingWorker(
                 result.Match = match;
                 if (!MatchEligibility.ContributesToProfiles(result))
                 {
-                    await CompleteAsync(db, job.MatchId, leaseUntil, ct);
+                    await FinishAsync(db, job.MatchId, leaseUntil, "INELIGIBLE", ct);
                     return;
                 }
             }
@@ -84,62 +85,77 @@ public sealed class MatchProfilePostProcessingWorker(
                 return;
             }
 
+            var settings = scope.ServiceProvider.GetService<IOptions<MatchAuthoritySettings>>()?.Value ?? new MatchAuthoritySettings();
+            deadline = match.EndedAtUtc?.AddHours(settings.TelemetryDelegationRetentionHours);
             var events = await repository.LoadAcceptedMatchEventsAsync(job.MatchId, ct);
-            var terminalEvents = events.Count(item => item.EventType == "MATCH_ENDED");
-            if (terminalEvents != 1)
+            var issue = await tuning.CheckSourceAsync(job.MatchId, events, ct);
+            if (issue == "PROFILE_INELIGIBLE")
             {
-                var retention = scope.ServiceProvider.GetService<IOptions<MatchAuthoritySettings>>()?.Value.TelemetryDelegationRetentionHours
-                    ?? new MatchAuthoritySettings().TelemetryDelegationRetentionHours;
-                var retryUntil = terminalEvents == 0
-                    ? match.EndedAtUtc?.AddHours(retention) : null;
-                await RetryAsync(db, job.MatchId, leaseUntil, job.Attempts + 1,
-                    terminalEvents == 0 ? "TERMINAL_TELEMETRY_MISSING" : "TERMINAL_TELEMETRY_CONFLICT", ct,
-                    retryUntil);
+                await FinishAsync(db, job.MatchId, leaseUntil, "INELIGIBLE", ct);
                 return;
             }
-
-            var users = await db.MatchPlayerBindings.AsNoTracking().Where(item => item.MatchId == job.MatchId)
-                .Select(item => item.UserId).Distinct().OrderBy(userId => userId).ToListAsync(ct);
-            foreach (var userId in users)
+            if (issue is null)
             {
-                var lineage = await db.PlayerAIProfiles.AsNoTracking().Where(x => x.UserId == userId)
-                    .Select(x => new { x.AlphaConfigVersion }).SingleOrDefaultAsync(ct);
-                var policyVersion = await ProfileTuningService.ReadAsync(db, lineage == null
-                    ? job.ProfileTuningVersion : lineage.AlphaConfigVersion, ct);
-                var policy = policyVersion is not null ? tuning.PlayerPolicy(policyVersion)
-                    : lineage?.AlphaConfigVersion == "DEV_PROFILE_ALPHA_V1" ? LegacyDevelopmentPlayerPolicy
-                    : scope.ServiceProvider.GetRequiredService<IPlayerAIProfilePolicy>();
-                var updater = new PlayerAIProfileUpdater(db, new MatchTelemetryAggregator(db, repository, policy), policy, clock);
-                var updated = await updater.ProcessAsync(job.MatchId, userId, ct);
-                if (!updated.IsSuccess)
+                // Commit all player scores, the team projection and the lease transition together.
+                await using var tx = await db.Database.BeginTransactionAsync(ct);
+                issue = await ApplyMatchAsync(scope.ServiceProvider, db, repository, tuning, job.MatchId,
+                    job.ProfileTuningVersion, events, ct);
+                if (issue is null)
                 {
-                    await RetryAsync(db, job.MatchId, leaseUntil, job.Attempts + 1, updated.ErrorCode ?? "PLAYER_PROFILE_PENDING", ct);
+                    if (await FinishAsync(db, job.MatchId, leaseUntil, "COMPLETED", ct) == 1)
+                        await tx.CommitAsync(ct);
                     return;
                 }
             }
-            var teamVersion = await ProfileTuningService.ReadAsync(db, job.ProfileTuningVersion, ct);
-            var teamPolicy = teamVersion is null ? scope.ServiceProvider.GetRequiredService<ITeamProfilePolicy>()
-                : tuning.TeamPolicy(teamVersion);
-            var team = await new TeamProfileService(db, repository, teamPolicy, clock).ProcessAsync(job.MatchId, ct);
-            if (!team.IsSuccess || team.Data?.ProcessingStatus == TeamProfileProcessingStatus.Pending)
-            {
-                await RetryAsync(db, job.MatchId, leaseUntil, job.Attempts + 1, team.ErrorCode ?? "TEAM_PROFILE_PENDING", ct);
-                return;
-            }
-            await CompleteAsync(db, job.MatchId, leaseUntil, ct);
+
+            var retryUntil = issue is "TERMINAL_TELEMETRY_MISSING" or "START_TELEMETRY_MISSING" or "PROFILE_STREAM_INCOMPLETE"
+                or ErrorCodes.TeamProfileSourceChanged or ErrorCodes.AIProfileSourceChanged ? deadline : null;
+            await RetryAsync(db, job.MatchId, leaseUntil, job.Attempts + 1, issue, ct, retryUntil);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception exception)
         {
             logger.LogError(exception, "Profile post-processing failed for match {MatchId}", job.MatchId);
-            await RetryAsync(db, job.MatchId, leaseUntil, job.Attempts + 1, exception.GetType().Name, ct);
+            var transient = exception is TimeoutException or MongoDB.Driver.MongoConnectionException
+                or System.Data.Common.DbException { IsTransient: true };
+            await RetryAsync(db, job.MatchId, leaseUntil, job.Attempts + 1, exception.GetType().Name, ct,
+                transient ? deadline : null);
         }
     }
 
-    private static Task<int> CompleteAsync(AppDbContext db, Guid matchId, DateTime leaseUntil, CancellationToken ct) =>
+    private async Task<string?> ApplyMatchAsync(IServiceProvider services, AppDbContext db, ITelemetryEventRepository repository,
+        ProfileTuningService tuning, Guid matchId, string? pin, IReadOnlyList<TelemetryEventDocument> events, CancellationToken ct)
+    {
+        var users = await db.MatchPlayerBindings.AsNoTracking().Where(item => item.MatchId == matchId)
+            .Select(item => item.UserId).Distinct().OrderBy(userId => userId).ToListAsync(ct);
+        foreach (var userId in users)
+        {
+            var lineage = await db.PlayerAIProfiles.AsNoTracking().Where(x => x.UserId == userId)
+                .Select(x => new { x.AlphaConfigVersion }).SingleOrDefaultAsync(ct);
+            var policyVersion = await ProfileTuningService.ReadAsync(db, lineage == null
+                ? pin : lineage.AlphaConfigVersion, ct);
+            var policy = policyVersion is not null ? tuning.PlayerPolicy(policyVersion)
+                : lineage?.AlphaConfigVersion == "DEV_PROFILE_ALPHA_V1" ? LegacyDevelopmentPlayerPolicy
+                : services.GetRequiredService<IPlayerAIProfilePolicy>();
+            var updater = new PlayerAIProfileUpdater(db, new MatchTelemetryAggregator(db, repository, policy), policy, clock);
+            var updated = await updater.ProcessAsync(matchId, userId, ct);
+            if (!updated.IsSuccess) return updated.ErrorCode ?? "PLAYER_PROFILE_PENDING";
+        }
+        var teamVersion = await ProfileTuningService.ReadAsync(db, pin, ct);
+        var teamPolicy = teamVersion is null ? services.GetRequiredService<ITeamProfilePolicy>()
+            : tuning.TeamPolicy(teamVersion);
+        var team = await new TeamProfileService(db, repository, teamPolicy, clock).ProcessAsync(matchId, ct);
+        if (!team.IsSuccess || team.Data is null) return team.ErrorCode ?? "TEAM_PROFILE_PENDING";
+        if (team.Data.ProcessingStatus != TeamProfileProcessingStatus.Processed) return "TEAM_PROFILE_INVALID";
+        var latest = await repository.LoadAcceptedMatchEventsAsync(matchId, ct);
+        return latest.Select(e => e.SemanticFingerprint).SequenceEqual(events.Select(e => e.SemanticFingerprint))
+            ? null : ErrorCodes.TeamProfileSourceChanged;
+    }
+
+    private static Task<int> FinishAsync(AppDbContext db, Guid matchId, DateTime leaseUntil, string status, CancellationToken ct) =>
         db.MatchProfileProcessingJobs.Where(item => item.MatchId == matchId && item.Status == "PROCESSING" &&
             item.LeaseExpiresAtUtc == leaseUntil)
-            .ExecuteUpdateAsync(update => update.SetProperty(item => item.Status, "COMPLETED")
+            .ExecuteUpdateAsync(update => update.SetProperty(item => item.Status, status)
                 .SetProperty(item => item.LeaseExpiresAtUtc, (DateTime?)null)
                 .SetProperty(item => item.LastError, string.Empty), ct);
 
@@ -165,15 +181,15 @@ public sealed class MatchProfilePostProcessingWorker(
     private async Task RetryAsync(AppDbContext db, Guid matchId, DateTime leaseUntil, int attempts, string error,
         CancellationToken ct, DateTime? retryUntil = null)
     {
-        // shortcut: retry ends after 20 attempts, add an operator replay path before raising this ceiling.
         var now = clock.GetUtcNow().UtcDateTime;
+        var invalid = error is "TEAM_PROFILE_INVALID" or "TERMINAL_TELEMETRY_CONFLICT" or "PROFILE_ROSTER_CONFLICT";
         var dead = (retryUntil is DateTime limit ? now >= limit : attempts >= 20)
             || error is ErrorCodes.AIProfileLineageVersionConflict
             or ErrorCodes.AIProfileImmutableScoreConflict;
         await db.MatchProfileProcessingJobs.Where(item => item.MatchId == matchId && item.Status == "PROCESSING" &&
             item.LeaseExpiresAtUtc == leaseUntil)
             .ExecuteUpdateAsync(update => update
-                .SetProperty(item => item.Status, dead ? "FAILED" : "PENDING")
+                .SetProperty(item => item.Status, invalid ? "INVALID" : dead ? "FAILED" : "PENDING")
                 .SetProperty(item => item.NextAttemptAtUtc, now.AddSeconds(Math.Min(300, attempts * 5)))
                 .SetProperty(item => item.LeaseExpiresAtUtc, (DateTime?)null)
                 .SetProperty(item => item.LastError, error), ct);

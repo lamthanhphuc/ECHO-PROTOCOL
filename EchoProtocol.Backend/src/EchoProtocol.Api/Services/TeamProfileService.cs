@@ -39,7 +39,8 @@ public sealed class TeamProfileService : ITeamProfileService
                 "MatchResult not found", ErrorCodes.TeamProfileMatchNotFound);
         }
 
-        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = _db.Database.CurrentTransaction is null
+            ? await _db.Database.BeginTransactionAsync(cancellationToken) : null;
         var match = await LockMatchAsync(matchId, cancellationToken);
         if (match is null)
         {
@@ -61,7 +62,7 @@ public sealed class TeamProfileService : ITeamProfileService
             item => item.MatchId == matchId, cancellationToken);
         if (entity is not null && entity.ProjectionFingerprint == current.ProjectionFingerprint)
         {
-            await transaction.CommitAsync(cancellationToken);
+            if (transaction is not null) await transaction.CommitAsync(cancellationToken);
             return ServiceResult<TeamProfileProcessResult>.Success(
                 new(matchId, entity.ProcessingRevision, true, entity.ProcessingStatus),
                 "Duplicate TeamProfile processing was ignored");
@@ -85,7 +86,7 @@ public sealed class TeamProfileService : ITeamProfileService
 
         Apply(entity, current, now);
         await _db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return ServiceResult<TeamProfileProcessResult>.Success(
             new(matchId, entity.ProcessingRevision, false, entity.ProcessingStatus));
     }

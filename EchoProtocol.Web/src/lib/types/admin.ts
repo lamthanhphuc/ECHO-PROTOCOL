@@ -324,7 +324,7 @@ export interface AdminProfileJob {
   mapId: string | null;
   endedAtUtc: string | null;
   hasMatch: boolean;
-  status: "FAILED" | "EXPIRED";
+  status: "FAILED" | "EXPIRED" | "WAITING" | "INVALID" | "INELIGIBLE";
   attempts: number;
   lastError: string;
 }

@@ -30,6 +30,7 @@ function decisionLabel(item: AdaptiveMatchAudit["decisions"][number], verifiedRe
 
 export function AdaptiveMatchPanel({ audit, matchId }: { audit: AdaptiveMatchAudit; matchId: string }) {
   const { baseline, preMatch, decisions, profile, teamProfile, evidence } = audit;
+  const teamIssue = teamProfile?.status === "Invalid" || teamProfile?.status === "Ineligible";
   const teamMetrics = teamProfile ? ([
     ["Thời gian mục tiêu (giây)", teamProfile.objectiveTimeSeconds, teamProfile.objectiveTimeStatus],
     ["Điểm sinh tồn", teamProfile.survivalScore, teamProfile.survivalStatus],
@@ -155,6 +156,9 @@ export function AdaptiveMatchPanel({ audit, matchId }: { audit: AdaptiveMatchAud
       <summary className="cursor-pointer font-semibold">Hồ sơ đội</summary>
       {teamProfile ? <>
         <p className="muted mb-2 text-sm">Cập nhật lúc {formatDate(teamProfile.updatedAtUtc)}</p>
+        {teamIssue && <StatusBadge status={teamProfile.status.toUpperCase()} />}
+        {teamProfile.processingReason === "PHASE_REGISTRY_NOT_CONFIGURED" &&
+          <p className="mb-2 text-sm">Chưa cấu hình các giai đoạn tính thời gian mục tiêu.</p>}
         <details className="muted mb-2 text-xs"><summary>Chi tiết kỹ thuật</summary>
           <p>Công thức {teamProfile.profileFormulaVersion} / {teamProfile.teamPerformanceFormulaVersion ?? "—"} · Lần cập nhật {teamProfile.processingRevision}</p>
           <ul>{teamMetrics.map(([label, , status]) => <li key={label}>{label} · <code>{status}</code></li>)}</ul>
@@ -167,10 +171,10 @@ export function AdaptiveMatchPanel({ audit, matchId }: { audit: AdaptiveMatchAud
     <section>
       <h3 className="mb-2 font-semibold">Xử lý hồ sơ sau trận</h3>
       {profile ? <div className="space-y-1 text-sm">
-        <p><StatusBadge status={profile.status} /> · {profile.attempts} lượt xử lý</p>
+        <p><StatusBadge status={profile.status === "COMPLETED" && teamIssue ? teamProfile.status.toUpperCase() : profile.status} /> · {profile.attempts} lượt xử lý</p>
         {profile.profileTuningVersion && <details className="muted"><summary>Chi tiết kỹ thuật</summary><p>Phiên bản cấu hình hồ sơ · {profile.profileTuningVersion}</p></details>}
         {profile.lastError && <p>{reasonLabel(profile.lastError)}</p>}
-        {audit.reprocessBlock === "BOUNDARIES" && <p>Chưa thể xử lý lại. Cần đúng một sự kiện bắt đầu và một sự kiện kết thúc trận.</p>}
+        {audit.reprocessBlock && audit.reprocessBlock !== "UNAVAILABLE" && <p>Chưa thể xử lý lại.{audit.reprocessBlock !== profile.lastError && " " + reasonLabel(audit.reprocessBlock)}</p>}
         {audit.reprocessBlock === "UNAVAILABLE" && <p>Chưa kiểm tra được dữ liệu trận. Hãy tải lại trang.</p>}
         {profile.lastError && <details className="muted"><summary>Chi tiết kỹ thuật của lỗi</summary><code>{profile.lastError}</code></details>}
         {profile.status === "PENDING" && <p>Dự kiến thử lại {formatDate(profile.nextAttemptAtUtc)}</p>}

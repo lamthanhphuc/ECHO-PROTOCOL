@@ -52,7 +52,7 @@ public sealed class AdminDashboardService(AppDbContext db, TimeProvider? clock =
                 db.AdminModerationActions.Where(action => action.TargetId == room.Id && action.Action == "CLOSE_ROOM")
                     .Select(action => action.HostExecutedAtUtc).FirstOrDefault()))
             .ToArrayAsync(ct);
-        var processing = await db.MatchProfileProcessingJobs.AsNoTracking()
+        var processing = await MatchEligibility.ProductionJobs(db).AsNoTracking()
             .Where(job => job.Status == "PENDING" || job.Status == "PROCESSING" || job.Status == "FAILED")
             .GroupBy(job => 1)
             .Select(jobs => new AdminProfileProcessingSummary(

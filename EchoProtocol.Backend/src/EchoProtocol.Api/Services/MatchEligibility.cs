@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using EchoProtocol.Api.Data;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using EchoProtocol.Api.Entities;
@@ -95,6 +96,14 @@ internal static class MatchEligibility
 
     internal static IQueryable<MatchResult> ForProfileResults(IQueryable<MatchResult> source) =>
         source.Where(ForProductionResults).Where(result => result.Match.MapId != MatchContentCatalog.SalvageMap);
+
+    internal static IQueryable<MatchProfileProcessingJob> ProductionJobs(AppDbContext db) =>
+        db.MatchProfileProcessingJobs.Where(job =>
+            (!db.MatchAuthorityBindings.Any(m => m.MatchId == job.MatchId) ||
+             db.MatchAuthorityBindings.Where(ForProductionBindings)
+                .Any(m => m.MatchId == job.MatchId && m.MapId != MatchContentCatalog.SalvageMap)) &&
+            (!db.MatchResults.Any(r => r.MatchId == job.MatchId) ||
+             ForProfileResults(db.MatchResults).Any(r => r.MatchId == job.MatchId)));
 
     internal static bool ContributesToProfiles(MatchResult result) =>
         result.Match.MapId != MatchContentCatalog.SalvageMap && Read(result) == Eligible;

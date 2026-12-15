@@ -260,6 +260,20 @@ test("inactive moderation requests retain missing acknowledgements without waiti
   await expect(page.getByText("Đã mời ra khỏi phòng", { exact: true })).toBeVisible();
 });
 
+test("late telemetry links to the waiting queue and partially scored matches stay locked", async ({ page, context, request }) => {
+  await signIn(context, "ADMIN");
+  await request.post(fixture + "/__operations", { data: { profileIssues: true, jobStatus: "WAITING" } });
+  await page.goto("/admin/matches?tab=matches");
+  await page.getByRole("link", { name: "1 trận chờ dữ liệu từ 5 phút" }).click();
+  await expect(page.getByRole("combobox", { name: "Trạng thái", exact: true })).toHaveValue("waiting");
+  await expect(page.getByText("Hệ thống sẽ tự thử lại.")).toBeVisible();
+  await request.post(fixture + "/__operations", { data: { oldClose: true, profileIssues: true, jobError: "PARTIAL_SCORES" } });
+  await page.goto("/admin/matches/" + match);
+  await page.getByText("Cấu hình và điều chỉnh độ khó", { exact: true }).click();
+  await expect(page.getByText("Đã ghi một phần điểm, cần đối soát", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Xử lý lại hồ sơ trận" })).toHaveCount(0);
+});
+
 test("legacy profile failures have their own filter and missing evidence blocks retry", async ({ page, context, request }) => {
   await signIn(context, "ADMIN");
   await request.post(fixture + "/__operations", { data: { oldClose: true, profileIssues: true, jobError: "MATCH_OR_TELEMETRY_PENDING" } });

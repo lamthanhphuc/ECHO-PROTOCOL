@@ -18,6 +18,7 @@ const labels: Record<string, string> = {
   Closed: "Đã đóng", CLOSED: "Đã đóng", WIN: "Thắng", LOSE: "Thua",
   OPEN: "Đang bán", UPCOMING: "Sắp mở bán", SOLD_OUT: "Hết suất", ENDED: "Đã kết thúc",
   OWNED: "Đã sở hữu",
+  INVALID: "Dữ liệu không hợp lệ", INELIGIBLE: "Không đủ điều kiện", WAITING: "Đang chờ dữ liệu",
   PENDING: "Chờ xử lý", PROCESSING: "Đang xử lý",
   ARCHIVED: "Đã ẩn", DRAFT: "Bản nháp", RETIRED: "Ngừng áp dụng",
 };
@@ -30,7 +31,7 @@ const tones: Record<string, string> = {
   ACTIVE: "positive", OWNED: "positive", FULFILLED: "positive", COMPLETED: "positive", OPEN: "positive", READY: "positive",
   InMatch: "info", PROCESSING: "info", PAID: "info", VERIFIED: "info",
   PENDING: "pending", PENDING_PAYMENT: "pending", FULFILLMENT_PENDING: "pending", UPCOMING: "pending", SOLD_OUT: "pending", RESERVED: "pending",
-  FAILED: "negative", CANCELLED: "negative", LOCKED: "negative", EXPIRED: "negative", Stopped: "negative",
+  WAITING: "pending", INVALID: "negative", FAILED: "negative", CANCELLED: "negative", LOCKED: "negative", EXPIRED: "negative", Stopped: "negative",
 };
 
 export function StatusBadge({ status, label }: { status: string; label?: string }) {

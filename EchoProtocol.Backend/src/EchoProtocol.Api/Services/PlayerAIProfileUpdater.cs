@@ -42,7 +42,8 @@ public sealed class PlayerAIProfileUpdater : IPlayerAIProfileUpdater
                 "Match telemetry is not finalized", ErrorCodes.AIProfileSourcePending);
         }
 
-        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = _db.Database.CurrentTransaction is null
+            ? await _db.Database.BeginTransactionAsync(cancellationToken) : null;
         var user = await LockUserAsync(userId, cancellationToken);
         if (user is null)
         {
@@ -89,7 +90,7 @@ public sealed class PlayerAIProfileUpdater : IPlayerAIProfileUpdater
             profile.ProfileRevision++;
             profile.UpdatedAtUtc = _clock.GetUtcNow().UtcDateTime;
             await _db.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+            if (transaction is not null) await transaction.CommitAsync(cancellationToken);
             return ServiceResult<PlayerAIProfileUpdateResult>.Success(
                 new(userId, matchId, profile.ProfileLineageId, profile.ProfileRevision,
                     false, [], retracted));
@@ -225,7 +226,7 @@ public sealed class PlayerAIProfileUpdater : IPlayerAIProfileUpdater
 
         if (added.Count == 0 && metricRetractions.Count == 0)
         {
-            await transaction.CommitAsync(cancellationToken);
+            if (transaction is not null) await transaction.CommitAsync(cancellationToken);
             return ServiceResult<PlayerAIProfileUpdateResult>.Success(
                 new(userId, matchId, profile.ProfileLineageId, profile.ProfileRevision,
                     true, [], []), "Duplicate profile update was ignored");
@@ -240,7 +241,7 @@ public sealed class PlayerAIProfileUpdater : IPlayerAIProfileUpdater
         profile.ProfileRevision++;
         profile.UpdatedAtUtc = _clock.GetUtcNow().UtcDateTime;
         await _db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
 
         return ServiceResult<PlayerAIProfileUpdateResult>.Success(
             new(userId, matchId, profile.ProfileLineageId, profile.ProfileRevision,

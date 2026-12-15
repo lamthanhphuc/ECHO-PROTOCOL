@@ -1,4 +1,6 @@
 using System.Text.Json;
+using EchoProtocol.Api.Configurations;
+using Microsoft.Extensions.Options;
 using System.Reflection;
 using EchoProtocol.Api.DTOs.Scenarios;
 using EchoProtocol.AI.Common.AED;
@@ -134,7 +136,8 @@ public sealed partial class ScenarioServiceTests
         await f.Db.SaveChangesAsync();
         using var cache = new MemoryCache(new MemoryCacheOptions());
         var audit = await new AdaptiveMatchAuditService(f.Db, new AcceptedEvidenceRepository([]),
-            NullLogger<AdaptiveMatchAuditService>.Instance, cache).GetAsync(f.MatchId, default);
+            NullLogger<AdaptiveMatchAuditService>.Instance, cache, new ProfileTuningService(f.Db,
+                Options.Create(new PlayerAIProfileSettings()), Options.Create(new TeamProfileSettings()), TimeProvider.System)).GetAsync(f.MatchId, default);
 
         Assert.True(audit.IsSuccess, audit.Message);
         var runtime = JsonSerializer.SerializeToElement(audit.Data, new JsonSerializerOptions(JsonSerializerDefaults.Web))

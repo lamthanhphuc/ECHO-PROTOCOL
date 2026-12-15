@@ -37,7 +37,9 @@ public sealed class AdminController(
         ErrorCodes.AIProfileLineageVersionConflict, ErrorCodes.AIProfileImmutableScoreConflict,
         "PLAYER_PROFILE_PENDING", "TEAM_PROFILE_PENDING", "MATCH_OR_TELEMETRY_PENDING",
         "AI_PROFILE_APPLY_CONFLICT", "PostgresException", ErrorCodes.AIProfileSourceInvalid,
-        ErrorCodes.AIProfileSourcePending, ErrorCodes.AIProfileSourceChanged, ErrorCodes.TeamProfileSourceChanged
+        ErrorCodes.AIProfileSourcePending, ErrorCodes.AIProfileSourceChanged, ErrorCodes.TeamProfileSourceChanged,
+        "TEAM_PROFILE_INVALID", "PROFILE_ROSTER_CONFLICT", "START_TELEMETRY_MISSING", "PROFILE_STREAM_INCOMPLETE",
+        "PROFILE_INELIGIBLE", "PARTIAL_SCORES"
     ];
 
     [HttpGet("profile-jobs")]
@@ -47,14 +49,37 @@ public sealed class AdminController(
         if (query.Page < 1 || query.PageSize is < 1 or > 100 ||
             (long)(query.Page - 1) * query.PageSize > int.MaxValue ||
             query.MinAttempts < 0 || query.Reason?.Length > 200 ||
-            query.Status is not (null or "" or "failed" or "expired"))
+            query.Status is not (null or "" or "failed" or "expired" or "waiting" or "invalid" or "ineligible"))
             return BadRequest(ApiResponse<object>.Fail("Bộ lọc hồ sơ AI không hợp lệ.", ErrorCodes.ValidationError));
 
         var now = clock.GetUtcNow().UtcDateTime;
-        var jobs = db.MatchProfileProcessingJobs.AsNoTracking().Where(job =>
-            job.Status == "FAILED" || (job.Status == "PROCESSING" && job.LeaseExpiresAtUtc < now));
-        if (query.Status == "failed") jobs = jobs.Where(job => job.Status == "FAILED");
-        if (query.Status == "expired") jobs = jobs.Where(job => job.Status == "PROCESSING");
+        var overdue = now.AddMinutes(-5);
+        var jobs =
+            from job in MatchEligibility.ProductionJobs(db).AsNoTracking()
+            join team in db.TeamProfiles on job.MatchId equals team.MatchId into teams
+            from team in teams.DefaultIfEmpty()
+            let invalid = job.Status == "COMPLETED" && team.ProcessingStatus == TeamProfileProcessingStatus.Invalid
+            let excluded = job.Status == "COMPLETED" && team.ProcessingStatus == TeamProfileProcessingStatus.Ineligible
+            let expired = job.Status == "PROCESSING" && job.LeaseExpiresAtUtc < now
+            let waiting = (job.Status == "PENDING" || job.Status == "PROCESSING") &&
+                (job.LastError == "TERMINAL_TELEMETRY_MISSING" || job.LastError == "START_TELEMETRY_MISSING" ||
+                 job.LastError == "PROFILE_STREAM_INCOMPLETE") &&
+                db.MatchResults.Any(r => r.MatchId == job.MatchId && r.EndedAtUtc <= overdue)
+            where job.Status == "FAILED" || job.Status == "INVALID" || job.Status == "INELIGIBLE" ||
+                  expired || waiting || invalid || excluded
+            select new
+            {
+                job.MatchId, job.Attempts,
+                Status = expired ? "EXPIRED" : waiting ? "WAITING" : invalid ? "INVALID" : excluded ? "INELIGIBLE" : job.Status,
+                LastError = invalid ? "TEAM_PROFILE_INVALID" : excluded ? "PROFILE_INELIGIBLE"
+                    : (job.Status == "FAILED" || job.Status == "INVALID") &&
+                      db.MatchScores.Any(s => s.MatchId == job.MatchId) ? "PARTIAL_SCORES" : job.LastError
+            };
+        if (!string.IsNullOrEmpty(query.Status))
+        {
+            var status = query.Status.ToUpperInvariant();
+            jobs = jobs.Where(row => row.Status == status);
+        }
 
         var storedReasons = await jobs.Where(job => job.LastError != "").Select(job => job.LastError)
             .Distinct().ToArrayAsync(ct);
@@ -76,7 +101,7 @@ public sealed class AdminController(
                 match == null ? (DateTime?)null : match.EndedAtUtc descending, job.MatchId
             select new AdminProfileJobResponse(job.MatchId, match == null ? null : match.FusionSessionName,
                 match == null ? null : match.MapId, match == null ? null : match.EndedAtUtc, match != null,
-                job.Status == "FAILED" ? "FAILED" : "EXPIRED", job.Attempts, job.LastError))
+                job.Status, job.Attempts, job.LastError))
             .Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).ToArrayAsync(ct);
         return Ok(ApiResponse<AdminProfileJobsResponse>.Ok(
             new(items, query.Page, (int)Math.Ceiling(total / (double)query.PageSize), total, reasons)));
@@ -333,8 +358,8 @@ public sealed class AdminController(
         WithAdmin(async _ =>
         {
             var events = await telemetry.LoadAcceptedMatchEventsAsync(matchId, ct);
-            if (!ProfileTuningService.HasMatchBoundaries(events))
-                return ServiceResult<object>.Failure("Thiếu hoặc trùng dữ liệu bắt đầu và kết thúc trận.", ErrorCodes.Conflict);
+            if (await tuning.ReprocessBlockAsync(matchId, events, ct) is not null)
+                return ServiceResult<object>.Failure("Dữ liệu trận chưa đủ điều kiện xử lý lại.", ErrorCodes.Conflict);
             return await tuning.RequeueAsync(matchId, ct);
         }, ct);
 

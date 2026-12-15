@@ -1,6 +1,8 @@
 using System.Security.Claims;
 using System.Text.Json;
 using EchoProtocol.Api.Common;
+using EchoProtocol.Api.Data.Telemetry;
+using Microsoft.Extensions.DependencyInjection;
 using EchoProtocol.Api.Controllers;
 using EchoProtocol.Api.DTOs.Shop;
 using EchoProtocol.Api.DTOs.MatchAuthority;
@@ -24,6 +26,96 @@ namespace EchoProtocol.Api.Tests;
 
 public sealed partial class MatchResultPostgreSqlIntegrationTests
 {
+    [Theory, Trait("Category", "M4PostgreSqlIntegration")]
+    [InlineData("missing", "PENDING", "TERMINAL_TELEMETRY_MISSING")]
+    [InlineData("expired", "FAILED", "TERMINAL_TELEMETRY_MISSING")]
+    [InlineData("gap", "PENDING", "PROFILE_STREAM_INCOMPLETE")]
+    [InlineData("conflict", "FAILED", ErrorCodes.AIProfileLineageVersionConflict)]
+    [InlineData("test", "INELIGIBLE", "")]
+    [InlineData("invalid", "INVALID", "TERMINAL_TELEMETRY_CONFLICT")]
+    [InlineData("ready", "COMPLETED", "")]
+    public async Task ProfileWorkerChecksWholeMatchBeforeCommitting(string scenario, string expected, string reason)
+    {
+        await using var scope = await PostgresScope.CreateAsync();
+        var seed = await scope.SeedRewardMatchAsync(testOnly: scenario == "test");
+        await using var db = scope.CreateDbContext();
+        var clock = new FixedTimeProvider(Now.AddMinutes(scenario == "expired" ? 1500 : 5));
+        var events = CreateTeamTelemetry(seed.MatchId);
+        if (scenario == "conflict")
+        {
+            var last = await db.MatchPlayerBindings.Where(b => b.MatchId == seed.MatchId)
+                .OrderByDescending(b => b.UserId).Select(b => b.UserId).FirstAsync();
+            db.PlayerAIProfiles.Add(CreateScenarioAIProfile(last, 50m));
+        }
+        db.MatchProfileProcessingJobs.Add(new MatchProfileProcessingJob
+        {
+            MatchId = seed.MatchId, NextAttemptAtUtc = Now.UtcDateTime, Attempts = 19
+        });
+        await db.SaveChangesAsync();
+
+        await using var services = new ServiceCollection()
+            .AddScoped(_ => scope.CreateDbContext())
+            .AddSingleton<ITelemetryEventRepository>(new StaticTeamTelemetryRepository(scenario switch
+            {
+                "missing" or "expired" => events[..^1],
+                "invalid" => [..events, events[^1]],
+                "gap" => [events[0], events[^1]],
+                _ => events
+            }))
+            .AddSingleton(CreateProfilePolicy()).AddSingleton(CreateTeamProfilePolicy())
+            .AddScoped(sp => new ProfileTuningService(sp.GetRequiredService<EchoProtocol.Api.Data.AppDbContext>(),
+                Options.Create(new PlayerAIProfileSettings()), Options.Create(new TeamProfileSettings()), clock))
+            .BuildServiceProvider();
+        using var worker = new MatchProfilePostProcessingWorker(services.GetRequiredService<IServiceScopeFactory>(),
+            clock, NullLogger<MatchProfilePostProcessingWorker>.Instance);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        await worker.StartAsync(timeout.Token);
+        MatchProfileProcessingJob job;
+        try
+        {
+            do
+            {
+                await Task.Delay(30, timeout.Token);
+                job = await db.MatchProfileProcessingJobs.AsNoTracking().SingleAsync(timeout.Token);
+            } while (job.Attempts == 19 || job.Status == "PROCESSING");
+        }
+        finally { await worker.StopAsync(CancellationToken.None); }
+
+        Assert.Equal(reason, job.LastError);
+        Assert.Equal(expected, job.Status);
+        Assert.Null(job.LeaseExpiresAtUtc);
+        Assert.Equal(scenario == "ready" ? 2 : 0, await db.MatchScores.CountAsync());
+        Assert.Equal(scenario == "ready" ? 1 : 0, await db.TeamProfiles.CountAsync());
+        Assert.Equal(scenario == "ready" ? 2 : scenario == "conflict" ? 1 : 0, await db.PlayerAIProfiles.CountAsync());
+        var controller = new AdminController(new AdminQueryService(db), NullLogger<AdminController>.Instance);
+        var response = await controller.ProfileJobs(new(), db, clock, default);
+        var jobs = Assert.IsType<ApiResponse<AdminProfileJobsResponse>>(Assert.IsType<OkObjectResult>(response).Value).Data!;
+        if (scenario is "ready" or "test") Assert.Empty(jobs.Items);
+        else Assert.Equal(expected == "PENDING" ? "WAITING" : expected, Assert.Single(jobs.Items).Status);
+        if (scenario == "ready")
+        {
+            await db.TeamProfiles.ExecuteUpdateAsync(u => u.SetProperty(t => t.ProcessingStatus, TeamProfileProcessingStatus.Invalid));
+            var invalid = await controller.ProfileJobs(new() { Status = "invalid" }, db, clock, default);
+            var historical = Assert.IsType<ApiResponse<AdminProfileJobsResponse>>(Assert.IsType<OkObjectResult>(invalid).Value).Data!;
+            Assert.Equal("TEAM_PROFILE_INVALID", Assert.Single(historical.Items).LastError);
+
+            await db.MatchProfileProcessingJobs.ExecuteUpdateAsync(u => u.SetProperty(j => j.Status, "FAILED"));
+            var failed = await controller.ProfileJobs(new() { Reason = "PARTIAL_SCORES" }, db, clock, default);
+            var partial = Assert.IsType<ApiResponse<AdminProfileJobsResponse>>(Assert.IsType<OkObjectResult>(failed).Value).Data!;
+            Assert.Equal(seed.MatchId, Assert.Single(partial.Items).MatchId);
+            var tuning = new ProfileTuningService(db, Options.Create(new PlayerAIProfileSettings()),
+                Options.Create(new TeamProfileSettings()), clock);
+            Assert.False((await tuning.RequeueAsync(seed.MatchId, default)).IsSuccess);
+            Assert.Equal("FAILED", (await db.MatchProfileProcessingJobs.AsNoTracking().SingleAsync()).Status);
+        }
+        if (expected == "PENDING")
+        {
+            Assert.True(job.NextAttemptAtUtc > clock.GetUtcNow().UtcDateTime);
+            var early = await controller.ProfileJobs(new() { Status = "waiting" }, db, new FixedTimeProvider(Now.AddMinutes(4)), default);
+            Assert.Empty(Assert.IsType<ApiResponse<AdminProfileJobsResponse>>(Assert.IsType<OkObjectResult>(early).Value).Data!.Items);
+        }
+    }
+
     [Fact, Trait("Category", "M4PostgreSqlIntegration")]
     public async Task AdminProfileJobsListsOnlyFailuresAndExpiredClaimsWithAccuratePagination()
     {

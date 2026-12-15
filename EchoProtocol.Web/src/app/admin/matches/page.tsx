@@ -108,6 +108,10 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
     ...matchFilters.flatMap(({ name, options }) => options.filter(([value]) => activeFilters[name].includes(value)).map(([, label]) => label)),
     ...dateFields.filter(([name]) => dates[name]).map(([name, label]) => `${label} ${dates[name].split("-").reverse().join("/")}`),
   ]).filter((label): label is string => Boolean(label));
+  const waiting = roomsTab ? null : await adminApi.profileJobs("?status=waiting&pageSize=1").catch(error => {
+    if (error instanceof BackendApiError && error.status !== 403) return null;
+    throw error;
+  });
   const filtering = Boolean(search || filterLabels.length || param(raw.roomCode));
   const now = new Date().toISOString();
 
@@ -170,6 +174,9 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
           ...scope, flaggedOnly: flaggedOnly ? "" : "true",
         })}>Trận cần kiểm tra</Link>}
         {!roomsTab && <Link className="admin-link text-sm" href={path + "/profile-jobs"}>Hồ sơ AI cần kiểm tra</Link>}
+        {waiting && waiting.totalItems > 0 && <Link className="admin-link text-sm" href={path + "/profile-jobs?status=waiting"}>
+          {formatNumber(waiting.totalItems)} trận chờ dữ liệu từ 5 phút
+        </Link>}
         {filtering && <Link href={path + queryString({ tab, roomDays: roomsTab ? roomPeriod : undefined })} className="admin-link text-sm">Xóa bộ lọc</Link>}
       </div>
       {filterLabels.length > 0 && <ul aria-label="Bộ lọc đang dùng" className="mt-3 flex flex-wrap gap-2">

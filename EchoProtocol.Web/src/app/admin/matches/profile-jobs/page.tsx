@@ -15,7 +15,7 @@ const path = "/admin/matches/profile-jobs";
 export default async function ProfileJobsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const raw = await searchParams;
   const requestedStatus = param(raw.status);
-  const status = requestedStatus === "failed" || requestedStatus === "expired" ? requestedStatus : "";
+  const status = ["failed", "expired", "waiting", "invalid", "ineligible"].includes(requestedStatus) ? requestedStatus : "";
   const reason = param(raw.reason).slice(0, 200);
   const minimum = param(raw.minAttempts);
   const minAttempts = /^\d{1,9}$/.test(minimum) ? minimum : "";
@@ -34,6 +34,9 @@ export default async function ProfileJobsPage({ searchParams }: { searchParams: 
           <select className="input" name="status" defaultValue={status}>
             <option value="">Tất cả cần kiểm tra</option><option value="failed">Thất bại</option>
             <option value="expired">Quá thời gian xử lý</option>
+            <option value="waiting">Chờ dữ liệu từ 5 phút</option>
+            <option value="invalid">Dữ liệu không hợp lệ</option>
+            <option value="ineligible">Không đủ điều kiện</option>
           </select>
         </label>
         <label className="admin-field">Lý do
@@ -65,7 +68,8 @@ export default async function ProfileJobsPage({ searchParams }: { searchParams: 
           </RecordCell>
           <RecordCell label="Vấn đề">
             <p>{job.lastError ? reasonLabel(job.lastError) : "Chưa có lý do"}</p>
-            <div className="mt-1"><StatusBadge status={job.status} label={job.status === "FAILED" ? "Chưa cập nhật được" : "Quá thời gian xử lý"} /></div>
+            <div className="mt-1"><StatusBadge status={job.status} label={job.status === "EXPIRED" ? "Quá thời gian xử lý" : undefined} /></div>
+            {job.status === "WAITING" && <p className="mt-1 text-sm">Hệ thống sẽ tự thử lại.</p>}
           </RecordCell>
           <RecordCell label="Chi tiết">
             <details className="muted text-sm">

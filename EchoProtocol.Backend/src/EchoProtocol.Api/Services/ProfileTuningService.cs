@@ -107,10 +107,47 @@ public sealed class ProfileTuningService(AppDbContext db, IOptions<PlayerAIProfi
         });
     }
 
-    internal static bool HasMatchBoundaries(IReadOnlyList<TelemetryEventDocument> events) =>
-        events.Count(e => e.EventType == "MATCH_STARTED") == 1 &&
-        events.Any(e => e.EventType == "MATCH_STARTED" && e.EventSequence == 1) &&
-        events.Count(e => e.EventType == "MATCH_ENDED") == 1;
+    internal async Task<string?> CheckSourceAsync(Guid matchId, IReadOnlyList<TelemetryEventDocument> events,
+        CancellationToken ct)
+    {
+        var starts = events.Where(e => e.EventType == "MATCH_STARTED").ToArray();
+        var ends = events.Where(e => e.EventType == "MATCH_ENDED").ToArray();
+        if (starts.Length > 1 || ends.Length > 1 || starts.Any(e => e.EventSequence != 1))
+            return "TERMINAL_TELEMETRY_CONFLICT";
+        if (ends.Length == 0) return "TERMINAL_TELEMETRY_MISSING";
+        if (starts.Length == 0) return "START_TELEMETRY_MISSING";
+        if (ends[0].EventSequence > events.Count) return "PROFILE_STREAM_INCOMPLETE";
+
+        var result = await MatchEligibility.ForProfileResults(db.MatchResults.AsNoTracking())
+            .Include(r => r.Players).SingleOrDefaultAsync(r => r.MatchId == matchId &&
+                r.Match.Status == MatchAuthorityStatus.Ended && r.Match.EndedAtUtc != null, ct);
+        if (result == null) return "PROFILE_INELIGIBLE";
+        var users = (await db.MatchPlayerBindings.Where(x => x.MatchId == matchId)
+            .Select(x => x.UserId).ToListAsync(ct)).ToHashSet();
+        if (users.Count == 0 || result.PlayerCount != users.Count || !users.SetEquals(result.Players.Select(p => p.UserId)))
+            return "PROFILE_ROSTER_CONFLICT";
+        var facts = new TeamMatchFacts(matchId, result.Outcome, result.Players.Count(p => p.Survived), true);
+        var projection = TeamProfileProjector.Project(facts, events, users, new ConfiguredTeamProfilePolicy(team));
+        if (projection.ProcessingStatus == TeamProfileProcessingStatus.Ineligible) return "PROFILE_INELIGIBLE";
+        if (projection.ProcessingStatus != TeamProfileProcessingStatus.Processed) return "TEAM_PROFILE_INVALID";
+        if (projection.Completeness != TelemetryCompleteness.Complete) return "PROFILE_STREAM_INCOMPLETE";
+        foreach (var playerResult in result.Players)
+        {
+            var terminal = events.Where(e => e.UserId == playerResult.UserId &&
+                e.EventType is "PLAYER_ESCAPED" or "PLAYER_ELIMINATED").ToArray();
+            if (terminal.Length > 1 || terminal.Length == 1 &&
+                (terminal[0].EventType == "PLAYER_ESCAPED") != playerResult.Survived)
+                return "PROFILE_ROSTER_CONFLICT";
+        }
+        return null;
+    }
+
+    internal async Task<string?> ReprocessBlockAsync(Guid matchId, IReadOnlyList<TelemetryEventDocument> events, CancellationToken ct)
+    {
+        if (await db.MatchProfileProcessingJobs.AnyAsync(j => j.MatchId == matchId && (j.Status == "FAILED" || j.Status == "INVALID") &&
+            db.MatchScores.Any(s => s.MatchId == j.MatchId), ct)) return "PARTIAL_SCORES";
+        return await CheckSourceAsync(matchId, events, ct);
+    }
 
     public async Task<ServiceResult<object>> RequeueAsync(Guid matchId, CancellationToken ct)
     {
@@ -119,7 +156,8 @@ public sealed class ProfileTuningService(AppDbContext db, IOptions<PlayerAIProfi
             return ServiceResult<object>.Failure("Không tìm thấy trận đủ điều kiện xử lý hồ sơ.", ErrorCodes.NotFound);
         var published = (await LatestAsync(db, ct))?.Version;
         var changed = await db.MatchProfileProcessingJobs.Where(x => x.MatchId == matchId &&
-            (x.Status == "FAILED" || x.Status == "COMPLETED") && x.LeaseExpiresAtUtc == null)
+            (x.Status == "COMPLETED" || (x.Status == "FAILED" || x.Status == "INVALID") && !db.MatchScores.Any(s => s.MatchId == x.MatchId)) &&
+            x.LeaseExpiresAtUtc == null)
             .ExecuteUpdateAsync(update => update.SetProperty(x => x.ProfileTuningVersion, x =>
                     x.Status == "FAILED" && x.LastError == ErrorCodes.AIProfilePolicyNotConfigured && x.ProfileTuningVersion == null
                         ? published : x.ProfileTuningVersion)
