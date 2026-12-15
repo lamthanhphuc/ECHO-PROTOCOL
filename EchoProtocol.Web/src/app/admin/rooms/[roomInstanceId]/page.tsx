@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { CloseRoomForm, RoomCloseRefresh } from "@/components/admin/close-room-form";
-import { RoomStatus, roomExpired } from "@/components/admin/connection-evidence";
+import { RoomStatus, roomAckWaitMs, roomExpired } from "@/components/admin/connection-evidence";
 import { KickPlayersPanel } from "@/components/admin/kick-players-panel";
 import { CopyReference } from "@/components/admin/copy-reference";
 import { PageHeader, Panel } from "@/components/ui/panel";
@@ -44,7 +44,7 @@ export default async function RoomPage({ params, searchParams }: {
       </dl>
       {room.closedAtUtc && <div className="mt-3 space-y-1 text-sm">
         {room.hostExecutedAtUtc && <p>Chủ phòng đã xác nhận lúc {formatAdminDate(room.hostExecutedAtUtc)}</p>}
-        {room.adminCloseRequested && !room.hostExecutedAtUtc && <RoomCloseRefresh closedAtUtc={room.closedAtUtc} />}
+        {room.adminCloseRequested && !room.hostExecutedAtUtc && <RoomCloseRefresh remainingMs={roomAckWaitMs(room.closedAtUtc, now)} />}
         <p>{room.adminCloseRequested ? "Đã đóng theo yêu cầu quản trị."
           : room.closeReason === "HOST_LEFT" ? "Chủ phòng đã rời phòng."
           : room.closeReason === "ROOM_LEASE_EXPIRED" ? "Phòng hết thời gian chờ kết nối."

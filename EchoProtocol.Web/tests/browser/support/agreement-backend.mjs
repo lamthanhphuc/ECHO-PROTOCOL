@@ -91,7 +91,7 @@ const opsMatch = () => ({ matchId: opsMatchId, roomSessionId: opsRoomId, fusionS
   ...(ops.salvage && { endedAtUtc: "2026-12-08T10:10:00Z", outcome: "WIN", durationSeconds: 600, rewardStatus: "Pending" }) });
 const opsProfileJobs = () => ops.profileIssues ? [
   { matchId: opsMatchId, mapId: opsMatch().mapId, roomCode: "room-qa", status: "FAILED", attempts: 20,
-    hasMatch: true, lastError: "TERMINAL_TELEMETRY_MISSING", endedAtUtc: opsTime },
+    hasMatch: true, lastError: ops.jobError ?? "TERMINAL_TELEMETRY_MISSING", endedAtUtc: opsTime },
   { matchId: opsOldMatchId, mapId: null, roomCode: null, status: "EXPIRED", attempts: 2,
     hasMatch: false, lastError: "DbUpdateException", endedAtUtc: null },
 ] : [];
@@ -269,8 +269,11 @@ createServer(async (request, response) => {
     ops.acknowledgedAtUtc = new Date().toISOString();
     data = opsRoom();
   } else if (path === "/__operations") {
-    if (request.method === "POST") ops = { closed: input.naturalClose ? "ROOM_LEASE_EXPIRED" : null, naturalClose: !!input.naturalClose,
-      inProgress: !!input.inProgress, guestSignal: input.guestSignal, locked: !!input.locked, records: [], writes: [], grants: [], reports: input.reports,
+    if (request.method === "POST") ops = { closed: input.naturalClose ? "ROOM_LEASE_EXPIRED" : input.oldClose ? "ADMIN" : null, naturalClose: !!input.naturalClose,
+      stopped: !!input.oldClose, jobError: input.jobError, inProgress: !!input.inProgress, guestSignal: input.guestSignal, locked: !!input.locked,
+      records: input.oldKick ? [{ id: opsOldMatchId, targetId: opsMatchId, targetUserId: opsGuestId, action: "KICK_PLAYER",
+        reason: "Historical kick", adminUserId: opsPlayerId, createdAtUtc: opsTime, hostExecutedAtUtc: input.confirmed ? opsTime : null }] : [],
+      writes: [], grants: [], reports: input.reports,
       userMatrix: !!input.userMatrix, username: input.username, balance: 100, creditReceipts: {}, loseCreditResponse: !!input.loseCreditResponse, ownsItem: false,
       duplicateRooms: !!input.duplicateRooms, salvage: !!input.salvage, profileIssues: !!input.profileIssues, dashboardUnavailable: !!input.dashboardUnavailable,
       expiredMatch: !!input.expiredMatch, expiredRoom: !!input.expiredRoom, legacyMetadata: !!input.legacyMetadata,
@@ -473,7 +476,8 @@ createServer(async (request, response) => {
           values: { ChaseSpeed: 7.5, HearingMultiplier: null, SearchSeconds: 0 } },
         support: { ordinaryActions: 0, emergencyActions: 0 },
       } : null,
-      profile: ops.profileIssues ? { status: "FAILED", attempts: 20, lastError: "TERMINAL_TELEMETRY_MISSING", nextAttemptAtUtc: opsTime } : null };
+      reprocessBlock: ops.jobError ? "BOUNDARIES" : null,
+      profile: ops.profileIssues ? { status: "FAILED", attempts: 20, lastError: ops.jobError ?? "TERMINAL_TELEMETRY_MISSING", nextAttemptAtUtc: opsTime } : null };
   else if (admin && ops && path === "/api/admin/matches/" + opsMatchId) {
     data = { match: opsMatch(), players: [
       { userId: opsPlayerId, username: "host-qa", participated: true, boundAtUtc: opsTime,

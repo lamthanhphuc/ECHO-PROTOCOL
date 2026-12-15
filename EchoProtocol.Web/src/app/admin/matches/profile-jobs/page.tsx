@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { reasons, reasonLabel } from "@/lib/utils/profile-job-reason";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader, Panel } from "@/components/ui/panel";
 import { Pagination } from "@/components/ui/pagination";
@@ -10,19 +11,6 @@ import { formatAdminDate, formatNumber, param, queryString } from "@/lib/utils/f
 import { matchMapLabel } from "@/lib/utils/game-labels";
 
 const path = "/admin/matches/profile-jobs";
-const reasons: Record<string, string> = {
-  other: "Lỗi xử lý khác",
-  MATCH_RESULT_PENDING: "Chưa có kết quả trận",
-  MATCH_AUTHORITY_PENDING: "Trận chưa chốt trạng thái",
-  TERMINAL_TELEMETRY_MISSING: "Thiếu dữ liệu kết thúc trận",
-  TERMINAL_TELEMETRY_CONFLICT: "Dữ liệu kết thúc trận mâu thuẫn",
-  AI_PROFILE_POLICY_NOT_CONFIGURED: "Thiếu quy tắc tính hồ sơ",
-  AI_PROFILE_LINEAGE_VERSION_CONFLICT: "Phiên bản hồ sơ không khớp",
-  AI_PROFILE_IMMUTABLE_SCORE_CONFLICT: "Điểm đã lưu không khớp",
-  PLAYER_PROFILE_PENDING: "Hồ sơ người chơi chưa xử lý xong",
-  TEAM_PROFILE_PENDING: "Hồ sơ đội chưa xử lý xong",
-};
-const reasonLabel = (value: string) => Object.hasOwn(reasons, value) ? reasons[value] : "Lỗi xử lý khác";
 
 export default async function ProfileJobsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const raw = await searchParams;

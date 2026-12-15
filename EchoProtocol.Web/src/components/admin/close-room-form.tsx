@@ -6,15 +6,15 @@ import { AdminDialog } from "@/components/ui/admin-dialog";
 import { adminRoomClosePending } from "./connection-evidence";
 import { DashboardRefresh } from "./dashboard-refresh";
 
-export function RoomCloseRefresh({ closedAtUtc }: { closedAtUtc: string }) {
+export function RoomCloseRefresh({ remainingMs }: { remainingMs: number }) {
   const router = useRouter();
   useEffect(() => {
-    const age = Date.now() - Date.parse(closedAtUtc);
-    if (age > 30000) return;
-    const timers = [2500, 6000, 12000].map(delay => setTimeout(() => router.refresh(), delay));
+    if (!remainingMs) return;
+    const timers = [2500, 6000, 12000].filter(delay => delay < remainingMs)
+      .concat(remainingMs + 250).map(delay => setTimeout(() => router.refresh(), delay));
     return () => timers.forEach(clearTimeout);
-  }, [closedAtUtc, router]);
-  return <DashboardRefresh label="Kiểm tra xác nhận" />;
+  }, [remainingMs, router]);
+  return remainingMs ? <DashboardRefresh label="Kiểm tra xác nhận" /> : null;
 }
 
 export function CloseRoomForm({ roomInstanceId, roomName }: { roomInstanceId: string; roomName: string }) {

@@ -2,6 +2,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { adaptiveDecisionStage, adaptiveEvidenceValue, adaptiveParameterLabels, adaptiveReasons } from "@/lib/types/adaptive";
 import type { AdaptiveMatchAudit } from "@/lib/types/adaptive";
 import { formatAdminDate as formatDate, formatNumber } from "@/lib/utils/format";
+import { reasonLabel } from "@/lib/utils/profile-job-reason";
 import { ProfileReprocessButton } from "./profile-reprocess-button";
 
 function hasVerifiedApplyReceipt(item: AdaptiveMatchAudit["decisions"][number]) {
@@ -168,6 +169,9 @@ export function AdaptiveMatchPanel({ audit, matchId }: { audit: AdaptiveMatchAud
       {profile ? <div className="space-y-1 text-sm">
         <p><StatusBadge status={profile.status} /> · {profile.attempts} lượt xử lý</p>
         {profile.profileTuningVersion && <details className="muted"><summary>Chi tiết kỹ thuật</summary><p>Phiên bản cấu hình hồ sơ · {profile.profileTuningVersion}</p></details>}
+        {profile.lastError && <p>{reasonLabel(profile.lastError)}</p>}
+        {audit.reprocessBlock === "BOUNDARIES" && <p>Chưa thể xử lý lại. Cần đúng một sự kiện bắt đầu và một sự kiện kết thúc trận.</p>}
+        {audit.reprocessBlock === "UNAVAILABLE" && <p>Chưa kiểm tra được dữ liệu trận. Hãy tải lại trang.</p>}
         {profile.lastError && <details className="muted"><summary>Chi tiết kỹ thuật của lỗi</summary><code>{profile.lastError}</code></details>}
         {profile.status === "PENDING" && <p>Dự kiến thử lại {formatDate(profile.nextAttemptAtUtc)}</p>}
         {audit.mayReprocess && <ProfileReprocessButton matchId={matchId} />}

@@ -1,5 +1,6 @@
 "use client";
 
+import { unconfirmedKick } from "./connection-evidence";
 import { useAdminConfirmation } from "./confirm-admin-action";
 
 import Link from "next/link";
@@ -15,9 +16,11 @@ const playerName = (player: Player) => player.displayName || player.username || 
 function ConnectionStatus({ player, active, inMatch, kickConfirmed }: {
   player: Player; active: boolean; inMatch: boolean; kickConfirmed: boolean;
 }) {
-  if (player.kickedAtUtc) return kickConfirmed
-    ? <StatusBadge status="UNKNOWN" label="Đã mời ra khỏi phòng" />
-    : <StatusBadge status="PENDING" label="Đang chờ mời ra" />;
+  if (player.kickedAtUtc) {
+    if (kickConfirmed) return <StatusBadge status="UNKNOWN" label="Đã mời ra khỏi phòng" />;
+    return active ? <StatusBadge status="PENDING" label="Đang chờ mời ra" />
+      : <StatusBadge status="UNKNOWN" label={unconfirmedKick} />;
+  }
   if (player.disconnectedAtUtc) return <StatusBadge status="EXPIRED" label={inMatch ? "Đã rời trận" : "Đã rời phòng"} />;
   if (!active) return null;
   if (!player.lastRoomSignalAtUtc) return <StatusBadge status="UNKNOWN" label="Chưa có dữ liệu" />;

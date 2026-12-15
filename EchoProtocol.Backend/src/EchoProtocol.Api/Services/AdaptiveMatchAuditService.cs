@@ -62,7 +62,11 @@ public sealed class AdaptiveMatchAuditService(AppDbContext db, ITelemetryEventRe
         catch (JsonException) { }
         IReadOnlyList<TelemetryEventDocument>? accepted = null;
         var pending = ledger.Any(x => x.ApplyStatus == "PENDING");
-        if (pending)
+        var profile = await db.MatchProfileProcessingJobs.AsNoTracking().Where(x => x.MatchId == matchId)
+            .Select(x => new { x.Status, x.Attempts, x.LastError, x.NextAttemptAtUtc, x.ProfileTuningVersion }).SingleOrDefaultAsync(ct);
+        var mayReprocess = match.Status == MatchAuthorityStatus.Ended && (profile?.Status is "COMPLETED" or "FAILED") &&
+            await MatchEligibility.ForProfileResults(db.MatchResults).AnyAsync(x => x.MatchId == matchId, ct);
+        if (pending || mayReprocess)
         {
             using var evidenceTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             evidenceTimeout.CancelAfter(TimeSpan.FromSeconds(3));
@@ -141,10 +145,9 @@ public sealed class AdaptiveMatchAuditService(AppDbContext db, ITelemetryEventRe
         }
         var evidence = BuildEvidenceDiagnostics(latestSource, latestPlanRow, latestPlanValues,
             new AdaptiveSupportEvidence(ordinarySupport, emergencySupport), latestPlanRow != null);
-        var profile = await db.MatchProfileProcessingJobs.AsNoTracking().Where(x => x.MatchId == matchId)
-            .Select(x => new { x.Status, x.Attempts, x.LastError, x.NextAttemptAtUtc, x.ProfileTuningVersion }).SingleOrDefaultAsync(ct);
-        var mayReprocess = match.Status == MatchAuthorityStatus.Ended && (profile?.Status is "COMPLETED" or "FAILED") &&
-            await MatchEligibility.ForProfileResults(db.MatchResults).AnyAsync(x => x.MatchId == matchId, ct);
+        var reprocessBlock = !mayReprocess ? null : accepted is null ? "UNAVAILABLE"
+            : !ProfileTuningService.HasMatchBoundaries(accepted) ? "BOUNDARIES" : null;
+        mayReprocess &= reprocessBlock is null;
         var teamProfile = await db.TeamProfiles.AsNoTracking().Where(x => x.MatchId == matchId).Select(x => new
         {
             x.ProcessingRevision, Status = x.ProcessingStatus.ToString(), x.ProcessingReason, x.TelemetryCompleteness,
@@ -163,7 +166,7 @@ public sealed class AdaptiveMatchAuditService(AppDbContext db, ITelemetryEventRe
                 Source = match.BalanceSource, Version = match.BalanceVersion,
                 Hash = match.BalanceHash, match.MatchDataPolicy, match.MatchPurpose, BuildVersion = match.BalanceBuildVersion
             },
-            preMatch, decisions, profile, teamProfile, mayReprocess, evidence, SourceStatus = sourceStatus, HostEvidenceUnavailable = pending && accepted is null
+            preMatch, decisions, profile, teamProfile, mayReprocess, reprocessBlock, evidence, SourceStatus = sourceStatus, HostEvidenceUnavailable = pending && accepted is null
         });
     }
 

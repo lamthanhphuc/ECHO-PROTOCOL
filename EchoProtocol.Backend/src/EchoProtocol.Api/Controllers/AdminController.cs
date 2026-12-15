@@ -8,6 +8,7 @@ using EchoProtocol.Api.Services;
 using EchoProtocol.Api.DTOs.MatchResults;
 using System.Security.Claims;
 using EchoProtocol.Api.Data;
+using EchoProtocol.Api.Data.Telemetry;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 
@@ -34,7 +35,9 @@ public sealed class AdminController(
         "MATCH_RESULT_PENDING", "MATCH_AUTHORITY_PENDING", "TERMINAL_TELEMETRY_MISSING",
         "TERMINAL_TELEMETRY_CONFLICT", ErrorCodes.AIProfilePolicyNotConfigured,
         ErrorCodes.AIProfileLineageVersionConflict, ErrorCodes.AIProfileImmutableScoreConflict,
-        "PLAYER_PROFILE_PENDING", "TEAM_PROFILE_PENDING"
+        "PLAYER_PROFILE_PENDING", "TEAM_PROFILE_PENDING", "MATCH_OR_TELEMETRY_PENDING",
+        "AI_PROFILE_APPLY_CONFLICT", "PostgresException", ErrorCodes.AIProfileSourceInvalid,
+        ErrorCodes.AIProfileSourcePending, ErrorCodes.AIProfileSourceChanged, ErrorCodes.TeamProfileSourceChanged
     ];
 
     [HttpGet("profile-jobs")]
@@ -325,8 +328,15 @@ public sealed class AdminController(
         Execute(() => tuning.PreviewAsync(request, ct), ct);
 
     [HttpPost("matches/{matchId:guid}/reprocess-profiles")]
-    public Task<IActionResult> ReprocessProfiles(Guid matchId, [FromServices] ProfileTuningService tuning, CancellationToken ct) =>
-        WithAdmin(_ => tuning.RequeueAsync(matchId, ct), ct);
+    public Task<IActionResult> ReprocessProfiles(Guid matchId, [FromServices] ProfileTuningService tuning,
+        [FromServices] ITelemetryEventRepository telemetry, CancellationToken ct) =>
+        WithAdmin(async _ =>
+        {
+            var events = await telemetry.LoadAcceptedMatchEventsAsync(matchId, ct);
+            if (!ProfileTuningService.HasMatchBoundaries(events))
+                return ServiceResult<object>.Failure("Thiếu hoặc trùng dữ liệu bắt đầu và kết thúc trận.", ErrorCodes.Conflict);
+            return await tuning.RequeueAsync(matchId, ct);
+        }, ct);
 
     [HttpGet("remote-fixed/status")]
     public Task<IActionResult> RemoteFixedStatus([FromServices] RemoteFixedBalanceAdminService remoteFixed, CancellationToken ct) =>

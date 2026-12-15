@@ -150,6 +150,7 @@ export interface AdaptiveMatchAudit {
   }>;
   profile: { status: "PENDING" | "PROCESSING" | "COMPLETED" | "FAILED"; attempts: number; lastError: string; nextAttemptAtUtc: string; profileTuningVersion: string | null } | null;
   mayReprocess: boolean;
+  reprocessBlock?: "UNAVAILABLE" | "BOUNDARIES" | null;
   hostEvidenceUnavailable: boolean;
   sourceStatus?: { reasonCode: string; checkedAtUtc: string } | null;
 }

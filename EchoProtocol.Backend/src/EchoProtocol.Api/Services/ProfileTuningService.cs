@@ -3,6 +3,7 @@ using EchoProtocol.AI.Common.AED;
 using EchoProtocol.Api.Common;
 using EchoProtocol.Api.Configurations;
 using EchoProtocol.Api.Data;
+using EchoProtocol.Api.Data.Telemetry;
 using EchoProtocol.Api.DTOs.Admin;
 using EchoProtocol.Api.Entities;
 using EchoProtocol.Api.Enums;
@@ -105,6 +106,11 @@ public sealed class ProfileTuningService(AppDbContext db, IOptions<PlayerAIProfi
             PreviewFingerprint = PreviewFingerprint(request.Settings, current?.Version)
         });
     }
+
+    internal static bool HasMatchBoundaries(IReadOnlyList<TelemetryEventDocument> events) =>
+        events.Count(e => e.EventType == "MATCH_STARTED") == 1 &&
+        events.Any(e => e.EventType == "MATCH_STARTED" && e.EventSequence == 1) &&
+        events.Count(e => e.EventType == "MATCH_ENDED") == 1;
 
     public async Task<ServiceResult<object>> RequeueAsync(Guid matchId, CancellationToken ct)
     {

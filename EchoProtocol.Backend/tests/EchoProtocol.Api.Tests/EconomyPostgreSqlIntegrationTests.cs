@@ -75,6 +75,18 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
             Assert.IsType<OkObjectResult>(other).Value).Data!.Items);
         Assert.Equal(otherId, otherJob.MatchId);
         Assert.Equal(5, await db.MatchProfileProcessingJobs.CountAsync());
+
+        foreach (var code in new[] { "MATCH_OR_TELEMETRY_PENDING", "AI_PROFILE_APPLY_CONFLICT",
+            "AI_PROFILE_SOURCE_INVALID", "PostgresException" })
+        {
+            await db.MatchProfileProcessingJobs.Where(job => job.MatchId == otherId)
+                .ExecuteUpdateAsync(update => update.SetProperty(job => job.LastError, code));
+            var response = await controller.ProfileJobs(new AdminProfileJobsQuery { Reason = code }, db, clock, default);
+            var jobs = Assert.IsType<ApiResponse<AdminProfileJobsResponse>>(Assert.IsType<OkObjectResult>(response).Value).Data!;
+            Assert.Contains(code, jobs.Reasons);
+            Assert.DoesNotContain("other", jobs.Reasons);
+            Assert.Equal(otherId, Assert.Single(jobs.Items).MatchId);
+        }
     }
 
     [Fact, Trait("Category", "M4PostgreSqlIntegration")]

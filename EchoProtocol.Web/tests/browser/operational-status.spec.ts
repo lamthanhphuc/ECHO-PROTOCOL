@@ -241,6 +241,37 @@ test("stop match confirms room closure, sends one action and waits for host ackn
   expect(writes).toEqual([{ path: "/api/admin/moderation/" + match, action: "STOP_MATCH", reason }]);
 });
 
+test("inactive moderation requests retain missing acknowledgements without waiting forever", async ({ page, context, request }) => {
+  await signIn(context, "ADMIN");
+  await request.post(fixture + "/__operations", { data: { inProgress: true, oldClose: true, oldKick: true } });
+  for (const path of ["/admin/rooms/" + room, "/admin/matches/" + match]) {
+    await page.goto(path);
+    await expect(page.getByText("Đã đóng · Thiếu xác nhận từ chủ phòng", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Kiểm tra xác nhận" })).toHaveCount(0);
+    await expect(page.getByText(/Chủ phòng đã xác nhận lúc/)).toHaveCount(0);
+  }
+  await expect(page.getByText("Phiên đã kết thúc · Chưa xác nhận mời ra", { exact: true })).toHaveCount(2);
+  await expect(page.getByText(/Đang chờ mời ra|Chờ chủ phòng xác nhận/)).toHaveCount(0);
+  await request.post(fixture + "/__operations/ack");
+  await page.reload();
+  await expect(page.getByText(/Chủ phòng đã xác nhận lúc/)).toBeVisible();
+  await request.post(fixture + "/__operations", { data: { expiredMatch: true, oldKick: true, confirmed: true } });
+  await page.reload();
+  await expect(page.getByText("Đã mời ra khỏi phòng", { exact: true })).toBeVisible();
+});
+
+test("legacy profile failures have their own filter and missing evidence blocks retry", async ({ page, context, request }) => {
+  await signIn(context, "ADMIN");
+  await request.post(fixture + "/__operations", { data: { oldClose: true, profileIssues: true, jobError: "MATCH_OR_TELEMETRY_PENDING" } });
+  await page.goto("/admin/matches/profile-jobs?reason=MATCH_OR_TELEMETRY_PENDING");
+  await expect(page.getByLabel("Lý do")).toHaveValue("MATCH_OR_TELEMETRY_PENDING");
+  await expect(page.getByRole("cell").filter({ hasText: "Chưa đủ kết quả hoặc dữ liệu trận" })).toBeVisible();
+  await page.goto("/admin/matches/" + match);
+  await page.getByText("Cấu hình và điều chỉnh độ khó", { exact: true }).click();
+  await expect(page.getByText(/Chưa thể xử lý lại/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Xử lý lại hồ sơ trận" })).toHaveCount(0);
+});
+
 test("admin distinguishes closing, confirmation and technical evidence", async ({ page, context, request }) => {
   await request.post(fixture + "/__operations");
   await signIn(context, "ADMIN");

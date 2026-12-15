@@ -1,0 +1,20 @@
+export const reasons: Record<string, string> = {
+  MATCH_OR_TELEMETRY_PENDING: "Chưa đủ kết quả hoặc dữ liệu trận khi xử lý (mã cũ)",
+  AI_PROFILE_APPLY_CONFLICT: "Xung đột khi ghi điểm hồ sơ (mã cũ)",
+  AI_PROFILE_SOURCE_INVALID: "Dữ liệu tính điểm không hợp lệ",
+  AI_PROFILE_SOURCE_PENDING: "Dữ liệu tính điểm chưa hoàn tất",
+  AI_PROFILE_SOURCE_CHANGED: "Dữ liệu tính điểm đã thay đổi",
+  TEAM_PROFILE_SOURCE_CHANGED: "Dữ liệu hồ sơ đội đã thay đổi",
+  PostgresException: "Lỗi cơ sở dữ liệu PostgreSQL",
+  other: "Lỗi xử lý khác",
+  MATCH_RESULT_PENDING: "Chưa có kết quả trận",
+  MATCH_AUTHORITY_PENDING: "Trận chưa chốt trạng thái",
+  TERMINAL_TELEMETRY_MISSING: "Thiếu dữ liệu kết thúc trận",
+  TERMINAL_TELEMETRY_CONFLICT: "Dữ liệu kết thúc trận mâu thuẫn",
+  AI_PROFILE_POLICY_NOT_CONFIGURED: "Thiếu quy tắc tính hồ sơ",
+  AI_PROFILE_LINEAGE_VERSION_CONFLICT: "Phiên bản hồ sơ không khớp",
+  AI_PROFILE_IMMUTABLE_SCORE_CONFLICT: "Điểm đã lưu không khớp",
+  PLAYER_PROFILE_PENDING: "Hồ sơ người chơi chưa xử lý xong",
+  TEAM_PROFILE_PENDING: "Hồ sơ đội chưa xử lý xong",
+};
+export const reasonLabel = (value: string) => Object.hasOwn(reasons, value) ? reasons[value] : "Lỗi xử lý khác";

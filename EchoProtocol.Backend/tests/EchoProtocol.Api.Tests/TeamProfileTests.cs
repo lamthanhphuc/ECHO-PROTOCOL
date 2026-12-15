@@ -337,9 +337,23 @@ public sealed class TeamProfileTests
                     [new Claim(ClaimTypes.NameIdentifier, fixture.UserId.ToString()), new Claim(ClaimTypes.Role, "ADMIN")], "test"))
             } }
         };
+        var events = await fixture.Repository.LoadAcceptedMatchEventsAsync(matchId, timeout.Token);
+        foreach (var incomplete in new[]
+        {
+            events.Where(e => e.EventType != "MATCH_ENDED"),
+            events.Where(e => e.EventType != "MATCH_STARTED"),
+            events.Append(events.Single(e => e.EventType == "MATCH_ENDED"))
+        })
+        {
+            fixture.Repository.Set(incomplete);
+            var rejected = await controller.ReprocessProfiles(matchId, tuning, fixture.Repository, timeout.Token);
+            Assert.Equal(409, Assert.IsAssignableFrom<ObjectResult>(rejected).StatusCode);
+            Assert.Equal("COMPLETED", (await db.MatchProfileProcessingJobs.AsNoTracking().SingleAsync()).Status);
+        }
+        fixture.Repository.Set(events);
         for (var attempt = 0; attempt < 2; attempt++)
         {
-            Assert.IsType<OkObjectResult>(await controller.ReprocessProfiles(matchId, tuning, timeout.Token));
+            Assert.IsType<OkObjectResult>(await controller.ReprocessProfiles(matchId, tuning, fixture.Repository, timeout.Token));
             var queued = await db.MatchProfileProcessingJobs.AsNoTracking().SingleAsync();
             Assert.Equal("PENDING", queued.Status);
             Assert.Equal(pin, queued.ProfileTuningVersion);

@@ -4,6 +4,13 @@ import { StatusBadge } from "@/components/ui/status-badge";
 
 export const adminRoomClosePending = "Đã đóng trên hệ thống · Chưa có xác nhận từ chủ phòng";
 
+export const unconfirmedKick = "Phiên đã kết thúc · Chưa xác nhận mời ra";
+
+export function roomAckWaitMs(closedAtUtc: string, observedAtUtc: string) {
+  const age = Date.parse(observedAtUtc) - Date.parse(closedAtUtc);
+  return Number.isFinite(age) ? Math.max(0, 30_000 - Math.max(0, age)) : 0;
+}
+
 export function roomExpired(leaseExpiresAtUtc: string | undefined, observedAtUtc: string) {
   return !!leaseExpiresAtUtc && Date.parse(leaseExpiresAtUtc) <= Date.parse(observedAtUtc);
 }
@@ -16,7 +23,9 @@ export function RoomStatus({ room, observedAtUtc }: {
   observedAtUtc: string;
 }) {
   if (room.closedAtUtc && room.adminCloseRequested && !room.hostExecutedAtUtc) {
-    return <StatusBadge status="PENDING" label={adminRoomClosePending} />;
+    return roomAckWaitMs(room.closedAtUtc, observedAtUtc)
+      ? <StatusBadge status="PENDING" label={adminRoomClosePending} />
+      : <StatusBadge status="CLOSED" label="Đã đóng · Thiếu xác nhận từ chủ phòng" />;
   }
   if (room.closedAtUtc) return <StatusBadge status="CLOSED" />;
   if (roomExpired(room.leaseExpiresAtUtc, observedAtUtc)) {

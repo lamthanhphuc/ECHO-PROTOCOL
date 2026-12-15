@@ -1,5 +1,6 @@
 "use client";
 
+import { unconfirmedKick } from "./connection-evidence";
 import { TableRegion } from "@/components/ui/table-region";
 
 import { useAdminConfirmation } from "./confirm-admin-action";
@@ -31,7 +32,7 @@ const impacts: Partial<Record<AdminModerationAction["action"], string>> = {
   CLEAR_USER: "Bỏ cờ kiểm tra của tài khoản.",
 };
 
-export function ModerationPanel({ targetId, targetLabel, actions, history, usernames = {}, adminNames = {}, account = false, hasRoom = false }: {
+export function ModerationPanel({ targetId, targetLabel, actions, history, usernames = {}, adminNames = {}, account = false, hasRoom = false, matchLive = false }: {
   targetId: string;
   targetLabel: string;
   actions: AdminModerationAction["action"][];
@@ -40,6 +41,7 @@ export function ModerationPanel({ targetId, targetLabel, actions, history, usern
   adminNames?: Record<string, string>;
   account?: boolean;
   hasRoom?: boolean;
+  matchLive?: boolean;
 }) {
   const router = useRouter();
   const { confirm, confirmation } = useAdminConfirmation();
@@ -130,7 +132,9 @@ export function ModerationPanel({ targetId, targetLabel, actions, history, usern
           <td>{formatDate(entry.createdAtUtc)}</td><td>{labels[entry.action] ?? "Thao tác khác"}</td>
           {!account && <><td>{entry.targetUserId ? usernames[entry.targetUserId] ?? "Tài khoản không xác định" : "—"}</td>
             <td>{entry.action === "KICK_PLAYER" ? entry.hostExecutedAtUtc
-              ? <>Chủ phòng đã xác nhận · {formatDate(entry.hostExecutedAtUtc)}</> : "Đã gửi yêu cầu · Chờ chủ phòng xác nhận" : "Đã ghi nhận"}</td></>}
+              ? <>Chủ phòng đã xác nhận · {formatDate(entry.hostExecutedAtUtc)}</>
+              : matchLive ? "Đã gửi yêu cầu · Chờ chủ phòng xác nhận" : unconfirmedKick
+              : "Đã ghi nhận"}</td></>}
           <td>{entry.reason}</td><td>{adminNames[entry.adminUserId] ?? "Quản trị viên"}</td>
         </tr>)}</tbody>
       </table></TableRegion>
