@@ -156,14 +156,22 @@ public sealed class AdminModerationService(AppDbContext db)
         }
         else
         {
+            var room = action == "STOP_MATCH"
+                ? await RoomSessionService.LockForMatchAsync(db, targetId, ct)
+                : null;
             var match = db.Database.IsNpgsql()
                 ? await db.MatchAuthorityBindings.FromSqlInterpolated($"SELECT * FROM \"MatchAuthorityBindings\" WHERE \"MatchId\" = {targetId} FOR UPDATE").SingleOrDefaultAsync(ct)
                 : await db.MatchAuthorityBindings.SingleOrDefaultAsync(item => item.MatchId == targetId, ct);
             if (match is null) return ServiceResult<AdminModerationAction>.Failure("Match not found", ErrorCodes.NotFound);
             if (action == "STOP_MATCH")
             {
-                if (!await AdminDashboardService.LiveMatches(db, now).AnyAsync(item => item.MatchId == targetId, ct))
+                now = DateTime.UtcNow;
+                if (match.RoomSessionId != room?.Id || (room != null && room.CurrentMatchId != targetId) ||
+                    !await AdminDashboardService.LiveMatches(db, now).AnyAsync(item => item.MatchId == targetId, ct))
                     return ServiceResult<AdminModerationAction>.Failure("Match is not active", ErrorCodes.Conflict);
+                if (room != null)
+                    RoomSessionService.RecordAdminClose(db, room, adminId, Guid.NewGuid(),
+                        "Quản trị viên đã dừng trận đấu.", now);
                 match.Status = MatchAuthorityStatus.Ended;
                 match.EndedAtUtc = now;
                 match.UpdatedAtUtc = now;

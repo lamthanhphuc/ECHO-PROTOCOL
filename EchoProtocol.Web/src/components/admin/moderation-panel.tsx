@@ -22,7 +22,7 @@ const labels: Record<AdminModerationAction["action"], string> = {
 };
 
 const impacts: Partial<Record<AdminModerationAction["action"], string>> = {
-  STOP_MATCH: "Dừng trận. Game có thể cần thêm thời gian để cập nhật trạng thái.",
+  STOP_MATCH: "Dừng trận và đóng phòng. Tất cả người chơi sẽ về menu chính khi game nhận lệnh.",
   LOCK_USER: "Tài khoản sẽ bị khóa.",
   UNLOCK_USER: "Tài khoản sẽ được mở khóa.",
   FLAG_MATCH: "Gắn cờ trận để quản trị viên kiểm tra.",
@@ -31,7 +31,7 @@ const impacts: Partial<Record<AdminModerationAction["action"], string>> = {
   CLEAR_USER: "Bỏ cờ kiểm tra của tài khoản.",
 };
 
-export function ModerationPanel({ targetId, targetLabel, actions, history, usernames = {}, adminNames = {}, account = false }: {
+export function ModerationPanel({ targetId, targetLabel, actions, history, usernames = {}, adminNames = {}, account = false, hasRoom = false }: {
   targetId: string;
   targetLabel: string;
   actions: AdminModerationAction["action"][];
@@ -39,11 +39,15 @@ export function ModerationPanel({ targetId, targetLabel, actions, history, usern
   usernames?: Record<string, string>;
   adminNames?: Record<string, string>;
   account?: boolean;
+  hasRoom?: boolean;
 }) {
   const router = useRouter();
   const { confirm, confirmation } = useAdminConfirmation();
   const [selection, setSelection] = useState<AdminModerationAction["action"]>(actions[0]);
   const action = actions.includes(selection) ? selection : actions[0];
+  const impact = action === "STOP_MATCH" && !hasRoom
+    ? "Trận không liên kết với phòng. Chỉ có thể dừng ghi nhận trận trên hệ thống."
+    : impacts[action] ?? labels[action];
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [recordId, setRecordId] = useState("");
@@ -61,7 +65,7 @@ export function ModerationPanel({ targetId, targetLabel, actions, history, usern
       else setMessage("Nhập lý do dài 10–500 ký tự.");
       return;
     }
-    if (!account && !await confirm(labels[action], targetLabel, impacts[action] ?? labels[action], reason)) return;
+    if (!account && !await confirm(labels[action], targetLabel, impact, reason)) return;
     sending.current = true;
     setBusy(true);
     setMessage("");
@@ -114,7 +118,7 @@ export function ModerationPanel({ targetId, targetLabel, actions, history, usern
       <label className="admin-field">Lý do<input className="input" name="reason" required minLength={10} maxLength={500} placeholder="Ghi rõ căn cứ để kiểm tra lại" /></label>
       <button className="button" type="submit" disabled={busy}>{busy ? "Đang lưu…" : "Xác nhận"}</button>
     </form>}
-    {action === "STOP_MATCH" && <p className="muted mt-3 text-sm">Người chơi sẽ rời khi game nhận được yêu cầu dừng trận.</p>}
+    {action === "STOP_MATCH" && <p className="muted mt-3 text-sm">{impact}</p>}
     {message && <p role="status" className="mt-3 text-sm text-red-300">{message}</p>}
     {recordId && <a className="admin-link mt-2 inline-block text-sm" href={recordId === "moderation-history" ? "#moderation-history" : "#moderation-" + recordId}>Xem lịch sử can thiệp</a>}
     {history.length > 0 && <div id="moderation-history" className="mt-4">

@@ -225,8 +225,7 @@ public sealed class RoomSessionService(AppDbContext db, IOptions<MatchAuthorityS
         var now = DateTime.UtcNow;
         if (room.ClosedAtUtc is not null || room.LeaseExpiresAtUtc <= now)
             return Deny<RoomSessionResponse>("Room is not active", ErrorCodes.Conflict);
-        room.ClosedAtUtc = now;
-        room.CloseReason = reason;
+        RecordAdminClose(db, room, admin, request.ActionId, reason, now);
         if (room.CurrentMatchId is Guid matchId)
         {
             var match = await db.MatchAuthorityBindings.SingleAsync(x => x.MatchId == matchId, ct);
@@ -237,8 +236,6 @@ public sealed class RoomSessionService(AppDbContext db, IOptions<MatchAuthorityS
                 match.UpdatedAtUtc = now;
             }
         }
-        db.AdminModerationActions.Add(new AdminModerationAction { Id = request.ActionId, TargetId = id,
-            Action = "CLOSE_ROOM", AdminUserId = admin, Reason = reason, CreatedAtUtc = now });
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return ServiceResult<RoomSessionResponse>.Success(Map(room));
@@ -350,6 +347,22 @@ public sealed class RoomSessionService(AppDbContext db, IOptions<MatchAuthorityS
             HostUsername = hostUsername,
         });
     }
+
+    internal static void RecordAdminClose(AppDbContext db, RoomSession room, Guid admin, Guid actionId, string reason, DateTime now)
+    {
+        room.ClosedAtUtc = now;
+        room.CloseReason = reason;
+        db.AdminModerationActions.Add(new AdminModerationAction { Id = actionId, TargetId = room.Id,
+            Action = "CLOSE_ROOM", AdminUserId = admin, Reason = reason, CreatedAtUtc = now });
+    }
+
+    internal static Task<RoomSession?> LockForMatchAsync(AppDbContext db, Guid matchId, CancellationToken ct) =>
+        db.Database.IsNpgsql()
+            ? db.RoomSessions.FromSqlInterpolated(
+                $"SELECT * FROM \"RoomSessions\" WHERE \"Id\" = (SELECT \"RoomSessionId\" FROM \"MatchAuthorityBindings\" WHERE \"MatchId\" = {matchId}) FOR UPDATE")
+                .SingleOrDefaultAsync(ct)
+            : db.RoomSessions.SingleOrDefaultAsync(room => db.MatchAuthorityBindings
+                .Any(match => match.MatchId == matchId && match.RoomSessionId == room.Id), ct);
 
     private Task<RoomSession?> LockRoom(Guid id, CancellationToken ct) => db.Database.IsNpgsql()
         ? db.RoomSessions.FromSqlInterpolated($"SELECT * FROM \"RoomSessions\" WHERE \"Id\" = {id} FOR UPDATE").SingleOrDefaultAsync(ct)

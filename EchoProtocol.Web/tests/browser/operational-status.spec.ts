@@ -190,6 +190,28 @@ test("payment return retries a failed lookup and handles cancelled, expired and 
   await expect(page.getByText(/Số dư mới/)).toHaveCount(0);
 });
 
+test("stop match confirms room closure, sends one action and waits for host acknowledgement", async ({ page, context, request }) => {
+  await request.post(fixture + "/__operations", { data: { inProgress: true } });
+  await signIn(context, "ADMIN");
+  await page.goto("/admin/matches/" + match);
+  const select = page.getByRole("combobox", { name: "Thao tác" });
+  await select.selectOption("STOP_MATCH");
+  const form = page.locator("form").filter({ has: select });
+  await form.getByLabel("Lý do").fill(reason);
+  await form.getByRole("button", { name: "Xác nhận" }).click();
+  const dialog = page.getByRole("dialog", { name: "Dừng trận" });
+  await expect(dialog).toContainText("đóng phòng");
+  await expect(dialog).toContainText("về menu chính");
+  await dialog.getByRole("button", { name: "Xác nhận" }).click();
+  await expect(page.getByText("Đã dừng", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Chưa có xác nhận từ chủ phòng/)).toBeVisible();
+  await expect(select.locator("option[value=STOP_MATCH]")).toHaveCount(0);
+  await request.post(fixture + "/__operations/ack");
+  await expect(page.getByText(/Chủ phòng đã xác nhận lúc/)).toBeVisible({ timeout: 10000 });
+  const { writes } = (await (await request.get(fixture + "/__operations")).json()).data;
+  expect(writes).toEqual([{ path: "/api/admin/moderation/" + match, action: "STOP_MATCH", reason }]);
+});
+
 test("admin distinguishes closing, confirmation and technical evidence", async ({ page, context, request }) => {
   await request.post(fixture + "/__operations");
   await signIn(context, "ADMIN");

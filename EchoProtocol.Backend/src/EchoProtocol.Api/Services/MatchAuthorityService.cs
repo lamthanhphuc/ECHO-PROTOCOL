@@ -1253,9 +1253,7 @@ public sealed class MatchAuthorityService : IMatchAuthorityService
         if (postgres)
         {
             if (lockRoom)
-                await _db.RoomSessions.FromSqlInterpolated(
-                    $"SELECT * FROM \"RoomSessions\" WHERE \"Id\" = (SELECT \"RoomSessionId\" FROM \"MatchAuthorityBindings\" WHERE \"MatchId\" = {matchId}) FOR UPDATE")
-                    .LoadAsync(cancellationToken);
+                await RoomSessionService.LockForMatchAsync(_db, matchId, cancellationToken);
             await _db.MatchAuthorityBindings.FromSqlInterpolated(
                 $"SELECT * FROM \"MatchAuthorityBindings\" WHERE \"MatchId\" = {matchId} FOR UPDATE")
                 .LoadAsync(cancellationToken);

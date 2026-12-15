@@ -85,8 +85,8 @@ const opsOldRoom = () => ({ ...opsRoom(), roomInstanceId: opsOldRoomId, hostUser
 const opsMatch = () => ({ matchId: opsMatchId, roomSessionId: opsRoomId, fusionSessionName: "room-qa", hostUsername: "host-qa",
   hostUserId: opsPlayerId, mapId: ops.legacyMetadata ? "OLD_MAP_INTERNAL" : ops.salvage ? "Salvage_SciFi" : "SciFi",
   difficulty: ops.legacyMetadata ? "OLD_DIFFICULTY_INTERNAL" : "NORMAL", playerCount: 2, connectedCount: 2,
-  isLive: opsMatchActive(), wasStopped: false,
-  status: ops.salvage ? "Ended" : ops.inProgress ? "InMatch" : "Lobby", startedAtUtc: opsTime,
+  isLive: opsMatchActive(), wasStopped: !!ops.stopped,
+  status: ops.stopped || ops.salvage ? "Ended" : ops.inProgress ? "InMatch" : "Lobby", startedAtUtc: opsTime,
   ...(ops.legacyMetadata && { balanceSource: "REMOTE_FIXED", balanceVersion: "OLD_CONFIGURATION_INTERNAL" }),
   ...(ops.salvage && { endedAtUtc: "2026-12-08T10:10:00Z", outcome: "WIN", durationSeconds: 600, rewardStatus: "Pending" }) });
 const opsProfileJobs = () => ops.profileIssues ? [
@@ -533,6 +533,11 @@ createServer(async (request, response) => {
     const targetId = path.split("/").at(-1);
     if (request.method === "POST") {
       data = { id: "moderation-record", targetId, action: input.action, adminUserId: opsPlayerId, reason: input.reason, createdAtUtc: opsTime };
+      if (input.action === "STOP_MATCH" && targetId === opsMatchId) {
+        ops.stopped = true;
+        ops.closed = "Trận đấu đã bị quản trị viên dừng.";
+        ops.closedAtUtc = new Date().toISOString();
+      }
       if (input.action === "LOCK_USER") ops.locked = true;
       if (input.action === "UNLOCK_USER") ops.locked = false;
       ops.records.unshift(data);

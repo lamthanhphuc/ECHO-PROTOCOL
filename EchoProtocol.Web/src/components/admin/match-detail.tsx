@@ -4,7 +4,8 @@ import type { ReactNode } from "react";
 import { salvageBuiltinVersion } from "@/lib/utils/match-configuration";
 import { CopyReference } from "@/components/admin/copy-reference";
 import { PageHeader, Panel } from "@/components/ui/panel";
-import { MatchStatus } from "@/components/admin/connection-evidence";
+import { RoomCloseRefresh } from "./close-room-form";
+import { MatchStatus, RoomStatus } from "@/components/admin/connection-evidence";
 import { matchDifficultyLabel, matchMapLabel, matchModeLabel } from "@/lib/utils/game-labels";
 import { adminApi } from "@/lib/api/server-api";
 import { BackendApiError } from "@/lib/errors";
@@ -80,6 +81,12 @@ export async function MatchDetailContent({ matchId, backHref, fromJobs = false }
           {adaptive.profile && <Field title="Cập nhật hồ sơ AI">{profileStates[adaptive.profile.status] ?? "Chưa rõ"}</Field>}
         </dl>
       </details>
+      {match.wasStopped && room?.adminCloseRequested && room.closedAtUtc && <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
+        <RoomStatus room={room} observedAtUtc={room.closedAtUtc} />
+        {room.hostExecutedAtUtc
+          ? <span>Chủ phòng đã xác nhận lúc {formatAdminDate(room.hostExecutedAtUtc)}</span>
+          : <RoomCloseRefresh closedAtUtc={room.closedAtUtc} />}
+      </div>}
       {room && <Link className="admin-link mt-4 inline-block text-sm"
         href={`/admin/rooms/${room.roomInstanceId}${queryString({ from: "/admin/matches?tab=rooms" })}`}>Xem phòng · {room.fusionSessionName}</Link>}
     </Panel>
@@ -103,7 +110,7 @@ export async function MatchDetailContent({ matchId, backHref, fromJobs = false }
       {moreConnectionEvents && <p className="muted mt-2 text-sm">Hiển thị 100 sự kiện gần nhất.</p>}
     </Panel>}
     <ModerationPanel key={matchId} targetId={matchId} targetLabel={match.fusionSessionName || "Trận đang xem"}
-      actions={actions} history={history} usernames={Object.fromEntries(players.map(player => [player.userId, player.username]))}
+      actions={actions} hasRoom={!!match.roomSessionId} history={history} usernames={Object.fromEntries(players.map(player => [player.userId, player.username]))}
       adminNames={adminNames} />
     {(adaptive.profile || adaptive.baseline || adaptive.preMatch.length > 0 || adaptive.decisions.length > 0 ||
       adaptive.teamProfile || adaptive.evidence || adaptive.sourceStatus) &&

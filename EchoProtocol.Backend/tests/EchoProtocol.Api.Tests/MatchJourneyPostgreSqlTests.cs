@@ -11,6 +11,58 @@ namespace EchoProtocol.Api.Tests;
 public sealed partial class MatchResultPostgreSqlIntegrationTests
 {
     [Fact, Trait("Category", "M4PostgreSqlIntegration")]
+    public async Task StopMatchClosesOnlyItsCurrentRoomOnceAndHostCanConfirm()
+    {
+        await using var scope = await PostgresScope.CreateAsync();
+        var seed = await scope.SeedMatchAsync();
+        await using var db = scope.CreateDbContext();
+        await db.Users.Where(user => user.Id == seed.PlayerId)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(user => user.Role, UserRole.ADMIN));
+        var rooms = new RoomSessionService(db);
+        var room = await rooms.CreateAsync(seed.HostId, new CreateRoomRequest(Guid.NewGuid(), "stop-test", "asia"), default);
+        var id = room.Data!.RoomInstanceId;
+        await rooms.ActivateAsync(seed.HostId, id, new ActivateRoomRequest("asia"), default);
+        var prepared = await rooms.PrepareMatchAsync(seed.HostId, id, new PrepareRoomMatchRequest(Guid.NewGuid(), 4), default);
+        var previousId = prepared.Data!.MatchId;
+        await rooms.ConfirmPublicationAsync(seed.HostId, id, previousId, default);
+        await db.MatchAuthorityBindings.Where(m => m.MatchId == previousId)
+            .ExecuteUpdateAsync(s => s.SetProperty(m => m.Status, MatchAuthorityStatus.Ended)
+                .SetProperty(m => m.EndedAtUtc, DateTime.UtcNow));
+        db.ChangeTracker.Clear();
+        var next = await rooms.PrepareMatchAsync(seed.HostId, id, new PrepareRoomMatchRequest(Guid.NewGuid(), 4), default);
+        var matchId = next.Data!.MatchId;
+        await rooms.ConfirmPublicationAsync(seed.HostId, id, matchId, default);
+        await db.MatchAuthorityBindings.Where(m => m.MatchId == matchId)
+            .ExecuteUpdateAsync(s => s.SetProperty(m => m.Status, MatchAuthorityStatus.InMatch));
+        const string reason = "Internal moderation notes";
+        async Task<bool> Stop(Guid target)
+        {
+            await using var context = scope.CreateDbContext();
+            var service = new AdminModerationService(context);
+            return (await service.ApplyAsync(seed.PlayerId, target, "STOP_MATCH", reason, default)).IsSuccess;
+        }
+
+        Assert.False(await Stop(previousId));
+        Assert.False((await rooms.GetCloseStatusAsync(seed.HostId, id, default)).Data!.Closed);
+        var stops = await Task.WhenAll(Stop(matchId), Stop(matchId));
+        Assert.Single(stops, accepted => accepted);
+        db.ChangeTracker.Clear();
+        var ended = await db.MatchAuthorityBindings.SingleAsync(m => m.MatchId == matchId);
+        Assert.Equal(MatchAuthorityStatus.Ended, ended.Status);
+        Assert.NotNull(ended.EndedAtUtc);
+        Assert.Equal(ended.EndedAtUtc, (await db.RoomSessions.SingleAsync(r => r.Id == id)).ClosedAtUtc);
+        var stop = await db.AdminModerationActions.SingleAsync(a => a.TargetId == matchId && a.Action == "STOP_MATCH");
+        Assert.Equal(reason, stop.Reason);
+        var close = await db.AdminModerationActions.SingleAsync(a => a.TargetId == id && a.Action == "CLOSE_ROOM");
+        Assert.Null(close.HostExecutedAtUtc);
+        var status = (await rooms.GetCloseStatusAsync(seed.HostId, id, default)).Data!;
+        Assert.True(status.Closed);
+        Assert.DoesNotContain(reason, status.Reason!);
+        Assert.True((await rooms.AckCloseAsync(seed.HostId, id, default)).IsSuccess);
+        Assert.NotNull((await rooms.GetForAdminAsync(seed.PlayerId, id, default)).Data!.HostExecutedAtUtc);
+    }
+
+    [Fact, Trait("Category", "M4PostgreSqlIntegration")]
     public async Task RoomCloseAcknowledgementPreservesAuditHistoryAndRequiresTheHost()
     {
         await using var scope = await PostgresScope.CreateAsync("20261214083403_AddPaymentPackageVersions");
