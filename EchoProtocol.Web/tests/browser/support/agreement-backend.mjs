@@ -270,7 +270,7 @@ createServer(async (request, response) => {
     data = opsRoom();
   } else if (path === "/__operations") {
     if (request.method === "POST") ops = { closed: input.naturalClose ? "ROOM_LEASE_EXPIRED" : null, naturalClose: !!input.naturalClose,
-      inProgress: !!input.inProgress, locked: !!input.locked, records: [], writes: [], grants: [], reports: input.reports,
+      inProgress: !!input.inProgress, guestSignal: input.guestSignal, locked: !!input.locked, records: [], writes: [], grants: [], reports: input.reports,
       userMatrix: !!input.userMatrix, username: input.username, balance: 100, creditReceipts: {}, loseCreditResponse: !!input.loseCreditResponse, ownsItem: false,
       duplicateRooms: !!input.duplicateRooms, salvage: !!input.salvage, profileIssues: !!input.profileIssues, dashboardUnavailable: !!input.dashboardUnavailable,
       expiredMatch: !!input.expiredMatch, expiredRoom: !!input.expiredRoom, legacyMetadata: !!input.legacyMetadata,
@@ -476,8 +476,11 @@ createServer(async (request, response) => {
       profile: ops.profileIssues ? { status: "FAILED", attempts: 20, lastError: "TERMINAL_TELEMETRY_MISSING", nextAttemptAtUtc: opsTime } : null };
   else if (admin && ops && path === "/api/admin/matches/" + opsMatchId) {
     data = { match: opsMatch(), players: [
-      { userId: opsPlayerId, username: "host-qa", participated: true, boundAtUtc: opsTime },
+      { userId: opsPlayerId, username: "host-qa", participated: true, boundAtUtc: opsTime,
+        lastRoomSignalAtUtc: opsTime, hasRecentRoomSignal: true },
       { userId: opsGuestId, username: ops.legacyMetadata ? "" : "guest-qa", participated: true, boundAtUtc: opsTime,
+        lastRoomSignalAtUtc: ops.guestSignal ? opsTime : null, hasRecentRoomSignal: ops.guestSignal !== "stale",
+        disconnectedAtUtc: ops.guestSignal === "left" ? opsTime : null,
         kickedAtUtc: ops.records.some((entry) => entry.targetUserId === opsGuestId) ? opsTime : null },
     ] };
   } else if (admin && ops && path === "/api/admin/users") {

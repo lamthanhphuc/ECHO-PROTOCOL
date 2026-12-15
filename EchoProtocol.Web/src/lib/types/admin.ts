@@ -369,6 +369,8 @@ export interface AdminMatchDetail {
     hadGameplayDisconnect: boolean;
     boundAtUtc: string;
     lastSeenAtUtc: string;
+    lastRoomSignalAtUtc?: string | null;
+    hasRecentRoomSignal?: boolean;
     disconnectedAtUtc: string | null;
     kickedAtUtc: string | null;
   }>;

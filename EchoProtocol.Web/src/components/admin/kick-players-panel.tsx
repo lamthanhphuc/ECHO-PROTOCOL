@@ -4,13 +4,27 @@ import { useAdminConfirmation } from "./confirm-admin-action";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { StatusBadge } from "@/components/ui/status-badge";
 import type { AdminMatchDetail, AdminModerationAction } from "@/lib/types/admin";
 import { formatAdminDate as formatDate } from "@/lib/utils/format";
 
 type Player = AdminMatchDetail["players"][number];
 const playerName = (player: Player) => player.displayName || player.username || "Tài khoản chưa có tên";
+
+function ConnectionStatus({ player, active, inMatch, kickConfirmed }: {
+  player: Player; active: boolean; inMatch: boolean; kickConfirmed: boolean;
+}) {
+  if (player.kickedAtUtc) return kickConfirmed
+    ? <StatusBadge status="UNKNOWN" label="Đã mời ra khỏi phòng" />
+    : <StatusBadge status="PENDING" label="Đang chờ mời ra" />;
+  if (player.disconnectedAtUtc) return <StatusBadge status="EXPIRED" label={inMatch ? "Đã rời trận" : "Đã rời phòng"} />;
+  if (!active) return null;
+  if (!player.lastRoomSignalAtUtc) return <StatusBadge status="UNKNOWN" label="Chưa có dữ liệu" />;
+  return player.hasRecentRoomSignal
+    ? <StatusBadge status="ACTIVE" label="Đang kết nối" />
+    : <StatusBadge status="PENDING" label="Mất tín hiệu" />;
+}
 
 export function KickPlayersPanel({ matchId, status, hostUserId, closed, players, history, title = "Thành viên trong phòng",
   historyHref = "#moderation-history" }: {
@@ -34,6 +48,19 @@ export function KickPlayersPanel({ matchId, status, hostUserId, closed, players,
   const active = !closed && (status === "Lobby" || status === "InMatch") && Boolean(matchId);
   const eligible = players.filter((player) => !player.kickedAtUtc && (status === "Lobby" ? !player.disconnectedAtUtc : player.participated));
   const remaining = eligible.filter((player) => !selected.includes(player.userId) && !player.disconnectedAtUtc);
+
+  useEffect(() => {
+    if (!active) return;
+    const refresh = () => {
+      if (document.visibilityState === "visible") router.refresh();
+    };
+    const timer = window.setInterval(refresh, 10000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [active, router]);
 
   async function kickSelected() {
     if (busy) return;
@@ -92,8 +119,6 @@ export function KickPlayersPanel({ matchId, status, hostUserId, closed, players,
           const name = playerName(player);
           const decision = history.find(entry => entry.action === "KICK_PLAYER" && entry.targetUserId === player.userId);
           const selectable = active && eligible.some(item => item.userId === player.userId);
-          const connection = player.kickedAtUtc ? decision?.hostExecutedAtUtc ? "Đã mời ra khỏi phòng" : "Đang chờ mời ra"
-            : player.disconnectedAtUtc ? "Đã rời" : active ? "Chưa rõ kết nối" : "";
           return <li key={player.userId} className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 py-3 md:grid-cols-[auto_minmax(0,1fr)_minmax(0,1.15fr)_minmax(0,1fr)]">
             {active ? <input type="checkbox" className="mt-1" aria-label={"Chọn " + name} checked={selected.includes(player.userId)} disabled={!selectable || busy}
               onChange={event => setSelected(current => event.target.checked ? [...current, player.userId] : current.filter(id => id !== player.userId))} />
@@ -103,7 +128,8 @@ export function KickPlayersPanel({ matchId, status, hostUserId, closed, players,
               <p className="muted mt-1 text-xs">{player.userId === hostUserId ? "Chủ phòng" : "Người chơi"}</p>
             </div>
             <div className="col-start-2 min-w-0 text-sm md:col-start-3">
-              {connection && <StatusBadge status={player.kickedAtUtc && !decision?.hostExecutedAtUtc ? "PENDING" : "UNKNOWN"} label={connection} />}
+              <ConnectionStatus player={player} active={active} inMatch={status === "InMatch" || player.participated}
+                kickConfirmed={!!decision?.hostExecutedAtUtc} />
               {player.hadGameplayDisconnect && <p className="mt-1 text-xs text-amber-300">Có gián đoạn trong trận</p>}
             </div>
             <details className="muted col-start-2 min-w-0 text-xs md:col-start-4">
@@ -112,7 +138,11 @@ export function KickPlayersPanel({ matchId, status, hostUserId, closed, players,
               <dl className="mt-1 space-y-1">
                 <div><dt className="inline">Tham gia trận · </dt><dd className="inline">{player.participated ? "Có" : "Chưa"}</dd></div>
                 <div><dt className="inline">Vào phòng · </dt><dd className="inline">{formatDate(player.boundAtUtc)}</dd></div>
-                <div><dt className="inline">Cập nhật cuối · </dt><dd className="inline">{formatDate(player.lastSeenAtUtc)}</dd></div>
+                {active && !player.kickedAtUtc && !player.disconnectedAtUtc && <div>
+                  <dt className="inline">Tín hiệu phòng gần nhất · </dt>
+                  <dd className="inline">{player.lastRoomSignalAtUtc ? formatDate(player.lastRoomSignalAtUtc) : "Chưa ghi nhận"}</dd>
+                </div>}
+                <div><dt className="inline">Cập nhật thành viên · </dt><dd className="inline">{formatDate(player.lastSeenAtUtc)}</dd></div>
                 <div><dt className="inline">Rời phòng · </dt><dd className="inline">{formatDate(player.disconnectedAtUtc)}</dd></div>
               </dl>
             </details>

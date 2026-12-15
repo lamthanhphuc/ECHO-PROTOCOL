@@ -27,6 +27,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -140,6 +141,79 @@ public sealed class AdminApiTests
         Assert.Empty(admins.Data!.Items);
         var invalid = await harness.Service.GetUsersAsync(new AdminUsersQuery { Role = (UserRole)99 });
         Assert.Equal(ErrorCodes.ValidationError, invalid.ErrorCode);
+    }
+
+    private sealed class RoomClock : TimeProvider
+    {
+        public DateTimeOffset NowUtc { get; set; } = DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow() => NowUtc;
+    }
+
+    [Fact, Trait("Category", "AdminApiUnit")]
+    public async Task MatchDetailUsesOnlyThePlayersCurrentRoomSignal()
+    {
+        await using var harness = await AdminHarness.CreateAsync();
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var db = harness.Db;
+        var host = harness.AdminUserId;
+        var guest = await db.Users.SingleAsync(user => user.Role == UserRole.PLAYER);
+        var now = DateTime.UtcNow;
+        guest.LastGameHeartbeatAtUtc = now;
+        var room = new RoomSession
+        {
+            Id = Guid.NewGuid(), CreateRequestId = Guid.NewGuid(), HostUserId = host,
+            FusionSessionName = "signal-test", Region = "asia", ActivatedAtUtc = now,
+            CreatedAtUtc = now, LeaseExpiresAtUtc = now.AddMinutes(2), MatchPublished = true
+        };
+        db.RoomSessions.Add(room);
+        await db.SaveChangesAsync();
+        var match = new MatchAuthorityBinding
+        {
+            MatchId = Guid.NewGuid(), RoomSessionId = room.Id, HostUserId = host,
+            FusionSessionName = room.FusionSessionName, MaxPlayers = 4, Status = MatchAuthorityStatus.InMatch,
+            CreatedAtUtc = now, UpdatedAtUtc = now, LeaseExpiresAtUtc = room.LeaseExpiresAtUtc
+        };
+        foreach (var id in new[] { host, guest.Id })
+            match.Players.Add(new MatchPlayerBinding
+            {
+                Id = Guid.NewGuid(), UserId = id, JoinProofId = Guid.NewGuid(), FusionActorNumber = match.Players.Count + 1,
+                BoundAtUtc = now.AddMinutes(-1), LastSeenAtUtc = now.AddMinutes(-1), Participated = true
+            });
+        db.MatchAuthorityBindings.Add(match);
+        room.CurrentMatchId = match.MatchId;
+        await db.SaveChangesAsync();
+        var clock = new RoomClock();
+        var rooms = new RoomSessionService(db, cache: cache, clock: clock);
+        var controller = new AdminController(harness.Service, NullLogger<AdminController>.Instance);
+        async Task<AdminMatchPlayerResponse> Player(Guid id)
+        {
+            var result = Assert.IsType<OkObjectResult>(await controller.MatchDetail(match.MatchId, db, default, cache, clock));
+            var detail = Assert.IsType<ApiResponse<AdminMatchDetailResponse>>(result.Value).Data!;
+            return detail.Players.Single(p => p.UserId == id);
+        }
+
+        Assert.False((await rooms.GetCloseStatusAsync(Guid.NewGuid(), room.Id, default)).IsSuccess);
+        Assert.True((await rooms.GetCloseStatusAsync(host, room.Id, default)).IsSuccess);
+        Assert.True((await Player(host)).HasRecentRoomSignal);
+        Assert.Null((await Player(guest.Id)).LastRoomSignalAtUtc);
+        Assert.True((await rooms.GetCloseStatusAsync(guest.Id, room.Id, default)).IsSuccess);
+        var signal = (await Player(guest.Id)).LastRoomSignalAtUtc!.Value;
+        clock.NowUtc = signal.AddSeconds(15);
+        var stale = await Player(guest.Id);
+        Assert.NotNull(stale.LastRoomSignalAtUtc);
+        Assert.False(stale.HasRecentRoomSignal);
+        var binding = match.Players.Single(p => p.UserId == guest.Id);
+        binding.LastSeenAtUtc = signal.AddTicks(1);
+        await db.SaveChangesAsync();
+        Assert.Null((await Player(guest.Id)).LastRoomSignalAtUtc);
+        Assert.True((await rooms.GetCloseStatusAsync(guest.Id, room.Id, default)).IsSuccess);
+        Assert.True((await Player(guest.Id)).HasRecentRoomSignal);
+        binding.DisconnectedAtUtc = now;
+        await db.SaveChangesAsync();
+        Assert.Null((await Player(guest.Id)).LastRoomSignalAtUtc);
+        room.ClosedAtUtc = now;
+        await db.SaveChangesAsync();
+        Assert.Null((await Player(host)).LastRoomSignalAtUtc);
     }
 
     [Fact, Trait("Category", "AdminApiUnit")]

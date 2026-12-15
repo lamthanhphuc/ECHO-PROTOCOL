@@ -116,6 +116,35 @@ test("payment errors are readable and retry uses the existing order", async ({ p
   expect(checkoutAttempts).toBe(2);
 });
 
+test("room signals refresh per player and never override a departure or closed match", async ({ page, context, request }) => {
+  await signIn(context, "ADMIN");
+  const setup = (guestSignal?: string, expiredMatch = false) =>
+    request.post(fixture + "/__operations", { data: { inProgress: true, guestSignal, expiredMatch } });
+  await setup();
+  await page.goto("/admin/rooms/" + room);
+  const hostRow = page.getByRole("listitem").filter({ hasText: "host-qa" });
+  const guestRow = page.getByRole("listitem").filter({ hasText: "guest-qa" });
+  await expect(hostRow.getByText("Đang kết nối")).toHaveAttribute("data-tone", "positive");
+  await expect(guestRow.getByText("Chưa có dữ liệu")).toBeVisible();
+
+  await setup("stale");
+  await page.goto("/admin/matches/" + match);
+  await expect(guestRow.getByText("Mất tín hiệu")).toHaveAttribute("data-tone", "pending");
+  await guestRow.getByText("Chi tiết kết nối").click();
+  await expect(guestRow.getByText(/Tín hiệu phòng gần nhất/)).toBeVisible();
+  await setup("recent");
+  await expect(guestRow.getByText("Đang kết nối")).toBeVisible({ timeout: 16000 });
+  await setup("left");
+  await page.reload();
+  await expect(guestRow.getByText("Đã rời trận")).toHaveAttribute("data-tone", "negative");
+  await expect(hostRow.getByText("Đang kết nối")).toBeVisible();
+
+  await setup("recent", true);
+  await page.reload();
+  await expect(page.getByText("Không còn hoạt động", { exact: true })).toBeVisible();
+  await expect(page.getByText("Đang kết nối", { exact: true })).toHaveCount(0);
+});
+
 test("room statuses reflect a running match and a room expired without an admin request", async ({ page, context, request }) => {
   await signIn(context, "ADMIN");
   await request.post(fixture + "/__operations", { data: { inProgress: true } });

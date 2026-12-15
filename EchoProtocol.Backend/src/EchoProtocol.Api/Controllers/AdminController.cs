@@ -9,6 +9,7 @@ using EchoProtocol.Api.DTOs.MatchResults;
 using System.Security.Claims;
 using EchoProtocol.Api.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace EchoProtocol.Api.Controllers;
 
@@ -535,9 +536,11 @@ public sealed class AdminController(
         }));
     }
     [HttpGet("matches/{matchId:guid}")]
-    public async Task<IActionResult> MatchDetail(Guid matchId, [FromServices] AppDbContext db, CancellationToken ct)
+    public async Task<IActionResult> MatchDetail(Guid matchId, [FromServices] AppDbContext db, CancellationToken ct,
+        [FromServices] IMemoryCache? cache = null, [FromServices] TimeProvider? clock = null)
     {
-        var liveMatches = AdminDashboardService.LiveMatches(db, DateTime.UtcNow);
+        var now = (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+        var liveMatches = AdminDashboardService.LiveMatches(db, now);
         var match = await db.MatchAuthorityBindings.AsNoTracking()
             .Where(item => item.MatchId == matchId)
             .Select(item => new AdminMatchResponse
@@ -586,6 +589,18 @@ public sealed class AdminController(
                 DisconnectedAtUtc = item.DisconnectedAtUtc,
                 KickedAtUtc = item.KickedAtUtc
             }).ToArrayAsync(ct);
+        if (match.IsLive && match.RoomSessionId is Guid roomId && cache is not null)
+        {
+            var cutoff = now.AddSeconds(-15);
+            foreach (var player in players)
+            {
+                if (player.DisconnectedAtUtc != null || player.KickedAtUtc != null) continue;
+                var key = new RoomSignalKey(roomId, matchId, player.UserId);
+                if (!cache.TryGetValue(key, out DateTime signal) || signal < player.LastSeenAtUtc) continue;
+                player.LastRoomSignalAtUtc = signal;
+                player.HasRecentRoomSignal = signal > cutoff;
+            }
+        }
         const int connectionEventLimit = 100;
         var connectionEvents = await db.MatchConnectionEvents.AsNoTracking().Where(item => item.MatchId == matchId)
             .OrderByDescending(item => item.RecordedAtUtc).ThenBy(item => item.UserId).ThenBy(item => item.EventId)

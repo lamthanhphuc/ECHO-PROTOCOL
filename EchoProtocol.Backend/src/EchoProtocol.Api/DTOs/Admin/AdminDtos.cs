@@ -158,6 +158,8 @@ public sealed class AdminMatchPlayerResponse
     public bool HadGameplayDisconnect { get; init; }
     public DateTime BoundAtUtc { get; init; }
     public DateTime LastSeenAtUtc { get; init; }
+    public DateTime? LastRoomSignalAtUtc { get; set; }
+    public bool HasRecentRoomSignal { get; set; }
     public DateTime? DisconnectedAtUtc { get; init; }
     public DateTime? KickedAtUtc { get; init; }
 }

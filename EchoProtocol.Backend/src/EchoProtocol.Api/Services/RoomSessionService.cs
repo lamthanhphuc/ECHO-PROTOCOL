@@ -5,11 +5,15 @@ using EchoProtocol.Api.DTOs.MatchAuthority;
 using EchoProtocol.Api.Entities;
 using EchoProtocol.Api.Enums;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 
 namespace EchoProtocol.Api.Services;
 
-public sealed class RoomSessionService(AppDbContext db, IOptions<MatchAuthoritySettings>? settings = null)
+internal readonly record struct RoomSignalKey(Guid RoomId, Guid MatchId, Guid UserId);
+
+public sealed class RoomSessionService(AppDbContext db, IOptions<MatchAuthoritySettings>? settings = null,
+    IMemoryCache? cache = null, TimeProvider? clock = null)
 {
     private static ServiceResult<T> Deny<T>(string message, string code = ErrorCodes.Conflict) =>
         ServiceResult<T>.Failure(message, code);
@@ -259,6 +263,11 @@ public sealed class RoomSessionService(AppDbContext db, IOptions<MatchAuthorityS
             return Deny<RoomCloseStatusResponse>("Room unavailable", ErrorCodes.MatchAuthorityForbidden);
         var action = await db.AdminModerationActions.AsNoTracking().SingleOrDefaultAsync(
             x => x.TargetId == id && x.Action == "CLOSE_ROOM", ct);
+        // The game polls this endpoint every two seconds while in the lobby or match.
+        var now = (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+        if (action is null && room.ClosedAtUtc is null && room.LeaseExpiresAtUtc > now
+            && room.MatchPublished && room.CurrentMatchId is Guid matchId)
+            cache?.Set(new RoomSignalKey(id, matchId, user), now, TimeSpan.FromHours(1));
         return ServiceResult<RoomCloseStatusResponse>.Success(
             new RoomCloseStatusResponse(action is not null, action?.Reason));
     }
