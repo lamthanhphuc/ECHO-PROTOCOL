@@ -21,6 +21,7 @@ public sealed class ConfiguredTeamProfilePolicy : ITeamProfilePolicy
         SurvivalWeight = value.SurvivalWeight;
         TeamworkWeight = value.TeamworkWeight;
         ResourceWeight = value.ResourceWeight;
+        ObjectivePhasesByMap = value.ObjectivePhasesByMap;
         ObjectiveBearingPhases = value.ObjectiveBearingPhases.ToHashSet(StringComparer.Ordinal);
         _allowedOverlapPairs = value.AllowedOverlapPairs.ToHashSet(StringComparer.Ordinal);
     }
@@ -35,6 +36,7 @@ public sealed class ConfiguredTeamProfilePolicy : ITeamProfilePolicy
     public decimal? SurvivalWeight { get; }
     public decimal? TeamworkWeight { get; }
     public decimal? ResourceWeight { get; }
+    public IReadOnlyDictionary<string, string[]> ObjectivePhasesByMap { get; }
     public IReadOnlySet<string> ObjectiveBearingPhases { get; }
 
     public bool IsOverlapAllowed(string firstPhase, string secondPhase) =>
@@ -42,8 +44,10 @@ public sealed class ConfiguredTeamProfilePolicy : ITeamProfilePolicy
 
     public bool TryValidatePhaseRegistry(out string reason)
     {
-        if (string.IsNullOrWhiteSpace(PhaseRegistryVersion) || ObjectiveBearingPhases.Count == 0 ||
-            ObjectiveBearingPhases.Any(string.IsNullOrWhiteSpace))
+        if (string.IsNullOrWhiteSpace(PhaseRegistryVersion) || (ObjectivePhasesByMap.Count == 0 && ObjectiveBearingPhases.Count == 0) ||
+            ObjectiveBearingPhases.Any(string.IsNullOrWhiteSpace) ||
+            ObjectivePhasesByMap.Values.Any(phases => phases.Length == 0 || phases.Any(string.IsNullOrWhiteSpace) ||
+                phases.Distinct(StringComparer.Ordinal).Count() != phases.Length))
         {
             reason = "Objective-bearing gameplay phase registry is not configured";
             return false;

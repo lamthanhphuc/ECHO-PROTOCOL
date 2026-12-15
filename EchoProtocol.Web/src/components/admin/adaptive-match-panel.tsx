@@ -5,6 +5,17 @@ import { formatAdminDate as formatDate, formatNumber } from "@/lib/utils/format"
 import { reasonLabel } from "@/lib/utils/profile-job-reason";
 import { ProfileReprocessButton } from "./profile-reprocess-button";
 
+const objectiveNotes: Record<string, string> = {
+  PHASE_REGISTRY_NOT_CONFIGURED: "Hồ sơ được lập khi chưa cấu hình giai đoạn mục tiêu.",
+  OBJECTIVE_PHASE_PAIR_MISSING: "Thiếu mốc bắt đầu hoặc kết thúc của ít nhất một giai đoạn mục tiêu.",
+  OBJECTIVE_PHASES_UNSUPPORTED: "Bản đồ này chưa hỗ trợ tính thời gian mục tiêu.",
+  OBJECTIVE_MAP_MISMATCH: "Không xác nhận được bản đồ từ dữ liệu trận.",
+  OBJECTIVE_PHASE_SEQUENCE_INVALID: "Các mốc giai đoạn bị trùng hoặc sai thứ tự.",
+  OBJECTIVE_PHASE_DURATION_NEGATIVE: "Thời điểm kết thúc sớm hơn thời điểm bắt đầu.",
+  OBJECTIVE_PHASE_OVERLAP_FORBIDDEN: "Các giai đoạn mục tiêu bị chồng thời gian.",
+  STREAM_INCOMPLETE: "Dữ liệu sự kiện trận chưa đầy đủ.",
+};
+
 function hasVerifiedApplyReceipt(item: AdaptiveMatchAudit["decisions"][number]) {
   const receipt = item.applyReceipt;
   const validId = (id: string | undefined) => !!id && id !== "00000000-0000-0000-0000-000000000000";
@@ -30,9 +41,12 @@ function decisionLabel(item: AdaptiveMatchAudit["decisions"][number], verifiedRe
 
 export function AdaptiveMatchPanel({ audit, matchId }: { audit: AdaptiveMatchAudit; matchId: string }) {
   const { baseline, preMatch, decisions, profile, teamProfile, evidence } = audit;
+  const preview = teamProfile?.objectivePreview;
+  const objectiveNote = teamProfile && objectiveNotes[preview?.reason ?? teamProfile.processingReason];
+  const registry = preview?.version ?? teamProfile?.phaseRegistryVersion;
   const teamIssue = teamProfile?.status === "Invalid" || teamProfile?.status === "Ineligible";
   const teamMetrics = teamProfile ? ([
-    ["Thời gian mục tiêu (giây)", teamProfile.objectiveTimeSeconds, teamProfile.objectiveTimeStatus],
+    ["Thời gian mục tiêu (giây)", preview?.seconds ?? teamProfile.objectiveTimeSeconds, preview?.status ?? teamProfile.objectiveTimeStatus],
     ["Điểm sinh tồn", teamProfile.survivalScore, teamProfile.survivalStatus],
     ["Điểm phối hợp", teamProfile.teamworkScore, teamProfile.teamworkStatus],
     ["Điểm sử dụng tài nguyên", teamProfile.resourceEfficiencyScore, teamProfile.resourceStatus],
@@ -157,9 +171,10 @@ export function AdaptiveMatchPanel({ audit, matchId }: { audit: AdaptiveMatchAud
       {teamProfile ? <>
         <p className="muted mb-2 text-sm">Cập nhật lúc {formatDate(teamProfile.updatedAtUtc)}</p>
         {teamIssue && <StatusBadge status={teamProfile.status.toUpperCase()} />}
-        {teamProfile.processingReason === "PHASE_REGISTRY_NOT_CONFIGURED" &&
-          <p className="mb-2 text-sm">Chưa cấu hình các giai đoạn tính thời gian mục tiêu.</p>}
+        {preview?.seconds != null && <p className="mb-2 text-sm">Thời gian mục tiêu tính lại từ sự kiện gốc. Điểm đã lưu giữ nguyên.</p>}
+        {objectiveNote && <p className="mb-2 text-sm">{objectiveNote}</p>}
         <details className="muted mb-2 text-xs"><summary>Chi tiết kỹ thuật</summary>
+          {registry && <p>Giai đoạn mục tiêu · {registry}</p>}
           <p>Công thức {teamProfile.profileFormulaVersion} / {teamProfile.teamPerformanceFormulaVersion ?? "—"} · Lần cập nhật {teamProfile.processingRevision}</p>
           <ul>{teamMetrics.map(([label, , status]) => <li key={label}>{label} · <code>{status}</code></li>)}</ul>
         </details>

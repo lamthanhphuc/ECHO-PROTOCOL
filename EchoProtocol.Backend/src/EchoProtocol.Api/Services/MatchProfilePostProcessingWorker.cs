@@ -88,7 +88,7 @@ public sealed class MatchProfilePostProcessingWorker(
             var settings = scope.ServiceProvider.GetService<IOptions<MatchAuthoritySettings>>()?.Value ?? new MatchAuthoritySettings();
             deadline = match.EndedAtUtc?.AddHours(settings.TelemetryDelegationRetentionHours);
             var events = await repository.LoadAcceptedMatchEventsAsync(job.MatchId, ct);
-            var issue = await tuning.CheckSourceAsync(job.MatchId, events, ct);
+            var (issue, _) = await tuning.CheckSourceAsync(job.MatchId, events, ct);
             if (issue == "PROFILE_INELIGIBLE")
             {
                 await FinishAsync(db, job.MatchId, leaseUntil, "INELIGIBLE", ct);

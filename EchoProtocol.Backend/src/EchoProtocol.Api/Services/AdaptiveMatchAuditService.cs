@@ -145,19 +145,31 @@ public sealed class AdaptiveMatchAuditService(AppDbContext db, ITelemetryEventRe
         }
         var evidence = BuildEvidenceDiagnostics(latestSource, latestPlanRow, latestPlanValues,
             new AdaptiveSupportEvidence(ordinarySupport, emergencySupport), latestPlanRow != null);
-        var reprocessBlock = !mayReprocess ? null : accepted is null ? "UNAVAILABLE"
-            : await tuning.ReprocessBlockAsync(matchId, accepted, ct);
+        var review = mayReprocess && accepted is not null
+            ? await tuning.ReviewReprocessAsync(matchId, accepted, ct) : default;
+        var reprocessBlock = mayReprocess && accepted is null ? "UNAVAILABLE" : review.Block;
         mayReprocess &= reprocessBlock is null;
-        var teamProfile = await db.TeamProfiles.AsNoTracking().Where(x => x.MatchId == matchId).Select(x => new
+        var stored = await db.TeamProfiles.AsNoTracking().SingleOrDefaultAsync(x => x.MatchId == matchId, ct);
+        var preview = profile?.Status == "COMPLETED" && stored is
+            { ProcessingStatus: TeamProfileProcessingStatus.Processed, ProcessingReason: "PHASE_REGISTRY_NOT_CONFIGURED", ObjectiveTimeSeconds: null }
+            && review.Projection?.SourceFingerprint == stored.SourceFingerprint && !string.IsNullOrWhiteSpace(tuning.PhaseRegistryVersion)
+            ? review.Projection : null;
+        var teamProfile = stored is null ? null : new
         {
-            x.ProcessingRevision, Status = x.ProcessingStatus.ToString(), x.ProcessingReason, x.TelemetryCompleteness,
-            x.ProfileFormulaVersion, x.TeamPerformanceFormulaVersion, x.UpdatedAtUtc,
-            x.ObjectiveTimeSeconds, ObjectiveTimeStatus = x.ObjectiveTimeStatus.ToString(),
-            x.SurvivalScore, SurvivalStatus = x.SurvivalStatus.ToString(),
-            x.TeamworkScore, TeamworkStatus = x.TeamworkStatus.ToString(),
-            x.ResourceEfficiencyScore, ResourceStatus = x.ResourceEfficiencyScoreStatus.ToString(),
-            x.TeamPerformanceScore, PerformanceStatus = x.TeamPerformanceStatus.ToString()
-        }).SingleOrDefaultAsync(ct);
+            stored.PhaseRegistryVersion,
+            ObjectivePreview = preview is null ? null : new
+            {
+                Version = tuning.PhaseRegistryVersion, Seconds = preview.ObjectiveTimeSeconds,
+                Status = preview.ObjectiveTimeStatus.ToString(), Reason = preview.ProcessingReason
+            },
+            stored.ProcessingRevision, Status = stored.ProcessingStatus.ToString(), stored.ProcessingReason, stored.TelemetryCompleteness,
+            stored.ProfileFormulaVersion, stored.TeamPerformanceFormulaVersion, stored.UpdatedAtUtc,
+            stored.ObjectiveTimeSeconds, ObjectiveTimeStatus = stored.ObjectiveTimeStatus.ToString(),
+            stored.SurvivalScore, SurvivalStatus = stored.SurvivalStatus.ToString(),
+            stored.TeamworkScore, TeamworkStatus = stored.TeamworkStatus.ToString(),
+            stored.ResourceEfficiencyScore, ResourceStatus = stored.ResourceEfficiencyScoreStatus.ToString(),
+            stored.TeamPerformanceScore, PerformanceStatus = stored.TeamPerformanceStatus.ToString()
+        };
         cache.TryGetValue<AdaptiveSourceStatus>(AdaptiveSourceStatus.CacheKey(matchId), out var sourceStatus);
         return ServiceResult<object>.Success(new
         {

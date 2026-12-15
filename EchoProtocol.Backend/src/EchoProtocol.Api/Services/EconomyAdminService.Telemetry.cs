@@ -58,7 +58,7 @@ public sealed partial class EconomyAdminService
             .OrderBy(row => row.MapId).ThenBy(row => row.Difficulty).ToArrayAsync(ct);
         var progression = await ProgressionReportAsync(from, now, ct);
         await transaction.CommitAsync(ct);
-        var groups = receipts.GroupBy(row => new { MapId = RewardAuditMap(row.MapId), row.Difficulty })
+        var groups = receipts.GroupBy(row => new { MapId = MatchContentCatalog.NormalizeMapId(row.MapId), row.Difficulty })
             .Select(group => new
             {
                 group.Key.MapId, group.Key.Difficulty, Credits = group.Sum(row => row.Credits),
@@ -67,7 +67,7 @@ public sealed partial class EconomyAdminService
                 Mode = MatchContentCatalog.IsSalvage(group.Key.MapId) ? "SALVAGE"
                     : MatchContentCatalog.Entries.FirstOrDefault(entry => entry.Map == group.Key.MapId)?.Mode
             }).OrderBy(row => row.MapId).ThenBy(row => row.Difficulty).ToArray();
-        var missingMatches = missing.Select(row => new { row.MatchId, MapId = RewardAuditMap(row.MapId),
+        var missingMatches = missing.Select(row => new { row.MatchId, MapId = MatchContentCatalog.NormalizeMapId(row.MapId),
             row.Difficulty, row.EndedAtUtc, row.Expected, row.Received }).ToArray();
         return new { Days = days, status.Complete, status.Pending, status.Missing, MissingMatches = missingMatches,
             XpSamples = receipts.Sum(row => row.XpSamples), Experience = receipts.Sum(row => row.Experience), Groups = groups,
@@ -124,14 +124,6 @@ public sealed partial class EconomyAdminService
             }).OrderByDescending(row => row.InPeriod).ThenBy(row => row.Name).ThenBy(row => row.RewardKey).ToArray();
         return new { experienceTotals, milestones, cosmetics };
     }
-
-    private static string? RewardAuditMap(string? mapId) => mapId switch
-    {
-        "M2-MAP-1" => "SciFi",
-        "EXPEDITION-SCENE-A" => "Scene_A",
-        "PURGE-SCENE-B" => "Scene_B",
-        _ => mapId
-    };
 
     private async Task<object> WalletTelemetryAsync(CancellationToken ct)
     {

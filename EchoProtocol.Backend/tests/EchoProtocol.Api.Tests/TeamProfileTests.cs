@@ -14,6 +14,8 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -425,6 +427,103 @@ public sealed class TeamProfileTests
             Assert.Null(profile.TeamPerformanceScore);
             Assert.Equal(TeamPerformanceStatus.Incomplete, profile.TeamPerformanceStatus);
         });
+    }
+
+    [Fact, Trait("Category", "M4TeamProfile")]
+    public async Task LegacyObjectivePreviewRequiresTheSameSourceAndPreservesStoredRevision()
+    {
+        await using var fixture = await TeamFixture.CreateAsync();
+        var db = fixture.Db;
+        var id = fixture.MatchId;
+        var binding = await db.MatchAuthorityBindings.SingleAsync();
+        binding.MapId = "SciFi";
+        binding.Difficulty = "NORMAL";
+        (await db.MatchResults.SingleAsync()).RewardStatus = MatchRewardStatus.Completed;
+        db.MatchProfileProcessingJobs.Add(new MatchProfileProcessingJob
+            { MatchId = id, Status = "COMPLETED", NextAttemptAtUtc = BaseTime });
+        await db.SaveChangesAsync();
+        fixture.Repository.Set(ExpeditionEvents(id, "SciFi", 5));
+        var legacy = fixture.Service(new ConfiguredTeamProfilePolicy(Options.Create(new TeamProfileSettings())));
+        Assert.True((await legacy.ProcessAsync(id)).IsSuccess);
+        var tuning = new ProfileTuningService(db, Options.Create(new PlayerAIProfileSettings()),
+            Options.Create(ReleaseSettings()), TimeProvider.System);
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var audit = new AdaptiveMatchAuditService(db, fixture.Repository,
+            NullLogger<AdaptiveMatchAuditService>.Instance, cache, tuning);
+        async Task<JsonElement> Preview() => JsonSerializer.SerializeToElement((await audit.GetAsync(id, default)).Data)
+            .GetProperty("teamProfile").GetProperty("ObjectivePreview");
+
+        Assert.Equal(25m, (await Preview()).GetProperty("Seconds").GetDecimal());
+        fixture.Repository.Set(ExpeditionEvents(id, "SciFi", 4));
+        Assert.Equal(JsonValueKind.Null, (await Preview()).ValueKind);
+        var saved = await db.TeamProfiles.AsNoTracking().SingleAsync();
+        Assert.Equal("PHASE_REGISTRY_NOT_CONFIGURED", saved.ProcessingReason);
+        Assert.Null(saved.ObjectiveTimeSeconds);
+        Assert.Equal(1, saved.ProcessingRevision);
+    }
+
+    private static TeamProfileSettings ReleaseSettings() => new ConfigurationBuilder()
+        .AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.json")).Build()
+        .GetSection(TeamProfileSettings.SectionName).Get<TeamProfileSettings>()!;
+
+    private static List<TelemetryEventDocument> ExpeditionEvents(Guid id, string scene, int count)
+    {
+        string[] phases = ["CORE_COLLECTION", "ZONE_2_OBJECTIVE", "ZONE_3_FIND_FRIGATE", "ZONE_3_PUSH_FRIGATE", "FINAL_HUNT"];
+        var start = MatchStart(id, 1);
+        start.ValueJson["data"]["mapId"] = scene;
+        var events = new List<TelemetryEventDocument> { start };
+        for (int i = 0; i < count; i++)
+        {
+            events.Add(Phase(id, "PHASE_STARTED", phases[i], events.Count + 1, i * 10 + 1));
+            events.Add(Phase(id, "PHASE_COMPLETED", phases[i], events.Count + 1, i * 10 + 6));
+        }
+        events.Add(Phase(id, "PHASE_STARTED", "ESCAPE", events.Count + 1, 50));
+        events.Add(MatchEnd(id, events.Count + 1));
+        return events;
+    }
+
+    [Theory, Trait("Category", "M4TeamProfile")]
+    [InlineData("SciFi", "M2-MAP-1", 5, 25)]
+    [InlineData("Scene_A", "EXPEDITION-SCENE-A", 4, 20)]
+    public async Task PublishedTuningCountsOnlyPairedObjectivesForTheMap(string map, string scene, int count, int seconds)
+    {
+        await using var fixture = await TeamFixture.CreateAsync();
+        var tuning = new ProfileTuningService(fixture.Db, Options.Create(new PlayerAIProfileSettings()),
+            Options.Create(ReleaseSettings()), TimeProvider.System);
+        var policy = tuning.TeamPolicy(new ProfileTuningVersion
+        {
+            Version = "pinned",
+            SettingsJson = JsonSerializer.Serialize(new ProfileTuning(.5m, .5m, .3m, .3m, 0, 200, 5, ["SPRINT"], 0, 100, 3, 8, 30, 14))
+        });
+        var id = fixture.MatchId;
+        var result = TeamProfileProjector.Project(new TeamMatchFacts(id, MatchOutcome.WIN, 1, true, map),
+            ExpeditionEvents(id, scene, count), new HashSet<Guid>(), policy);
+        Assert.Equal("EXPEDITION_PHASES_V1", policy.PhaseRegistryVersion);
+        Assert.Equal(TeamMetricStatus.Available, result.ObjectiveTimeStatus);
+        Assert.Equal((decimal)seconds, result.ObjectiveTimeSeconds);
+        Assert.Equal(100m - seconds, result.ObjectiveSpeedScore);
+    }
+
+    [Theory, Trait("Category", "M4TeamProfile")]
+    [InlineData("SciFi", "SciFi", 4, "OBJECTIVE_PHASE_PAIR_MISSING")]
+    [InlineData("PURGE-SCENE-B", "Scene_B", 0, "OBJECTIVE_PHASES_UNSUPPORTED")]
+    [InlineData("Scene_A", "SciFi", 5, "OBJECTIVE_MAP_MISMATCH")]
+    [InlineData("SciFi", "SciFi", 5, "OBJECTIVE_PHASE_SEQUENCE_INVALID")]
+    public void UnsupportedOrInconsistentPhasesNeverEstimateTime(string map, string scene, int count, string reason)
+    {
+        var id = Guid.NewGuid();
+        var events = ExpeditionEvents(id, scene, count);
+        if (reason == "OBJECTIVE_PHASE_SEQUENCE_INVALID")
+        {
+            foreach (int i in new[] { 1, 2 })
+                (events[i].ValueJson["context"]["phase"], events[i + 2].ValueJson["context"]["phase"]) =
+                    (events[i + 2].ValueJson["context"]["phase"], events[i].ValueJson["context"]["phase"]);
+        }
+        var result = TeamProfileProjector.Project(new TeamMatchFacts(id, MatchOutcome.WIN, 1, true, map),
+            events, new HashSet<Guid>(), new ConfiguredTeamProfilePolicy(Options.Create(ReleaseSettings())));
+        Assert.Equal(reason, result.ProcessingReason);
+        Assert.Null(result.ObjectiveTimeSeconds);
+        Assert.Null(result.ObjectiveSpeedScore);
     }
 
     private static TeamProfileProjection Project(

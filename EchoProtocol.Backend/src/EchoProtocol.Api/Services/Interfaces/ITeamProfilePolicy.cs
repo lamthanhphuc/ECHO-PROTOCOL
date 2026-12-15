@@ -9,6 +9,7 @@ public interface ITeamProfilePolicy
     decimal? ObjectiveTimeMin { get; }
     decimal? ObjectiveTimeMax { get; }
     IReadOnlySet<string> ObjectiveBearingPhases { get; }
+    IReadOnlyDictionary<string, string[]> ObjectivePhasesByMap { get; }
 
     bool IsOverlapAllowed(string firstPhase, string secondPhase);
     bool TryValidatePhaseRegistry(out string reason);

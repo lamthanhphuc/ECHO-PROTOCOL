@@ -13,7 +13,8 @@ public sealed record TeamMatchFacts(
     Guid MatchId,
     MatchOutcome Outcome,
     int SurvivorCount,
-    bool IsRelationallyFinal);
+    bool IsRelationallyFinal,
+    string? MapId = null);
 
 public static class TeamProfileProjector
 {
@@ -111,7 +112,7 @@ public static class TeamProfileProjector
         var objectiveReason = complete ? string.Empty : "STREAM_INCOMPLETE";
         if (complete)
         {
-            (objectiveTime, objectiveStatus, objectiveReason) = CalculateObjectiveTime(deduplicated, policy);
+            (objectiveTime, objectiveStatus, objectiveReason) = CalculateObjectiveTime(deduplicated, starts[0], terminal, facts.MapId, policy);
         }
 
         decimal? objectiveSpeed = null;
@@ -146,15 +147,29 @@ public static class TeamProfileProjector
 
     private static (decimal? Value, TeamMetricStatus Status, string Reason) CalculateObjectiveTime(
         IReadOnlyList<TelemetryEventDocument> events,
-        ITeamProfilePolicy policy)
+        TelemetryEventDocument start, TelemetryEventDocument terminal,
+        string? mapId, ITeamProfilePolicy policy)
     {
         if (!policy.TryValidatePhaseRegistry(out _))
         {
             return (null, TeamMetricStatus.Invalid, "PHASE_REGISTRY_NOT_CONFIGURED");
         }
 
+        IEnumerable<string> phases = policy.ObjectiveBearingPhases;
+        if (policy.ObjectivePhasesByMap.Count > 0)
+        {
+            var map = MatchContentCatalog.NormalizeMapId(mapId);
+            if (map is null || !TryReadString(start.ValueJson, "data", "mapId", out var telemetryMap) ||
+                map != MatchContentCatalog.NormalizeMapId(telemetryMap))
+                return (null, TeamMetricStatus.Invalid, "OBJECTIVE_MAP_MISMATCH");
+            if (!policy.ObjectivePhasesByMap.TryGetValue(map, out var route))
+                return (null, TeamMetricStatus.Unavailable, "OBJECTIVE_PHASES_UNSUPPORTED");
+            phases = route;
+        }
+
         var intervals = new List<PhaseInterval>();
-        foreach (var phase in policy.ObjectiveBearingPhases.Order(StringComparer.Ordinal))
+        var previousEnd = start.EventSequence;
+        foreach (var phase in phases)
         {
             var starts = events.Where(item => item.EventType == "PHASE_STARTED" && HasPhase(item, phase)).ToArray();
             var completions = events.Where(item => item.EventType == "PHASE_COMPLETED" && HasPhase(item, phase)).ToArray();
@@ -174,6 +189,12 @@ public static class TeamProfileProjector
                 return (null, TeamMetricStatus.Invalid, "OBJECTIVE_PHASE_DURATION_NEGATIVE");
             }
 
+            if (policy.ObjectivePhasesByMap.Count > 0 &&
+                (starts[0].EventSequence <= previousEnd || completions[0].EventSequence >= terminal.EventSequence ||
+                 starts[0].Ts < start.Ts || completions[0].Ts > terminal.Ts ||
+                 intervals.Count > 0 && starts[0].Ts < intervals[^1].Start))
+                return (null, TeamMetricStatus.Invalid, "OBJECTIVE_PHASE_SEQUENCE_INVALID");
+            previousEnd = completions[0].EventSequence;
             intervals.Add(new PhaseInterval(phase, starts[0].Ts, completions[0].Ts));
         }
 

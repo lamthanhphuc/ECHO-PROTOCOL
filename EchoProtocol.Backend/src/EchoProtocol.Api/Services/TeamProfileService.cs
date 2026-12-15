@@ -111,7 +111,7 @@ public sealed class TeamProfileService : ITeamProfileService
         var events = await _repository.LoadAcceptedMatchEventsAsync(matchId, cancellationToken);
         var facts = new TeamMatchFacts(matchId, result.Outcome,
             result.Players.Count(item => item.Survived),
-            result.Match.Status == MatchAuthorityStatus.Ended && result.Match.EndedAtUtc.HasValue);
+            result.Match.Status == MatchAuthorityStatus.Ended && result.Match.EndedAtUtc.HasValue, result.Match.MapId);
         return TeamProfileProjector.Project(facts, events, boundUsers, _policy);
     }
 

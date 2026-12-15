@@ -269,7 +269,7 @@ createServer(async (request, response) => {
     ops.acknowledgedAtUtc = new Date().toISOString();
     data = opsRoom();
   } else if (path === "/__operations") {
-    if (request.method === "POST") ops = { jobStatus: input.jobStatus, closed: input.naturalClose ? "ROOM_LEASE_EXPIRED" : input.oldClose ? "ADMIN" : null, naturalClose: !!input.naturalClose,
+    if (request.method === "POST") ops = { objective: input.objective, jobStatus: input.jobStatus, closed: input.naturalClose ? "ROOM_LEASE_EXPIRED" : input.oldClose ? "ADMIN" : null, naturalClose: !!input.naturalClose,
       stopped: !!input.oldClose, jobError: input.jobError, inProgress: !!input.inProgress, guestSignal: input.guestSignal, locked: !!input.locked,
       records: input.oldKick ? [{ id: opsOldMatchId, targetId: opsMatchId, targetUserId: opsGuestId, action: "KICK_PLAYER",
         reason: "Historical kick", adminUserId: opsPlayerId, createdAtUtc: opsTime, hostExecutedAtUtc: input.confirmed ? opsTime : null }] : [],
@@ -466,7 +466,13 @@ createServer(async (request, response) => {
   else if (admin && ops && path === "/api/admin/matches/" + opsMatchId + "/adaptive")
     data = { baseline: ops.salvage ? { source: "LOCAL", matchPurpose: "PRODUCTION", matchDataPolicy: "TEST_ONLY" } :
       ops.legacyMetadata ? { source: "REMOTE_FIXED", version: "OLD_CONFIGURATION_INTERNAL", matchPurpose: "PRODUCTION", matchDataPolicy: "STANDARD" } : null,
-      preMatch: [], decisions: [], teamProfile: null,
+      preMatch: [], decisions: [], teamProfile: ops.objective ? {
+        status: "Processed", updatedAtUtc: opsTime, processingRevision: 1, processingReason: "PHASE_REGISTRY_NOT_CONFIGURED",
+        objectiveTimeSeconds: null, objectiveTimeStatus: "Invalid",
+        objectivePreview: { version: "EXPEDITION_PHASES_V1", seconds: ops.objective === "complete" ? 125 : null,
+          status: ops.objective === "complete" ? "Available" : "Unavailable",
+          reason: ops.objective === "complete" ? "REQUIRED_COMPONENT_DEFERRED" : "OBJECTIVE_PHASE_PAIR_MISSING" },
+      } : null,
       evidence: ops.adaptiveEvidence ? {
         sourceFingerprint: "mau-doi-soat-ai", phaseOrdinal: 1, sourcePlanRevision: 2, sourcePlanFingerprint: "mau-phien-ban-ai",
         pressureComplete: false, pressureStatus: "VERIFIED_PARTIAL", missingChannels: ["ResourceAccess"],

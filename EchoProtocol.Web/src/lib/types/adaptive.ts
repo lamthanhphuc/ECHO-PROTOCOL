@@ -96,6 +96,8 @@ export interface AdaptiveMatchAudit {
   teamProfile?: {
     processingRevision: number; status: string; processingReason: string; telemetryCompleteness: string;
     profileFormulaVersion: string; teamPerformanceFormulaVersion: string | null; updatedAtUtc: string;
+    phaseRegistryVersion?: string | null;
+    objectivePreview?: { version: string; seconds: number | null; status: string; reason: string } | null;
     objectiveTimeSeconds: number | null; objectiveTimeStatus: string; survivalScore: number | null; survivalStatus: string;
     teamworkScore: number | null; teamworkStatus: string; resourceEfficiencyScore: number | null; resourceStatus: string;
     teamPerformanceScore: number | null; performanceStatus: string;

@@ -358,7 +358,7 @@ public sealed class AdminController(
         WithAdmin(async _ =>
         {
             var events = await telemetry.LoadAcceptedMatchEventsAsync(matchId, ct);
-            if (await tuning.ReprocessBlockAsync(matchId, events, ct) is not null)
+            if ((await tuning.ReviewReprocessAsync(matchId, events, ct)).Block is not null)
                 return ServiceResult<object>.Failure("Dữ liệu trận chưa đủ điều kiện xử lý lại.", ErrorCodes.Conflict);
             return await tuning.RequeueAsync(matchId, ct);
         }, ct);

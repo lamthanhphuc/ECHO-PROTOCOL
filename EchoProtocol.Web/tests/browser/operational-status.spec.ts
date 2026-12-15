@@ -9,6 +9,20 @@ const order = "14000000-0000-0000-0000-000000000005";
 const reason = "Xác nhận thao tác từ bộ kiểm thử";
 const paymentReturn = "/wallet/payment/return";
 
+test("old team profiles distinguish measured time from incomplete objectives", async ({ page, request }) => {
+  await signIn(page.context(), "ADMIN");
+  for (const objective of ["complete", "missing"]) {
+    await request.post(fixture + "/__operations", { data: { oldClose: true, objective } });
+    await page.goto("/admin/matches/" + match);
+    await page.getByText("Cấu hình và điều chỉnh độ khó", { exact: true }).click();
+    await page.getByText("Hồ sơ đội", { exact: true }).click();
+    const value = objective === "complete" ? "125" : "Chưa có dữ liệu";
+    await expect(page.getByText("Thời gian mục tiêu (giây) · " + value, { exact: true })).toBeVisible();
+    await expect(page.getByText(objective === "complete" ? /Điểm đã lưu giữ nguyên/ : /Thiếu mốc bắt đầu/)).toBeVisible();
+    await expect(page.getByText(/chưa cấu hình giai đoạn mục tiêu/)).toHaveCount(0);
+  }
+});
+
 test("two contexts refresh balance and level once on return, then on demand", async ({ page, browser, request }) => {
   const admin = await browser.newContext();
   await request.post(fixture + "/__operations");

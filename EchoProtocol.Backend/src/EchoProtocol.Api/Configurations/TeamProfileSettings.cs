@@ -9,6 +9,7 @@ public sealed class TeamProfileSettings
     public string? PhaseRegistryVersion { get; init; }
     public string? NormalizationConfigVersion { get; init; }
     public string[] ObjectiveBearingPhases { get; init; } = [];
+    public Dictionary<string, string[]> ObjectivePhasesByMap { get; init; } = [];
     public string[] AllowedOverlapPairs { get; init; } = [];
     public decimal? ObjectiveTimeMin { get; init; }
     public decimal? ObjectiveTimeMax { get; init; }
