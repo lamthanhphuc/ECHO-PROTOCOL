@@ -98,6 +98,9 @@ export default async function GameQualityPage({ searchParams }: { searchParams: 
             <p>{roomAttempts > 0 ? formatNumber(roomFailures) + " trên " + formatNumber(roomAttempts) + " lần vào phòng" : "Chưa có lượt vào phòng được ghi nhận"}</p>
           </div>
         </div>
+        {pingCount === 0 && clientFps === "—" && <p className="muted text-sm">
+          Chưa nhận được mẫu FPS và ping từ máy người chơi trong phạm vi đã chọn.
+        </p>}
         <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
           <Panel className="min-w-0">
             <div className="flex flex-wrap items-baseline justify-between gap-2">

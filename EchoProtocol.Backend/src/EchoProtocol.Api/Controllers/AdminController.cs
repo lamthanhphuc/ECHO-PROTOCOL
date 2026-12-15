@@ -191,8 +191,9 @@ public sealed class AdminController(
 
     [HttpGet("economy")]
     public Task<IActionResult> Economy([FromServices] EconomyAdminService economy, CancellationToken ct,
-        [FromQuery] bool rewardAudit = false, [FromQuery] bool itemUsage = false) =>
-        WithAdmin(id => economy.GetAsync(id, ct, rewardAudit, itemUsage), ct);
+        [FromQuery] bool rewardAudit = false, [FromQuery] bool itemUsage = false,
+        [FromQuery] int batchPage = 1, [FromQuery] Guid? batchItemId = null) =>
+        WithAdmin(id => economy.GetAsync(id, ct, rewardAudit, itemUsage, batchPage, batchItemId), ct);
 
     [HttpGet("economy/history")]
     public Task<IActionResult> EconomyHistory([FromQuery] EconomyHistoryQuery query,
@@ -455,6 +456,10 @@ public sealed class AdminController(
             (long)(query.Page - 1) * query.PageSize > int.MaxValue)
             return BadRequest(ApiResponse<object>.Fail("Invalid pagination", ErrorCodes.ValidationError));
 
+        if (query.StartedFrom?.Date == DateTime.MinValue || query.EndedFrom?.Date == DateTime.MinValue ||
+            query.StartedTo?.Date == DateTime.MaxValue.Date || query.EndedTo?.Date == DateTime.MaxValue.Date)
+            return BadRequest(ApiResponse<object>.Fail("Ngày nằm ngoài phạm vi hỗ trợ.", ErrorCodes.ValidationError));
+
         var now = DateTime.UtcNow;
         var liveMatches = AdminDashboardService.LiveMatches(db, now);
         var matches = query.LiveOnly ? liveMatches : db.MatchAuthorityBindings.AsNoTracking();
@@ -474,6 +479,13 @@ public sealed class AdminController(
                 break;
             default:
                 return BadRequest(ApiResponse<object>.Fail("Invalid report scope", ErrorCodes.ValidationError));
+        }
+        if (query.OperationState is { } state)
+        {
+            if (query.ReportScope != "operations" || state is not ("inProgress" or "expired" or "unclassified"))
+                return BadRequest(ApiResponse<object>.Fail("Invalid operation state", ErrorCodes.ValidationError));
+            var states = AdminDashboardService.OperationStates(db, matches, through);
+            matches = matches.Where(item => states.Any(row => row.MatchId == item.MatchId && row.State == state));
         }
         if (query.MatchId is { } matchId)
             matches = matches.Where(item => item.MatchId == matchId);

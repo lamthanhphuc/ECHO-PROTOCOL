@@ -2,6 +2,7 @@ import { MatchComparison } from "./match-comparison";
 import { RecordCell, RecordTable } from "@/components/ui/record-table";
 import { Panel } from "@/components/ui/panel";
 import type { EconomyData } from "@/lib/types/operations";
+import { formatAdminDate } from "@/lib/utils/format";
 import { economyCategories } from "./economy-labels";
 
 const flowNames: Record<string, string> = {
@@ -20,6 +21,9 @@ export function EconomyWalletTelemetry({ data, showSampledExperience }: {
   const unlocks = data.unlocks.slice(0, 50);
   return <Panel>
     <h2 className="admin-section-title">Hoạt động ví · {data.days} ngày</h2>
+    {data.fromUtc && data.throughUtc && <p className="muted mt-1 text-sm">
+      {formatAdminDate(data.fromUtc)} – {formatAdminDate(data.throughUtc)} (UTC+7)
+    </p>}
     <p className="muted mb-3 mt-1 text-sm">{amount(data.players)} ví trong mẫu. Số dư là giá trị hiện tại.</p>
     {truncated && <p role="status" className="mb-3 text-sm text-amber-200">Dữ liệu đã chạm giới hạn mẫu.</p>}
     {data.players === 0 ? <p className="muted">Chưa có ví trong mẫu.</p> : <>

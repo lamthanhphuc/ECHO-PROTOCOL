@@ -12,6 +12,7 @@ export function EconomyProgressionReport({ data, days }: { data: Progression; da
       <h2 className="admin-section-title">Tiến trình người chơi</h2>
       <p className="muted text-sm">{formatNumber(days)} ngày gần nhất</p>
     </div>
+    {data.experienceTotals && <p className="muted mt-2 text-sm">Tổng XP tính trong 720 giờ gần nhất. Mốc cấp và vật phẩm tính theo ngày Việt Nam.</p>}
     {data.experienceTotals && <dl aria-label="Tổng XP trong 30 ngày"
       className="mt-3 grid grid-cols-2 divide-x divide-[var(--line)] rounded-md border border-[var(--line)]">
       <div className="min-w-0 p-3">

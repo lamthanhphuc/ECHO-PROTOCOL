@@ -269,7 +269,7 @@ createServer(async (request, response) => {
     ops.acknowledgedAtUtc = new Date().toISOString();
     data = opsRoom();
   } else if (path === "/__operations") {
-    if (request.method === "POST") ops = { objective: input.objective, jobStatus: input.jobStatus, closed: input.naturalClose ? "ROOM_LEASE_EXPIRED" : input.oldClose ? "ADMIN" : null, naturalClose: !!input.naturalClose,
+    if (request.method === "POST") ops = { isFlagged: !!input.isFlagged, objective: input.objective, jobStatus: input.jobStatus, closed: input.naturalClose ? "ROOM_LEASE_EXPIRED" : input.oldClose ? "ADMIN" : null, naturalClose: !!input.naturalClose,
       stopped: !!input.oldClose, jobError: input.jobError, inProgress: !!input.inProgress, guestSignal: input.guestSignal, locked: !!input.locked,
       records: input.oldKick ? [{ id: opsOldMatchId, targetId: opsMatchId, targetUserId: opsGuestId, action: "KICK_PLAYER",
         reason: "Historical kick", adminUserId: opsPlayerId, createdAtUtc: opsTime, hostExecutedAtUtc: input.confirmed ? opsTime : null }] : [],
@@ -420,7 +420,7 @@ createServer(async (request, response) => {
     if (ops.dashboardUnavailable) status = 503;
     else data = { observedAtUtc: opsTime, onlinePlayersEstimate: 1, activeRooms: opsRoomActive() ? 1 : 0,
       activeMatches: ops.inProgress && opsMatchActive() ? 1 : 0, registeredPlayers: 1, recentRooms: [opsRoom()],
-      activity: { fromUtc: "2026-11-09T17:00:00Z", players: 1, started: 2, withResult: 0, missingResult: 1 },
+      activity: { fromUtc: "2026-11-09T17:00:00Z", players: 1, started: 2, withResult: 0, missingResult: 1, inProgress: 0, expired: 1, unclassified: 0 },
       profileProcessing: { pending: 0, processing: ops.profileIssues ? 1 : 0,
         failed: ops.profileIssues ? 1 : 0, expiredLeases: ops.profileIssues ? 1 : 0 } };
   } else if (admin && ops && path === "/api/admin/profile-jobs") {
@@ -507,7 +507,7 @@ createServer(async (request, response) => {
     data = { ...paged(items), totalItems: items.length };
   }
   else if (admin && ops && path === "/api/admin/users/" + opsAdmin.userId) data = opsAdmin;
-  else if (admin && ops && path === "/api/admin/users/" + opsPlayerId) data = opsPlayer();
+  else if (admin && ops && path === "/api/admin/users/" + opsPlayerId) data = { ...opsPlayer(), isFlagged: ops.isFlagged };
   else if (admin && ops && path === "/api/admin/users/" + opsPlayerId + "/ai-history") data = { rows: [], profile: null };
   else if (admin && ops && path === "/api/admin/users/" + opsPlayerId + "/inventory") {
     const fixtureItem = { itemId, itemName: "Field Scanner", category: "TEAM_TOOL" };
@@ -597,6 +597,8 @@ createServer(async (request, response) => {
     announcement = null;
     loadoutRevision = 0;
     teamTools = [];
+  } else if ((admin || reconciliationAdmin) && path === "/api/admin/payment-packages/references" && request.method === "GET") {
+    data = [reconciliation?.changedPack ? "RECONCILIATION_PACK" : "WALLET_COIN_100", "LEGACY_PACKAGE"];
   } else if (admin && path === "/api/admin/payment-packages" && request.method === "GET") {
     data = initialPackages();
   } else if (path === "/__packages" && request.method === "POST") {

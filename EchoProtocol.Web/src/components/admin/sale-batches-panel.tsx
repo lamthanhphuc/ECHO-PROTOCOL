@@ -1,12 +1,13 @@
 "use client";
 
 import { RecordCell, RecordTable } from "@/components/ui/record-table";
+import { Pagination } from "@/components/ui/pagination";
 import { StatusBadge } from "@/components/ui/status-badge";
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { EconomyData } from "@/lib/types/operations";
-import { formatAdminDate, formatNumber } from "@/lib/utils/format";
+import { formatAdminDate, formatNumber, queryString } from "@/lib/utils/format";
 import { VietnamDateTimeFields } from "@/components/ui/vietnam-date-time-fields";
 import { vietnamDateTimeValue, vietnamMinuteUtc } from "@/lib/utils/vietnam-time";
 import { AdminDialog } from "@/components/ui/admin-dialog";
@@ -14,18 +15,22 @@ import { Panel } from "@/components/ui/panel";
 
 const percent = new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 1 });
 
-export function SaleBatchesPanel({ items, batches }: { items: EconomyData["items"]; batches: NonNullable<EconomyData["saleBatches"]> }) {
+export function SaleBatchesPanel({ data }: { data: EconomyData }) {
+  const { items, saleBatches: batches = [], batchPage = 1, batchPages = 1 } = data;
+  const filter = data.batchItemId ?? "";
+  const path = "/admin/economy";
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [scheduleError, setScheduleError] = useState("");
-  const [filter, setFilter] = useState("");
   const [editing, setEditing] = useState<"new" | string>();
   const ending = batches.find(batch => batch.id === editing);
   const itemName = (id: string) => items.find(item => item.itemId === id)?.itemName ?? "Vật phẩm chưa xác định";
   function close() { setEditing(undefined); setScheduleError(""); }
   const eligible = items.filter((item) => item.category === "CHARACTER_OUTFIT" || item.category === "PET_SKIN");
-  const visible = filter ? batches.filter((batch) => batch.shopItemId === filter) : batches;
+  function selectItem(batchItemId: string) {
+    router.replace(path + queryString({ tab: "items", batchItemId }), { scroll: false });
+  }
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -52,7 +57,7 @@ export function SaleBatchesPanel({ items, batches }: { items: EconomyData["items
       const payload = await response.json();
       if (!response.ok || !payload.success) throw new Error("Không tạo được đợt bán.");
       close();
-      setFilter(itemId);
+      if (filter !== itemId || batchPage !== 1) selectItem(itemId);
       setMessage("Đã lưu đợt bán. Cửa hàng sẽ áp dụng theo thời gian đã chọn.");
       router.refresh();
     } catch (error) {
@@ -88,12 +93,12 @@ export function SaleBatchesPanel({ items, batches }: { items: EconomyData["items
       <button type="button" className="button" disabled={!eligible.length} onClick={() => { setMessage(""); setEditing("new"); }}>Tạo đợt bán</button>
     </div>
     {message && !editing && <p className="mb-3 text-sm" role="status">{message}</p>}
-    {batches.length > 0 && <label className="admin-field mb-3 max-w-sm">Vật phẩm<select className="input" value={filter} onChange={event => setFilter(event.target.value)}>
+    {(batches.length > 0 || filter) && <label className="admin-field mb-3 max-w-sm">Vật phẩm<select className="input" value={filter} onChange={event => selectItem(event.target.value)}>
       <option value="">Tất cả</option>
-      {[...new Set(batches.map(batch => batch.shopItemId))].map(id => <option key={id} value={id}>{itemName(id)}</option>)}
+      {eligible.map(item => <option key={item.itemId} value={item.itemId}>{item.itemName}</option>)}
     </select></label>}
-    {visible.length ? <RecordTable label="Đợt bán giới hạn" headings={["Vật phẩm", "Đã bán / Tổng suất", "Credits đã thu", "Bắt đầu", "Kết thúc", "Trạng thái", "Thao tác"]}>
-      {visible.map(batch => <tr role="row" key={batch.id}>
+    {batches.length ? <RecordTable label="Đợt bán giới hạn" headings={["Vật phẩm", "Đã bán / Tổng suất", "Credits đã thu", "Bắt đầu", "Kết thúc", "Trạng thái", "Thao tác"]}>
+      {batches.map(batch => <tr role="row" key={batch.id}>
         <RecordCell label="Vật phẩm">{itemName(batch.shopItemId)}</RecordCell>
         <RecordCell label="Đã bán / Tổng suất">
           <span className="tabular-nums">{formatNumber(batch.soldCount)} / {formatNumber(batch.quantity)}</span>
@@ -111,6 +116,7 @@ export function SaleBatchesPanel({ items, batches }: { items: EconomyData["items
           <button type="button" className="admin-link" onClick={() => { setMessage(""); setEditing(batch.id); }}>Kết thúc sớm</button>}</RecordCell>
       </tr>)}
     </RecordTable> : <p className="muted">Chưa có đợt bán phù hợp.</p>}
+    <Pagination pathname={path} page={batchPage} totalPages={batchPages} params={{ tab: "items", batchItemId: filter }} />
     {editing === "new" && <AdminDialog title="Tạo đợt bán giới hạn" busy={busy} onDismiss={close}>
     <form className="grid gap-3 sm:grid-cols-2" aria-label="Tạo đợt bán giới hạn" onSubmit={create}>
       <label className="admin-field">Mặt hàng<select className="input" name="itemId" defaultValue="" required>

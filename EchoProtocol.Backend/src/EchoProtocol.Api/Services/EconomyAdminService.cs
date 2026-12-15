@@ -23,7 +23,7 @@ public sealed record ReviewShopPrice([Required] bool? Approve, [Required, String
 public sealed partial class EconomyAdminService(AppDbContext db, TimeProvider clock)
 {
     public async Task<ServiceResult<object>> GetAsync(Guid admin, CancellationToken ct,
-        bool includeRewardAudit = false, bool includeItemUsage = false)
+        bool includeRewardAudit = false, bool includeItemUsage = false, int batchPage = 1, Guid? batchItemId = null)
     {
         var now = clock.GetUtcNow().UtcDateTime;
         var (start, end) = ShopCatalogService.RentalDay(now);
@@ -76,8 +76,13 @@ public sealed partial class EconomyAdminService(AppDbContext db, TimeProvider cl
             .OrderByDescending(x => x.CreatedAtUtc).Take(30).ToArrayAsync(ct);
         var proposals = await db.Set<ShopPriceProposal>().AsNoTracking().OrderBy(x => x.Status == "PENDING" ? 0 : 1)
             .ThenByDescending(x => x.ProposedAtUtc).Take(100).ToArrayAsync(ct);
-        var recentBatches = await db.ShopSaleBatches.AsNoTracking().OrderByDescending(x => x.StartsAtUtc)
-            .ThenBy(x => x.Id).Take(100).ToArrayAsync(ct);
+        const int batchSize = 100;
+        var batches = db.ShopSaleBatches.AsNoTracking();
+        if (batchItemId.HasValue) batches = batches.Where(x => x.ShopItemId == batchItemId.Value);
+        var batchPages = (int)Math.Ceiling(await batches.CountAsync(ct) / (double)batchSize);
+        batchPage = Math.Clamp(batchPage, 1, Math.Max(1, batchPages));
+        var recentBatches = await batches.OrderByDescending(x => x.StartsAtUtc).ThenBy(x => x.Id)
+            .Skip((batchPage - 1) * batchSize).Take(batchSize).ToArrayAsync(ct);
         var batchIds = recentBatches.Select(batch => batch.Id).ToArray();
         var batchPurchases = await db.PurchaseTransactions.AsNoTracking()
             .Where(purchase => purchase.ShopSaleBatchId != null && batchIds.Contains(purchase.ShopSaleBatchId.Value)
@@ -103,11 +108,11 @@ public sealed partial class EconomyAdminService(AppDbContext db, TimeProvider cl
             AvailableItems = ShopCatalogSeeder.AuthoredItems.Where(def => items.All(x => x.ItemId != def.ItemId)
                 && (ShopCatalogSeeder.ParentItemId(def.ItemId) is not Guid parent || items.Any(x => x.ItemId == parent)))
                 .Select(def => new { def.ItemId, def.ItemName, def.Description, def.Category, def.Price }),
-            proposals, availabilityHistory, saleBatches,
+            proposals, availabilityHistory, saleBatches, batchPage, batchPages, batchItemId,
             ToolRentalSoldToday = soldToday, ToolRentalCountLast30Days = rentalsLast30Days,
             ToolRentalStatsLast30Days = rentalStats, Rewards = rewards,
             RewardPolicy = rewards.PolicyKey, MaximumCurrencyPerMatch = rewards.Maximum,
-            RewardTelemetry = await RewardTelemetryAsync(ct), WalletTelemetry = await WalletTelemetryAsync(ct),
+            RewardTelemetry = await RewardTelemetryAsync(ct), WalletTelemetry = await WalletTelemetryAsync(now, ct),
             RewardAudit = includeRewardAudit ? await RewardAuditAsync(now, ct) : null,
             ItemUsage = includeItemUsage ? await ItemUsageAsync(now, ct) : null });
     }

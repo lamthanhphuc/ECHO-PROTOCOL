@@ -42,6 +42,8 @@ export default async function GameActivityPage({ searchParams }: { searchParams:
       <div className="space-y-4">
         <section aria-labelledby="player-opening-summary">
           <h2 id="player-opening-summary" className="muted mb-2 text-sm">Người mở game</h2>
+          {report.coverageFrom && (report.sevenDayPlayers == null || report.thirtyDayPlayers == null) &&
+            <p className="muted mb-3 text-sm">Bắt đầu ghi nhận từ {formatDay(report.coverageFrom)}. Chỉ hiển thị khi đủ số ngày của từng kỳ.</p>}
           <div className="grid gap-3 sm:grid-cols-3">
             {[
               { label: "Hôm nay", value: report.todayPlayers },

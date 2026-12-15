@@ -3,6 +3,7 @@ import { TransactionTable } from "@/components/admin/transaction-filters";
 import { TransactionHeader } from "@/components/admin/transaction-navigation";
 import { Pagination } from "@/components/ui/pagination";
 import { StatusBadge, statusLabel } from "@/components/ui/status-badge";
+import { BackendApiError } from "@/lib/errors";
 import { backendRequest } from "@/lib/api/backend-client";
 import { adminApi } from "@/lib/api/server-api";
 import type { SearchParams } from "@/lib/types/common";
@@ -23,10 +24,16 @@ const statusFields = [{ name: "status", label: "Trạng thái", options: payment
 
 export default async function PaymentsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const raw = await searchParams;
-  const catalog = await backendRequest<PaymentCatalog>("/api/payments/catalog").catch(() => null);
+  const [catalog, references] = await Promise.all([
+    backendRequest<PaymentCatalog>("/api/payments/catalog").catch(() => null),
+    adminApi.paymentReferences().catch((error: unknown) => {
+      if (error instanceof BackendApiError && error.status !== 403) return [];
+      throw error;
+    }),
+  ]);
   const selected = param(raw.productReference).trim();
   const productFields = [{ name: "productReference", label: "Gói nạp", maxLength: 128,
-    options: paymentProductOptions(catalog?.items ?? [], selected.length <= 128 ? selected : "") }];
+    options: paymentProductOptions(catalog?.items ?? [], selected.length <= 128 ? selected : "", references) }];
   const filters = parseTransactions(raw, [...advanced, ...productFields, ...userFields, ...moneyFields, ...statusFields], [["minAmount", "maxAmount"]], true);
   const { values, page, errors } = filters;
   const result = Object.keys(errors).length ? { items: [], page: 1, totalPages: 0 }

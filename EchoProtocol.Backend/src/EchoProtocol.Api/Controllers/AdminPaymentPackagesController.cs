@@ -26,6 +26,14 @@ public sealed class AdminPaymentPackagesController(
         item.Currency.Trim().Equals("VND", StringComparison.OrdinalIgnoreCase) &&
         item.WalletCreditAmount > 0 && item.ShopItemId is null;
 
+    [HttpGet("references")]
+    public async Task<IActionResult> References(CancellationToken ct)
+    {
+        var codes = await db.PaymentOrders.AsNoTracking()
+            .Select(order => order.ProductReference).Distinct().OrderBy(code => code).ToArrayAsync(ct);
+        return Ok(ApiResponse<string[]>.Ok(codes));
+    }
+
     [HttpGet]
     public async Task<IActionResult> Get(CancellationToken ct, int page = 1)
     {
@@ -71,6 +79,9 @@ public sealed class AdminPaymentPackagesController(
                 !Guid.TryParseExact(reference[6..], "N", out _) || reference.Length != 38 ||
                 await db.PaymentOrders.AnyAsync(x => x.ProductReference == reference, ct))))
             return BadRequest(ApiResponse<object>.Fail("Invalid package", ErrorCodes.ValidationError));
+
+        if (input.IsActive == true && await db.Wallets.AnyAsync(w => w.Balance > int.MaxValue - input.WalletCredit, ct))
+            return BadRequest(ApiResponse<object>.Fail("Wallet credit limit exceeded", ErrorCodes.PaymentFulfillmentTargetInvalid));
 
         var before = current is null ? null : PaymentPackages.Summary(current);
         var version = new PaymentPackageVersion

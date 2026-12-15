@@ -75,6 +75,10 @@ test("dashboard and map report keep distinct scopes through match logs", async (
   await expect(page.getByText("Vận hành · Tất cả trận đã bắt đầu")).toBeVisible();
   const filters = async () => (await (await request.get(fixture + "/__operations")).json()).data.matchFilters;
   expect(await filters()).toMatchObject({ reportScope: "operations", observedAtUtc: "2026-12-08T10:00:00Z" });
+  await page.goto("/admin");
+  await page.getByRole("link", { name: /Hết hạn, chưa có kết quả/ }).click();
+  await expect(page.getByText("Hết hạn, chưa có kết quả", { exact: true })).toBeVisible();
+  expect(await filters()).toMatchObject({ reportScope: "operations", operationState: "expired" });
   for (const [name, reportScope] of [[/trận bắt đầu/i, "officialStarts"], [/Xem trận trong kỳ/, "officialResults"]] as const) {
     await page.goto("/admin/activity/matches?days=30&map=SciFi&difficulty=NORMAL");
     await page.getByRole("link", { name }).click();
@@ -541,6 +545,14 @@ test("unknown labels and account identifiers stay in technical details", async (
   await expect(page.getByText("Mã cấu hình · OLD_CONFIGURATION_INTERNAL", { exact: true })).toBeVisible();
 });
 
+test("the account review flag remains actionable outside the history window", async ({ page, context, request }) => {
+  await request.post(fixture + "/__operations", { data: { isFlagged: true } });
+  await signIn(context, "ADMIN");
+  await page.goto("/admin/users/" + host + "?tab=intervention");
+  await expect(page.getByRole("button", { name: "Bỏ đánh dấu tài khoản", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Đánh dấu tài khoản cần kiểm tra" })).toHaveCount(0);
+});
+
 test("account actions open dialogs and a credit retry after reload does not add Credits twice", async ({ page, context, request }) => {
   await request.post(fixture + "/__operations", { data: { loseCreditResponse: true } });
   await signIn(context, "ADMIN");
@@ -636,6 +648,22 @@ test("user filters separate account status from game activity and keep the scope
     url.searchParams.get("status") === "LOCKED" && url.searchParams.get("onlineEstimateOnly") === "true");
   await page.getByRole("link", { name: "Xóa bộ lọc" }).click();
   await expect(page.getByText("3 tài khoản", { exact: true })).toBeVisible();
+});
+
+test("new room searches replace old room codes and invalid date boundaries stay local", async ({ page, context, request }) => {
+  await request.post(fixture + "/__operations");
+  await signIn(context, "ADMIN");
+  await page.goto("/admin/matches?tab=matches&roomCode=room-qa");
+  const search = page.getByLabel("Mã trận hoặc mã phòng");
+  await expect(search).toHaveValue("room-qa");
+  await search.fill("no-such-room");
+  await page.getByRole("button", { name: "Tìm kiếm" }).click();
+  await expect(page).toHaveURL(/search=no-such-room/);
+  expect((await (await request.get(fixture + "/__operations")).json()).data.matchFilters.roomCode).toBe("no-such-room");
+  for (const filter of ["startedFrom=0001-01-01", "endedTo=9999-12-31"]) {
+    await page.goto("/admin/matches?tab=matches&" + filter);
+    await expect(page.getByText("Kiểm tra khoảng ngày")).toBeVisible();
+  }
 });
 
 test("mobile admin keeps match filters on back and shows members before technical evidence", async ({ page, context, request }) => {

@@ -65,22 +65,40 @@ public sealed class AdminDashboardService(AppDbContext db, TimeProvider? clock =
             registeredPlayers, recentRooms, processing, days.HasValue ? await ActivityAsync(now, days.Value, ct) : null);
     }
 
+    internal sealed class OperationRow
+    {
+        public Guid MatchId { get; init; }
+        public required string State { get; init; }
+    }
+
+    internal static IQueryable<OperationRow> OperationStates(AppDbContext db, IQueryable<MatchAuthorityBinding> started, DateTime through)
+    {
+        var live = LiveMatches(db, through);
+        return started.Select(match => new OperationRow
+        {
+            MatchId = match.MatchId,
+            State = match.Result != null ? "result"
+                : match.Status == MatchAuthorityStatus.Ended ? "missing"
+                : match.LeaseExpiresAtUtc <= through ? "expired"
+                : match.Status == MatchAuthorityStatus.InMatch && live.Any(item => item.MatchId == match.MatchId)
+                    ? "inProgress" : "unclassified"
+        });
+    }
+
     private async Task<AdminDashboardActivity> ActivityAsync(DateTime now, int days, CancellationToken ct)
     {
         var from = now.AddHours(7).Date.AddHours(-7).AddDays(1 - days);
         var started = db.MatchAuthorityBindings.AsNoTracking().StartedThrough(now)
             .Where(match => match.StartedAtUtc >= from);
-        var counts = await started.GroupBy(_ => 1)
-            .Select(matches => new
-            {
-                Started = matches.Count(),
-                WithResult = matches.Count(match => match.Result != null),
-                MissingResult = matches.Count(match => match.Status == MatchAuthorityStatus.Ended && match.Result == null)
-            }).SingleOrDefaultAsync(ct);
+        var counts = await OperationStates(db, started, now)
+            .GroupBy(row => row.State)
+            .Select(group => new { State = group.Key, Count = group.Count() })
+            .ToDictionaryAsync(row => row.State, row => row.Count, ct);
         var players = await db.MatchPlayerBindings.AsNoTracking()
             .Where(player => (player.Participated || player.ResultPlayer != null)
                 && started.Any(match => match.MatchId == player.MatchId))
             .Select(player => player.UserId).Distinct().CountAsync(ct);
-        return new(from, players, counts?.Started ?? 0, counts?.WithResult ?? 0, counts?.MissingResult ?? 0);
+        return new(from, players, counts.Values.Sum(), counts.GetValueOrDefault("result"), counts.GetValueOrDefault("missing"),
+            counts.GetValueOrDefault("inProgress"), counts.GetValueOrDefault("expired"), counts.GetValueOrDefault("unclassified"));
     }
 }

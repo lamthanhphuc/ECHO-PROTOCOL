@@ -8,7 +8,7 @@ import { FinancePeriod } from "@/components/admin/finance-period";
 import { FinanceSummaryCards, paidOrdersHref } from "@/components/admin/finance-totals";
 import { PlayerTrend } from "@/components/admin/player-trend";
 import { qualitySummary } from "@/components/admin/quality-summary";
-import { matchFilters, qualityFilters } from "@/components/admin/report-filters";
+import { matchFilters, operationLabels, qualityFilters } from "@/components/admin/report-filters";
 import { PageHeader, Panel } from "@/components/ui/panel";
 import { adminApi } from "@/lib/api/server-api";
 import { BackendApiError } from "@/lib/errors";
@@ -48,12 +48,13 @@ function operationsScope(data: DashboardData) {
   const startedFrom = vietnamDateTimeInput(a?.fromUtc).slice(0, 10);
   const startedTo = vietnamDateTimeInput(data.observedAtUtc).slice(0, 10);
   if (!a || !startedFrom || !startedTo || startedFrom > startedTo ||
-    ![a.players, a.started, a.withResult, a.missingResult].every(validCount) ||
-    a.withResult + a.missingResult > a.started || (!a.started && a.players)) return null;
+    ![a.players, a.started, a.withResult, a.missingResult, a.inProgress, a.expired, a.unclassified].every(validCount) ||
+    a.withResult + a.missingResult + a.inProgress + a.expired + a.unclassified !== a.started || (!a.started && a.players)) return null;
   const scope = { tab: "matches", reportScope: "operations", observedAtUtc: data.observedAtUtc, startedFrom, startedTo };
   return {
     ...a, startedFrom, startedTo,
     starts: "/admin/matches" + queryString(scope),
+    byState: (operationState: string) => "/admin/matches" + queryString({ ...scope, operationState }),
     results: "/admin/matches" + queryString({ ...scope, outcomes: "WIN,LOSE" }),
     missing: "/admin/matches" + queryString({ ...scope, missingResultOnly: "true" }),
   };
@@ -114,7 +115,9 @@ async function Operations({ data }: { data: Promise<DashboardData | null> }) {
   const segments = [
     { label: "Có kết quả", count: withResult, color: "var(--series)", href: scope.results },
     { label: "Kết thúc, thiếu kết quả", count: missingResult, color: "var(--warning)", href: scope.missing },
-    { label: "Phần còn lại", count: started - withResult - missingResult, color: "var(--remainder)" },
+    { label: operationLabels.inProgress, count: scope.inProgress, color: "var(--finance-secondary)", href: scope.byState("inProgress") },
+    { label: operationLabels.expired, count: scope.expired, color: "var(--signal)", href: scope.byState("expired") },
+    { label: operationLabels.unclassified, count: scope.unclassified, color: "var(--remainder)", href: scope.byState("unclassified") },
   ];
   return <section aria-label="Vận hành">
     <div className="mb-2 flex flex-wrap items-baseline gap-x-3">
@@ -148,8 +151,7 @@ async function Operations({ data }: { data: Promise<DashboardData | null> }) {
               const tip = <span aria-hidden="true" className={"chart-tip " + (s.href === scope.results ? "left-0" : "right-0")}>
                 {formatNumber(s.count)} / {formatNumber(started)} trận
               </span>;
-              return s.href ? <Link key={s.label} className="chart-point hover:underline" href={s.href}>{content}{tip}</Link>
-                : <span className="chart-point" tabIndex={0} key={s.label}>{content}{tip}</span>;
+              return <Link key={s.label} className="chart-point hover:underline" href={s.href}>{content}{tip}</Link>;
             })}
           </figcaption>
         </figure>
@@ -158,7 +160,7 @@ async function Operations({ data }: { data: Promise<DashboardData | null> }) {
           <thead><tr><th scope="col">Trạng thái</th><th scope="col" className="text-right">Số trận</th>
             <th scope="col" className="text-right">Tỷ lệ</th></tr></thead>
           <tbody>{segments.map(s => <tr key={s.label}>
-            <th scope="row">{s.href ? <Link className="admin-link" href={s.href}>{s.label}</Link> : s.label}</th>
+            <th scope="row"><Link className="admin-link" href={s.href}>{s.label}</Link></th>
             <td className="text-right">{formatNumber(s.count)}</td>
             <td className="text-right">{percent.format(s.count / started)}</td>
           </tr>)}</tbody>

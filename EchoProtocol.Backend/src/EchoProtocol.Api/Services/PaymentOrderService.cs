@@ -69,15 +69,17 @@ public sealed class PaymentOrderService : IPaymentOrderService
             return Fail("Payment package changed", ErrorCodes.PaymentPackageChanged);
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+        var wallet = await PaymentPackages.LoadWalletForUpdateAsync(_db, userId, cancellationToken);
+        if (wallet is null) return Fail("Wallet not found", ErrorCodes.PurchaseWalletNotFound);
+        existing = await LoadByIdempotencyKeyAsync(userId, idempotencyKey, cancellationToken);
+        if (existing is not null) return ResolveReplay(existing, requestFingerprint);
+        if (product.WalletCreditAmount is int credits &&
+            !await PaymentPackages.HasCapacityAsync(_db, wallet, credits, now, null, cancellationToken))
+            return Fail("Wallet credit limit exceeded", ErrorCodes.PaymentFulfillmentTargetInvalid);
+
         ShopItem? purchasedItem = null;
         if (Enum.Parse<PaymentFulfillmentKind>(product.FulfillmentKind!, true) == PaymentFulfillmentKind.INVENTORY_ITEM)
         {
-            var wallet = _db.Database.ProviderName == "Npgsql.EntityFrameworkCore.PostgreSQL"
-                ? await _db.Wallets.FromSqlInterpolated($"SELECT * FROM \"Wallets\" WHERE \"UserId\" = {userId} FOR UPDATE").SingleOrDefaultAsync(cancellationToken)
-                : await _db.Wallets.SingleOrDefaultAsync(w => w.UserId == userId, cancellationToken);
-            if (wallet is null) return Fail("Wallet not found", ErrorCodes.PurchaseWalletNotFound);
-            existing = await LoadByIdempotencyKeyAsync(userId, idempotencyKey, cancellationToken);
-            if (existing is not null) return ResolveReplay(existing, requestFingerprint);
             purchasedItem = await _db.ShopItems.AsNoTracking().SingleOrDefaultAsync(i => i.ItemId == product.ShopItemId, cancellationToken);
             if (purchasedItem is null || !purchasedItem.IsOnSaleAt(now))
                 return Fail("Cosmetic item is unavailable", ErrorCodes.ShopItemInactive);

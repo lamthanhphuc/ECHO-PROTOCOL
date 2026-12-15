@@ -74,6 +74,7 @@ public sealed class AdminMatchesQuery : AdminPagedQuery
     public MatchAuthorityStatus? Status { get; set; }
     public bool FlaggedOnly { get; set; }
     public string? ReportScope { get; set; }
+    public string? OperationState { get; set; }
     public DateTimeOffset? ObservedAtUtc { get; set; }
     public bool MissingResultOnly { get; set; }
     public string? Maps { get; set; }
@@ -95,7 +96,8 @@ public sealed record AdminDashboardResponse(DateTime ObservedAtUtc, int OnlinePl
     int ActiveRooms, int ActiveMatches, int RegisteredPlayers, IReadOnlyList<AdminDashboardRoom> RecentRooms,
     AdminProfileProcessingSummary ProfileProcessing, AdminDashboardActivity? Activity = null);
 
-public sealed record AdminDashboardActivity(DateTime FromUtc, int Players, int Started, int WithResult, int MissingResult);
+public sealed record AdminDashboardActivity(DateTime FromUtc, int Players, int Started, int WithResult, int MissingResult,
+    int InProgress, int Expired, int Unclassified);
 
 public sealed record AdminProfileProcessingSummary(int Pending, int Processing, int ExpiredLeases, int Failed);
 
@@ -207,6 +209,7 @@ public sealed class AdminPagedResponse<T>
 
 public sealed class AdminUserResponse
 {
+    public bool? IsFlagged { get; init; }
     public bool HasRecentGameHeartbeat { get; init; }
     public DateTime? LastGameHeartbeatAtUtc { get; init; }
     public bool IsConnectedToSession { get; init; }

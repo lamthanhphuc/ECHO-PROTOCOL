@@ -28,6 +28,13 @@ public sealed partial class EconomyAdminService
                 CreditsDiscounted = group.Where(purchase => purchase.OriginalPriceAtPurchase > purchase.PriceAtPurchase)
                     .Sum(purchase => (long?)purchase.OriginalPriceAtPurchase - purchase.PriceAtPurchase) ?? 0L
             });
+        var onSale = ShopCatalogService.OnSale(db.ShopItems.AsNoTracking(), now);
+        var activeItemIds = ShopCatalogService.ActivePromotions(db, now).Select(x => x.ShopItemId);
+        var batches = await db.ShopSaleBatches.AsNoTracking()
+            .Where(x => activeItemIds.Contains(x.ShopItemId)).ToArrayAsync(ct);
+        var blocked = batches.GroupBy(x => x.ShopItemId)
+            .Where(group => ShopSaleBatch.OfferAt(group, now)?.StateAt(now) is "SOLD_OUT" or "ENDED" or "UPCOMING")
+            .Select(group => group.Key).ToArray();
         var promotions = await (
             from offer in db.ShopPromotions.AsNoTracking()
             join totals in attributed on (Guid?)offer.Id equals totals.Id into activity
@@ -40,7 +47,11 @@ public sealed partial class EconomyAdminService
                 offer.Id, offer.ShopItemId, offer.ShopItem.ItemName, offer.Price, OriginalPrice = offer.ShopItem.Price,
                 offer.StartsAtUtc, offer.EndsAtUtc, offer.Version,
                 State = now >= offer.EndsAtUtc ? "ENDED" : offer.Price >= offer.ShopItem.Price ? "UNAVAILABLE"
-                    : now < offer.StartsAtUtc ? "UPCOMING" : "OPEN",
+                    : !offer.ShopItem.IsActive || offer.ShopItem.SaleStartsAtUtc >= offer.EndsAtUtc ||
+                      offer.ShopItem.SaleEndsAtUtc <= offer.StartsAtUtc ? "OFF_SALE"
+                    : now < offer.StartsAtUtc ? "UPCOMING"
+                    : blocked.Contains(offer.ShopItemId) || !onSale.Any(x => x.ItemId == offer.ShopItemId) ? "OFF_SALE"
+                    : "OPEN",
                 PurchasesWithOffer = (int?)totals!.Purchases ?? 0,
                 CreditsPaid = (long?)totals!.CreditsPaid ?? 0L,
                 CreditsDiscounted = (long?)totals!.CreditsDiscounted ?? 0L,
@@ -58,8 +69,9 @@ public sealed partial class EconomyAdminService
     {
         var start = request.StartsAtUtc.UtcDateTime;
         var end = request.EndsAtUtc.UtcDateTime;
+        var now = clock.GetUtcNow().UtcDateTime;
         if (request.ItemId == Guid.Empty || request.Price is < 0 or > 1000000 || start >= end ||
-            (!id.HasValue && end <= clock.GetUtcNow().UtcDateTime))
+            (!id.HasValue && end <= now))
             return Fail("Giá hoặc khung giờ ưu đãi chưa hợp lệ.", ErrorCodes.ValidationError);
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
@@ -70,6 +82,9 @@ public sealed partial class EconomyAdminService
             : await db.ShopItems.AsNoTracking().SingleOrDefaultAsync(x => x.ItemId == request.ItemId, ct);
         if (item?.Category is not (ShopItemCategories.CharacterOutfit or ShopItemCategories.PetSkin))
             return Fail("Ưu đãi giờ vàng áp dụng cho trang phục và ngoại hình thú cưng.", ErrorCodes.ValidationError);
+        if (end > now && (!item.IsActive || item.SaleStartsAtUtc >= end ||
+            item.SaleEndsAtUtc <= start || item.SaleEndsAtUtc <= now))
+            return Fail("Vật phẩm đang tắt bán hoặc lịch bán không trùng với ưu đãi.", ErrorCodes.ValidationError);
         if (request.Price >= item.Price)
             return Fail("Giá ưu đãi phải thấp hơn giá gốc hiện tại.", ErrorCodes.ValidationError);
 

@@ -89,6 +89,10 @@ public sealed partial class AdminQueryService(AppDbContext db) : IAdminQueryServ
             .Select(item => new AdminUserResponse
             {
                 UserId = item.Id,
+                IsFlagged = db.AdminModerationActions
+                    .Where(action => action.TargetId == item.Id && (action.Action == "FLAG_USER" || action.Action == "CLEAR_USER"))
+                    .OrderByDescending(action => action.CreatedAtUtc).ThenByDescending(action => action.Id)
+                    .Select(action => action.Action).FirstOrDefault() == "FLAG_USER",
                 LastGameHeartbeatAtUtc = item.LastGameHeartbeatAtUtc,
                 HasRecentGameHeartbeat = (item.LastGameHeartbeatAtUtc ?? DateTime.UnixEpoch) > now.AddSeconds(-90),
                 IsConnectedToSession = db.MatchPlayerBindings.Any(player => player.UserId == item.Id

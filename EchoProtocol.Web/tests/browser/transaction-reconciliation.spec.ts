@@ -1,3 +1,4 @@
+import { paymentProductOptions } from "../../src/lib/utils/transaction-query";
 import { fillVietnamTime } from "./support/vietnam-time";
 import { expect, test } from "@playwright/test";
 
@@ -108,13 +109,24 @@ test("finance cards distinguish paid cash from actual Credits and link to reconc
   await expect(page.getByText("Đã cộng 100 Credits")).toBeVisible();
 });
 
+test("payment filter keeps historical product codes even with identical current credits", () => {
+  const options = paymentProductOptions([{ productReference: "A", walletCredit: 400 }, { productReference: "B", walletCredit: 400 }],
+    "C", ["A", "B", "C", "D"]);
+  expect(options.map(row => row.value)).toEqual(["A", "B", "C", "D"]);
+  expect(new Set(options.map(row => row.text)).size).toBe(4);
+  expect(options[3].text).toContain("D");
+});
+
 test("historical payment labels use stored Credits when the current catalog changes", async ({ page, request }) => {
   await request.post(fixture, { data: { fulfilled: true, changedPack: true } });
   try {
     await page.goto("/admin/payments");
     await page.getByRole("button", { name: "Lọc Gói nạp hoặc vật phẩm" }).click();
-    await expect(page.getByRole("option", { name: "Gói 400 Credits" })).toHaveCount(1);
-    await page.keyboard.press("Escape");
+    const option = page.getByRole("option", { name: /Gói 400 Credits hiện tại.*RECONCILIATION_PACK/ });
+    await expect(option).toHaveCount(1);
+    await option.locator("..").selectOption("RECONCILIATION_PACK");
+    await page.getByRole("dialog", { name: "Lọc Gói nạp hoặc vật phẩm" }).getByRole("button", { name: "Áp dụng bộ lọc" }).click();
+    await expect(page).toHaveURL(/productReference=RECONCILIATION_PACK/);
     await expect(page.getByText("Đã cộng 100 Credits")).toBeVisible();
     await page.getByRole("link", { name: "Gói 100 Credits" }).click();
     await expect(page.getByRole("heading", { name: "Chi tiết đơn thanh toán" })).toBeVisible();

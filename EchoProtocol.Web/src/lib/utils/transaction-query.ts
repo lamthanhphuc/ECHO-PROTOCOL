@@ -1,5 +1,5 @@
 import type { SearchParams } from "@/lib/types/common";
-import { formatNumber, param, paymentProductLabel } from "@/lib/utils/format";
+import { formatNumber, param } from "@/lib/utils/format";
 import { validCalendarDate, vietnamDateTimeInput, vietnamDateTimeValue, vietnamMinuteUtc } from "@/lib/utils/vietnam-time";
 
 export type TransactionField = {
@@ -92,8 +92,11 @@ export function parseTransactions(raw: SearchParams, fields: TransactionField[],
   return { values, local, errors, page: Math.max(1, Math.min(100000, parseInt(param(raw.page), 10) || 1)) };
 }
 
-export function paymentProductOptions(products: { productReference: string; walletCredit: number }[], selected: string) {
-  const options = new Map(products.map(item => [item.productReference, "Gói " + formatNumber(item.walletCredit) + " Credits"]));
-  if (selected && !options.has(selected)) options.set(selected, paymentProductLabel(selected));
+export function paymentProductOptions(products: { productReference: string; walletCredit: number }[], selected: string, history: string[] = []) {
+  const options = new Map(products.map(item => [item.productReference,
+    "Gói " + formatNumber(item.walletCredit) + " Credits hiện tại · " + item.productReference]));
+  for (const code of [...history, selected]) {
+    if (code && !options.has(code)) options.set(code, "Mã sản phẩm · " + code);
+  }
   return [...options].map(([value, text]) => ({ value, text }));
 }

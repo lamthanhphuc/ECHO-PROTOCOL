@@ -2,6 +2,7 @@
 import type { PaymentStatus } from "./payment";
 
 export interface AdminUser {
+  isFlagged?: boolean | null;
   hasRecentGameHeartbeat?: boolean;
   lastGameHeartbeatAtUtc?: string | null;
   isConnectedToSession?: boolean;
@@ -143,6 +144,9 @@ export interface AdminDashboard {
     started: number;
     withResult: number;
     missingResult: number;
+    inProgress: number;
+    expired: number;
+    unclassified: number;
   } | null;
   profileProcessing?: {
     pending: number;

@@ -4,7 +4,7 @@ export interface TimedConfig {
   id: string;
   startsAtUtc: string;
   endsAtUtc: string;
-  state: "OPEN" | "UPCOMING" | "ENDED" | "UNAVAILABLE";
+  state: "OPEN" | "UPCOMING" | "ENDED" | "UNAVAILABLE" | "OFF_SALE";
   version: number;
 }
 
@@ -57,7 +57,7 @@ export interface EconomyAuditPage {
 
 export interface EconomyData {
   walletTelemetry?: {
-    days: number; playerLimit: number; eventLimit: number; players: number;
+    days: number; fromUtc?: string; throughUtc?: string; playerLimit: number; eventLimit: number; players: number;
     playersTruncated: boolean; ledgerTruncated: boolean; grantsTruncated: boolean; unlockEventsTruncated: boolean;
     walletP50: number | null; walletP90: number | null; timeBasis: string;
     experienceSources: { gameplay: number; admin: number; adminGrants: number; adminTruncated: boolean };
@@ -74,6 +74,7 @@ export interface EconomyData {
   toolRentalSoldToday?: Record<string, number>;
   toolRentalCountLast30Days?: Record<string, number>;
   toolRentalStatsLast30Days?: Record<string, { creditsSpent: number; observed: number; repeated: number }>;
+  batchPage?: number; batchPages?: number; batchItemId?: string | null;
   saleBatches?: { id: string; shopItemId: string; startsAtUtc: string; endsAtUtc: string; endedEarlyAtUtc?: string | null;
     returnToRegularSale?: boolean; quantity: number; soldCount: number; state: SaleBatch["state"];
     purchases?: number; creditsCollected?: number }[];

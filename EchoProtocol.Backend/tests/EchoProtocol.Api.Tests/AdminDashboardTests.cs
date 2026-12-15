@@ -122,7 +122,7 @@ public sealed class AdminDashboardTests
         await db.SaveChangesAsync();
 
         var dashboard = await new AdminDashboardService(db, new FixedClock(now)).GetAsync(default, days: 1);
-        Assert.Equal(new AdminDashboardActivity(startOfDay, 1, 3, 1, 1), dashboard.Activity);
+        Assert.Equal(new AdminDashboardActivity(startOfDay, 1, 3, 1, 1, 1, 0, 0), dashboard.Activity);
         var controller = new AdminController(new AdminQueryService(db), NullLogger<AdminController>.Instance);
         var filtered = Assert.IsType<OkObjectResult>(await controller.MatchLogs(
             new AdminMatchesQuery { MissingResultOnly = true, StartedFrom = new DateTime(2026, 12, 11) },
@@ -146,11 +146,11 @@ public sealed class AdminDashboardTests
         });
         await db.SaveChangesAsync();
 
-        async Task<Guid[]> Ids(string scope, bool missingOnly = false)
+        async Task<Guid[]> Ids(string scope, bool missingOnly = false, string? state = null)
         {
             var query = new AdminMatchesQuery
             {
-                ReportScope = scope, ObservedAtUtc = now, MissingResultOnly = missingOnly,
+                ReportScope = scope, ObservedAtUtc = now, MissingResultOnly = missingOnly, OperationState = state,
                 StartedFrom = scope == "officialResults" ? null : new DateTime(2026, 12, 11),
                 EndedFrom = scope == "officialResults" ? new DateTime(2026, 12, 11) : null
             };
@@ -167,6 +167,27 @@ public sealed class AdminDashboardTests
         Assert.Equal(new[] { missing, complete, live }.Select(m => m.MatchId).Order(), await Ids("officialStarts"));
         Assert.Equal(complete.MatchId, Assert.Single(await Ids("officialResults")));
         Assert.IsType<BadRequestObjectResult>(await controller.MatchLogs(new AdminMatchesQuery { ReportScope = "unknown" }, db, default));
+
+        var expired = Match("expired", startOfDay, MatchAuthorityStatus.InMatch);
+        expired.LeaseExpiresAtUtc = now;
+        var unclear = Match("unclear", startOfDay, MatchAuthorityStatus.Lobby);
+        db.MatchAuthorityBindings.AddRange(expired, unclear);
+        await db.SaveChangesAsync();
+        var activity = (await new AdminDashboardService(db, new FixedClock(now)).GetAsync(default, 1)).Activity!;
+        Assert.Equal(new AdminDashboardActivity(startOfDay, 1, 8, 2, 3, 1, 1, 1), activity);
+        Assert.Equal(live.MatchId, Assert.Single(await Ids("operations", state: "inProgress")));
+        Assert.Equal(expired.MatchId, Assert.Single(await Ids("operations", state: "expired")));
+        Assert.Equal(unclear.MatchId, Assert.Single(await Ids("operations", state: "unclassified")));
+        foreach (var invalid in new[]
+        {
+            new AdminMatchesQuery { ReportScope = "operations", OperationState = "unknown" },
+            new AdminMatchesQuery { ReportScope = "officialStarts", OperationState = "expired" },
+            new AdminMatchesQuery { StartedFrom = DateTime.MinValue },
+            new AdminMatchesQuery { StartedTo = DateTime.MaxValue },
+            new AdminMatchesQuery { EndedFrom = DateTime.MinValue },
+            new AdminMatchesQuery { EndedTo = DateTime.MaxValue }
+        })
+            Assert.IsType<BadRequestObjectResult>(await controller.MatchLogs(invalid, db, default));
 
         MatchAuthorityBinding Match(string room, DateTime? start, MatchAuthorityStatus status) => new()
         {

@@ -883,6 +883,42 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
     }
 
     [Fact, Trait("Category", "M4PostgreSqlIntegration")]
+    public async Task PromotionTracksTheSaleScheduleAndBlocksDisjointWindows()
+    {
+        await using var scope = await PostgresScope.CreateAsync();
+        var seed = await scope.SeedRewardMatchAsync();
+        await using var db = scope.CreateDbContext();
+        var item = new ShopItem
+        {
+            ItemId = Guid.NewGuid(), ItemName = "Scheduled skin", Category = "PET_SKIN", Price = 100,
+            IsActive = true, RequiredLevel = 1, SaleStartsAtUtc = Now.AddMinutes(30).UtcDateTime,
+            CreatedAtUtc = Now.UtcDateTime, UpdatedAtUtc = Now.UtcDateTime
+        };
+        db.ShopItems.Add(item);
+        await db.SaveChangesAsync();
+        var window = new SaveShopPromotion(item.ItemId, 70, Now, Now.AddHours(1), null);
+        EconomyAdminService At(DateTimeOffset time) => new(db, new FixedTimeProvider(time));
+        async Task<string?> State(DateTimeOffset time)
+        {
+            var report = await At(time).GetPromotionsAsync(default);
+            return Assert.Single(JsonSerializer.SerializeToElement(report.Data)
+                .GetProperty("promotions").EnumerateArray()).GetProperty("State").GetString();
+        }
+
+        Assert.False((await At(Now).SavePromotionAsync(null, seed.HostId,
+            window with { EndsAtUtc = Now.AddMinutes(30) }, default)).IsSuccess);
+        Assert.True((await At(Now).SavePromotionAsync(null, seed.HostId, window, default)).IsSuccess);
+        Assert.Equal("OFF_SALE", await State(Now));
+        Assert.Equal("OPEN", await State(Now.AddMinutes(30)));
+        item.IsActive = false;
+        await db.SaveChangesAsync();
+        Assert.Equal("OFF_SALE", await State(Now.AddMinutes(30)));
+        Assert.False((await At(Now).SavePromotionAsync(null, seed.HostId,
+            window with { StartsAtUtc = Now.AddHours(1), EndsAtUtc = Now.AddHours(2) }, default)).IsSuccess);
+        Assert.Equal("ENDED", await State(Now.AddHours(1)));
+    }
+
+    [Fact, Trait("Category", "M4PostgreSqlIntegration")]
     public async Task ShopPromotionUsesOneWindowAndPreservesTheOriginalPriceInTheReceipt()
     {
         await using var scope = await PostgresScope.CreateAsync();
@@ -1312,6 +1348,35 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         Assert.Null(holding.PurchaseId);
         Assert.Equal(3, await verify.PurchaseTransactions.CountAsync(x => x.ShopItemId == tool));
         Assert.Equal(35, await verify.Wallets.Where(x => x.UserId == buyer).Select(x => x.Balance).SingleAsync());
+    }
+
+    [Fact, Trait("Category", "M4PostgreSqlIntegration")]
+    public async Task SaleBatchFilterRunsBeforePaginationAndKeepsOlderSalesReachable()
+    {
+        await using var scope = await PostgresScope.CreateAsync();
+        var seed = await scope.SeedRewardMatchAsync();
+        await using var db = scope.CreateDbContext();
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        foreach (var id in new[] { first, second })
+            db.ShopItems.Add(new ShopItem { ItemId = id, ItemName = $"Skin {id:N}", Category = "PET_SKIN",
+                Price = 100, IsActive = true, RequiredLevel = 1, CreatedAtUtc = Now.UtcDateTime, UpdatedAtUtc = Now.UtcDateTime });
+        await db.SaveChangesAsync();
+        for (var i = 0; i <= 100; i++)
+            db.ShopSaleBatches.Add(new ShopSaleBatch
+            {
+                Id = Guid.NewGuid(), ShopItemId = i == 0 ? first : second, Quantity = 10,
+                StartsAtUtc = Now.AddDays(i).UtcDateTime, EndsAtUtc = Now.AddDays(i).AddHours(1).UtcDateTime,
+                CreatedBy = seed.HostId, CreatedAtUtc = Now.AddHours(-1).UtcDateTime
+            });
+        await db.SaveChangesAsync();
+        var service = new EconomyAdminService(db, new FixedTimeProvider(Now));
+        var page = JsonSerializer.SerializeToElement((await service.GetAsync(seed.HostId, default, batchPage: 2)).Data);
+        Assert.Equal(2, page.GetProperty("batchPages").GetInt32());
+        Assert.Equal(first, Assert.Single(page.GetProperty("saleBatches").EnumerateArray()).GetProperty("ShopItemId").GetGuid());
+        var filtered = JsonSerializer.SerializeToElement((await service.GetAsync(seed.HostId, default, batchItemId: first)).Data);
+        Assert.Equal(1, filtered.GetProperty("batchPages").GetInt32());
+        Assert.Equal("OPEN", Assert.Single(filtered.GetProperty("saleBatches").EnumerateArray()).GetProperty("State").GetString());
     }
 
     [Fact, Trait("Category", "M4PostgreSqlIntegration")]

@@ -11,7 +11,7 @@ import { DashboardRefresh } from "./dashboard-refresh";
 import { TimedOfferEditor } from "./timed-offer-editor";
 import { TimedOfferList } from "./timed-offer-list";
 
-const states = { OPEN: "Đang diễn ra", UPCOMING: "Sắp diễn ra", ENDED: "Đã kết thúc", UNAVAILABLE: "Giá ưu đãi không còn hợp lệ" };
+const states = { OPEN: "Đang diễn ra", UPCOMING: "Sắp diễn ra", ENDED: "Đã kết thúc", UNAVAILABLE: "Giá ưu đãi không còn hợp lệ", OFF_SALE: "Vật phẩm chưa mở bán hoặc đã ngừng bán" };
 const percent = new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 2 });
 const createLabel = "Tạo ưu đãi";
 

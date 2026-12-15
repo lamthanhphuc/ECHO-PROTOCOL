@@ -54,11 +54,13 @@ public sealed class PaymentFulfillmentService(
 
         if (product.Kind == PaymentFulfillmentKind.WALLET_CREDIT)
         {
-            var wallet = await LoadWalletForUpdateAsync(order.UserId, cancellationToken);
+            var wallet = await PaymentPackages.LoadWalletForUpdateAsync(db, order.UserId, cancellationToken);
             if (wallet is null)
                 return Fail("Wallet required by fulfillment was not found",
                     ErrorCodes.PaymentFulfillmentTargetInvalid);
             var amount = product.WalletCreditAmount!.Value;
+            if (wallet.Balance > int.MaxValue - amount)
+                return Fail("Wallet credit limit exceeded", ErrorCodes.PaymentFulfillmentTargetInvalid);
             var balanceAfter = checked(wallet.Balance + amount);
             var walletTransaction = new WalletTransaction
             {
@@ -81,7 +83,7 @@ public sealed class PaymentFulfillmentService(
         {
             // Serialize with Credits purchases and other payments for this owner.
             // Deliver the snapshotted entitlement even if level/catalog changed after payment.
-            if (await LoadWalletForUpdateAsync(order.UserId, cancellationToken) is null)
+            if (await PaymentPackages.LoadWalletForUpdateAsync(db, order.UserId, cancellationToken) is null)
                 return Fail("Wallet not found", ErrorCodes.PaymentFulfillmentTargetInvalid);
             var shopItemId = product.ShopItemId!.Value;
             var itemExists = await db.ShopItems.AsNoTracking()
@@ -170,16 +172,6 @@ public sealed class PaymentFulfillmentService(
                 .SingleOrDefaultAsync(cancellationToken);
         return await db.PaymentOrders.SingleOrDefaultAsync(
             item => item.PaymentOrderId == id, cancellationToken);
-    }
-
-    private async Task<Wallet?> LoadWalletForUpdateAsync(Guid userId, CancellationToken cancellationToken)
-    {
-        if (db.Database.ProviderName == "Npgsql.EntityFrameworkCore.PostgreSQL")
-            return await db.Wallets.FromSqlInterpolated(
-                $"SELECT * FROM \"Wallets\" WHERE \"UserId\" = {userId} FOR UPDATE")
-                .SingleOrDefaultAsync(cancellationToken);
-        return await db.Wallets.SingleOrDefaultAsync(
-            item => item.UserId == userId, cancellationToken);
     }
 
     private static bool IsUniqueViolation(DbUpdateException exception) =>

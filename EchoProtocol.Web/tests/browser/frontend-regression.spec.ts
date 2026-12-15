@@ -189,7 +189,7 @@ test("admin compares departure reasons and sees the actual second-match count", 
   await expect(page.getByText("Bỏ 1 lượt vắng mặt chưa rõ lý do khỏi mẫu.")).toBeVisible();
   const mapDepartures = page.getByRole("table", { name: "Lý do rời trận theo bản đồ" });
   await expect(mapDepartures.getByRole("columnheader", { name: "Đã mời ra" })).toBeVisible();
-  await expect(mapDepartures.getByText("Chờ xác nhận · 1")).toBeVisible();
+  await expect(mapDepartures.getByText("Thiếu xác nhận mời ra · 1")).toBeVisible();
   await expect(mapDepartures.getByText("1 sau lần kết nối lại thất bại")).toBeVisible();
   await page.getByText("Chơi tiếp sau khi kết thúc hoặc rời trận", { exact: true }).click();
   await expect(page.getByText("Sau khi mất kết nối", { exact: true })).toBeVisible();

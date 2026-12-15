@@ -66,8 +66,8 @@ public static class GameQualityReport
             FROM "GameClientQualityWindows" w
             CROSS JOIN LATERAL unnest(w."PingValues") AS sample("Milliseconds")
             WHERE w."RecordedAtUtc" >= {since} AND w."RecordedAtUtc" <= {now}
-              AND ({versionFilter} = '' OR w."Version" = {versionFilter})
-              AND ({buildFilter} = {Guid.Empty} OR w."BuildId" = {buildFilter})
+              AND ({version == null} OR w."Version" = {versionFilter})
+              AND ({!build.HasValue} OR w."BuildId" = {buildFilter})
             GROUP BY GROUPING SETS ((w."Version", w."BuildId"), ())
             """).ToArrayAsync(ct);
         var byBuild = ping.Where(row => row.BuildId.HasValue)

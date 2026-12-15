@@ -1019,6 +1019,8 @@ public sealed class AdminApiTests
         using var server = CreateHttpServer(db);
         using var client = server.CreateClient();
         const string path = "/api/admin/payment-packages";
+        const string references = path + "/references";
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(references)).StatusCode);
         const string code = "WALLET_COIN_500";
         const string orders = "/api/payments/orders";
         var edit = new { productReference = code, expectedRevision = 0, displayName = "New", amount = 30000, walletCredit = 800, isActive = true };
@@ -1027,10 +1029,14 @@ public sealed class AdminApiTests
         client.DefaultRequestHeaders.Authorization = Bearer(CreateAccessToken(player));
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(path)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(path, edit)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(references)).StatusCode);
         (await client.PostAsJsonAsync(orders, order)).EnsureSuccessStatusCode();
         var first = await db.PaymentOrders.AsNoTracking().SingleAsync(x => x.IdempotencyKey == "original");
 
         client.DefaultRequestHeaders.Authorization = Bearer(CreateAccessToken(admin));
+        var codes = await client.GetFromJsonAsync<ApiResponse<string[]>>(references);
+        Assert.Contains(code, codes!.Data!);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(path, edit with { walletCredit = int.MaxValue })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(path, edit with { walletCredit = 0 })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(path, edit with { amount = -1 })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(path, edit with { displayName = " " })).StatusCode);

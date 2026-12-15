@@ -54,6 +54,8 @@ export function PaymentPackageEditor({ items }: { items: PaymentPackage[] }) {
           router.refresh();
           return setError("Gói đã thay đổi. Đóng cửa sổ và mở lại gói để xem bản mới.");
         }
+        if (response.status === 400 && (await response.json().catch(() => null))?.errorCode === "PAYMENT_FULFILLMENT_TARGET_INVALID")
+          return setError("Có ví không đủ hạn mức để nhận gói này. Hãy giảm số Credits.");
         return setError(response.status === 400 ? "Kiểm tra tên, giá và số Credits." : "Không thể lưu gói nạp. Kiểm tra lại phiên đăng nhập.");
       }
       setNotice((creating ? "Đã thêm " : "Đã cập nhật ") + displayName + ".");

@@ -1,5 +1,11 @@
 import type { SearchParams } from "@/lib/types/common";
 
+export const operationLabels: Record<string, string> = {
+  inProgress: "Đang chơi",
+  expired: "Hết hạn, chưa có kết quả",
+  unclassified: "Chưa rõ trạng thái",
+};
+
 export const maps = ["SciFi", "Scene_A", "Scene_B", "Salvage_SciFi"];
 export const difficulties = ["EASY", "NORMAL", "HARD"];
 

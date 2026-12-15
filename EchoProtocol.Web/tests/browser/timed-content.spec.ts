@@ -95,6 +95,31 @@ test("admin creates a skin promotion and checkout preserves the discount on the 
   await expect(row.getByText("Giảm 50%", { exact: true })).toBeVisible();
 });
 
+test("announcement rejection explains the cause and keeps the draft", async ({ page, context, request }) => {
+  await request.post("http://127.0.0.1:3422/__commerce");
+  await useAccount(context, "ADMIN");
+  await page.goto("/admin/announcements?create=1");
+  const form = page.getByRole("form", { name: "Đăng thông báo" });
+  const { starts, ends } = activeVietnamWindow();
+  await form.getByLabel("Tiêu đề tiếng Việt").fill("Lịch sự kiện");
+  await form.getByLabel("Tiêu đề tiếng Anh").fill("Event");
+  await form.getByLabel("Nội dung tiếng Việt").fill("Khám phá");
+  await form.getByLabel("Nội dung tiếng Anh").fill("Explore");
+  await fillVietnamTime(form, "Bắt đầu", starts);
+  await fillVietnamTime(form, "Kết thúc", ends);
+  for (const [status, message] of [
+    [400, "Nội dung hoặc thời gian chưa hợp lệ."],
+    [400, "Chọn quà sự kiện có thời gian trùng với lịch thông báo."],
+    [409, "Thông báo đã thay đổi. Hãy tải lại."],
+  ] as const) {
+    await page.route("**/api/bff/admin/announcements", route =>
+      route.fulfill({ status, json: { success: false, message } }), { times: 1 });
+    await form.getByRole("button", { name: "Đăng thông báo" }).click();
+    await expect(form.getByRole("alert")).toHaveText(message);
+    await expect(form.getByLabel("Tiêu đề tiếng Việt")).toHaveValue("Lịch sự kiện");
+  }
+});
+
 test("admin publishes a bilingual game announcement and sees when it is read", async ({ page, context, request }) => {
   const { starts, ends } = activeVietnamWindow();
   await request.post("http://127.0.0.1:3422/__commerce");

@@ -96,6 +96,13 @@ public sealed class PaymentCheckoutService(
             }
             return ReservationResult.Fail(Fail("Payment order has expired", ErrorCodes.PaymentOrderExpired));
         }
+        if (order.Status is PaymentOrderStatus.CREATED or PaymentOrderStatus.PENDING_PAYMENT &&
+            order.WalletCreditAmount is int credits)
+        {
+            var wallet = await PaymentPackages.LoadWalletForUpdateAsync(db, userId, cancellationToken);
+            if (wallet is null || !await PaymentPackages.HasCapacityAsync(db, wallet, credits, now, order.PaymentOrderId, cancellationToken))
+                return ReservationResult.Fail(Fail("Wallet cannot receive these Credits", ErrorCodes.PaymentFulfillmentTargetInvalid));
+        }
         if (order.Status == PaymentOrderStatus.PENDING_PAYMENT && checkout?.Status == PaymentCheckoutStatus.READY)
         {
             await transaction.RollbackAsync(cancellationToken);

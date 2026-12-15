@@ -8,6 +8,10 @@ import { VietnamDateTimeFields } from "@/components/ui/vietnam-date-time-fields"
 import { scheduledVietnamUtc, vietnamDateTimeInput, vietnamDateTimeValue } from "@/lib/utils/vietnam-time";
 
 const knownErrors = new Set([
+  "Nội dung hoặc thời gian chưa hợp lệ.",
+  "Chọn quà sự kiện có thời gian trùng với lịch thông báo.",
+  "Thông báo đã thay đổi. Hãy tải lại.",
+  "Vật phẩm đang tắt bán hoặc lịch bán không trùng với ưu đãi.",
   "Tên, Credits, số suất hoặc thời gian chưa hợp lệ.",
   "Quà vừa được chỉnh sửa. Hãy tải lại.",
   "Tổng suất phải ít nhất bằng số suất đã nhận.",

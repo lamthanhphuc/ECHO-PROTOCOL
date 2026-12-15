@@ -733,6 +733,63 @@ public sealed class PaymentProcessingTests
             HttpRequestMessage request, CancellationToken cancellationToken) => handler(request);
     }
 
+    [Fact, Trait("Category", "M4PaymentProcessingUnit")]
+    public async Task PackageActivationRejectsOverflowAndReferencesIncludeRetiredProducts()
+    {
+        await using var h = await Harness.CreateAsync();
+        var api = new AdminPaymentPackagesController(h.Db, Options.Create(new PaymentCatalogSettings()), new FixedTimeProvider(Now));
+        var http = new DefaultHttpContext();
+        http.User = new(new System.Security.Claims.ClaimsIdentity([
+            new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, h.UserId.ToString())], "Bearer"));
+        api.ControllerContext = new() { HttpContext = http };
+        var rejected = Assert.IsType<BadRequestObjectResult>(await api.Save(new()
+        {
+            ProductReference = "TOPUP_" + Guid.NewGuid().ToString("N"), DisplayName = "Capacity",
+            ExpectedRevision = -1, Amount = 5000, WalletCredit = int.MaxValue, IsActive = true
+        }, default));
+        Assert.Equal(ErrorCodes.PaymentFulfillmentTargetInvalid, Assert.IsType<ApiResponse<object>>(rejected.Value).ErrorCode);
+        Assert.Empty(await h.Db.PaymentPackageVersions.ToListAsync());
+        var result = Assert.IsType<OkObjectResult>(await api.References(default));
+        Assert.Equal("TEST_PRODUCT", Assert.Single(Assert.IsType<ApiResponse<string[]>>(result.Value).Data!));
+    }
+
+    [Theory, Trait("Category", "M4PaymentProcessingUnit")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CheckoutRejectsOverflowBeforeCreatingOrReturningAPaymentLink(bool pending)
+    {
+        await using var h = await Harness.CreateAsync(pending: pending);
+        var order = await h.Db.PaymentOrders.SingleAsync();
+        order.FulfillmentKind = PaymentFulfillmentKind.WALLET_CREDIT;
+        order.WalletCreditAmount = int.MaxValue;
+        await h.Db.SaveChangesAsync();
+        var provider = new FakeProvider();
+        var result = await h.CheckoutService(provider).CreateCheckoutAsync(h.UserId, h.OrderId);
+        Assert.Equal(ErrorCodes.PaymentFulfillmentTargetInvalid, result.ErrorCode);
+        Assert.Equal(0, provider.CreateCalls);
+        Assert.Equal(pending ? 1 : 0, await h.Db.PaymentCheckouts.CountAsync());
+        Assert.Empty(await h.Db.WalletTransactions.ToListAsync());
+    }
+
+    [Fact, Trait("Category", "M4PaymentProcessingUnit")]
+    public async Task LateBalanceChangeKeepsPaidOrderRecoverableWithoutOvercredit()
+    {
+        await using var h = await Harness.CreateAsync(initialStatus: PaymentOrderStatus.PAID, fulfillmentConfigured: true);
+        var wallet = await h.Db.Wallets.SingleAsync();
+        wallet.Balance = int.MaxValue - 149;
+        await h.Db.SaveChangesAsync();
+        var failed = await h.FulfillmentService().FulfillAsync(h.OrderId);
+        Assert.Equal(ErrorCodes.PaymentFulfillmentTargetInvalid, failed.ErrorCode);
+        Assert.Equal(PaymentOrderStatus.PAID, (await h.Db.PaymentOrders.AsNoTracking().SingleAsync()).Status);
+        Assert.Empty(await h.Db.WalletTransactions.ToListAsync());
+        Assert.Empty(await h.Db.PaymentFulfillments.ToListAsync());
+        wallet.Balance--;
+        await h.Db.SaveChangesAsync();
+        Assert.True((await h.FulfillmentService().FulfillAsync(h.OrderId)).IsSuccess);
+        Assert.Equal(int.MaxValue, (await h.Db.Wallets.AsNoTracking().SingleAsync()).Balance);
+        Assert.Single(await h.Db.WalletTransactions.ToListAsync());
+    }
+
     private sealed class FakeProvider : IPaymentProvider
     {
         public string ProviderKey => "PAYOS";

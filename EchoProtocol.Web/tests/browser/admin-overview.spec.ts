@@ -8,7 +8,7 @@ const matches = activity + "/matches";
 const finance = "/api/admin/finance";
 const operations = { observedAtUtc: "2026-12-09T00:00:00Z", onlinePlayersEstimate: 3, activeRooms: 2,
   activeMatches: 1, registeredPlayers: 26, recentRooms: [],
-  activity: { fromUtc: "2026-11-09T17:00:00Z", players: 13, started: 308, withResult: 51, missingResult: 103 } };
+  activity: { fromUtc: "2026-11-09T17:00:00Z", players: 13, started: 308, withResult: 51, missingResult: 103, inProgress: 3, expired: 150, unclassified: 1 } };
 const daily = [2, 4, 6, 8, 3, 0, 1, 5, 8, 10, 7, 4, 3, 5, 4, 8, 6, 12, 9, 7, 4, 6, 10, 8, 6, 8, 11, 13, 8, 3]
   .map((players, i) => ({ date: new Date(Date.UTC(2026, 10, 10 + i)).toISOString().slice(0, 10), players }));
 const engagement = { coverageFrom: "2026-10-01", today: "2026-12-09", todayPlayers: 3, daily,
@@ -56,11 +56,12 @@ test("overview viewport matrix", async ({ page }) => {
 test("raw operations, official results and quality use their own samples", async ({ page }) => {
   await page.goto("/admin");
   const distribution = page.getByRole("figure", { name: "Trạng thái ghi nhận kết quả" });
-  for (const value of ["51 (16,6%)", "103 (33,4%)", "154 (50,0%)"]) await expect(distribution).toContainText(value);
+  for (const value of ["51 (16,6%)", "103 (33,4%)", "3 (1,0%)", "150 (48,7%)", "1 (0,3%)"]) await expect(distribution).toContainText(value);
   for (const value of ["2/3 · 66,7%", "1/4 · 25,0%", "2/5 · 40,0%", "1/10 · 10,0%", "2/8 · 25,0%",
     "45 FPS / 50 FPS", "50 ms", "70 ms · 8 mẫu"]) await expect(page.getByText(value, { exact: true })).toBeVisible();
   for (const [name, key, value] of [[/Trận đã bắt đầu/, "tab", "matches"], [/Trận có kết quả/, "outcomes", "WIN,LOSE"],
-    [/Trận cần xem/, "missingResultOnly", "true"]] as const) {
+    [/Trận cần xem/, "missingResultOnly", "true"], [/Đang chơi/, "operationState", "inProgress"],
+    [/Hết hạn, chưa có kết quả/, "operationState", "expired"], [/Chưa rõ trạng thái/, "operationState", "unclassified"]] as const) {
     const link = await page.getByRole("link", { name }).getAttribute("href");
     const url = new URL(link!, page.url());
     expect(url.pathname).toBe("/admin/matches");
@@ -77,7 +78,7 @@ test("raw operations, official results and quality use their own samples", async
 });
 
 test("zero, unavailable, inconsistent and expired snapshots", async ({ request, page }) => {
-  const empty = { players: 0, started: 0, missingResult: 0, withResult: 0, fromUtc: "2026-12-08T17:00:00Z" };
+  const empty = { players: 0, started: 0, missingResult: 0, withResult: 0, inProgress: 0, expired: 0, unclassified: 0, fromUtc: "2026-12-08T17:00:00Z" };
   await setup(request, { [dashboard]: { ...operations, activity: empty }, [quality]: { builds: [] },
     [matches]: { results: [], activity: { maps: [], players: 0, secondMatchPlayers: 0 } } });
   await page.goto("/admin?days=1");
@@ -86,7 +87,7 @@ test("zero, unavailable, inconsistent and expired snapshots", async ({ request, 
   await expect(page.getByText("Không có đơn chờ cộng Credits")).toBeVisible();
   await expect(page.getByText("Chưa có mẫu đo trong kỳ.")).toBeVisible();
   await expect(page.getByText("Thắng / kết quả trong kỳ").locator("..")).toContainText("—");
-  for (const patch of [{ started: null }, { withResult: 1 }, { missingResult: -1 }, { players: null }]) {
+  for (const patch of [{ started: null }, { withResult: 1 }, { missingResult: -1 }, { players: null }, { inProgress: 1 }, { expired: -1 }, { unclassified: null }]) {
     await setup(request, { [dashboard]: { ...operations, activity: { ...empty, ...patch } } });
     await page.reload();
     await expect(page.getByText(/thiếu hoặc không nhất quán/)).toBeVisible();

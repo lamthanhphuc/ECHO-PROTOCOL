@@ -52,7 +52,7 @@ function DepartureBreakdown({ label, groupLabel, rows }: {
           [removedLabel, row.removed], ["Chưa rõ", row.unclear],
         ]} />
         {!!row.afterFailedReconnect && <p className="muted mt-2 text-xs">{formatNumber(row.afterFailedReconnect)} sau lần kết nối lại thất bại</p>}
-        {!!row.pendingRemoval && <p className="muted mt-1 text-xs">Chờ xác nhận · {formatNumber(row.pendingRemoval)}</p>}
+        {!!row.pendingRemoval && <p className="muted mt-1 text-xs">Thiếu xác nhận mời ra · {formatNumber(row.pendingRemoval)}</p>}
       </figure>)}
     </div>
   }>
@@ -76,7 +76,7 @@ function DepartureBreakdown({ label, groupLabel, rows }: {
           </td>
           <td className="text-center tabular-nums" style={tint(row.removed)}>
             {formatNumber(row.removed)}
-            {!!row.pendingRemoval && <span className="muted block text-xs">Chờ xác nhận · {formatNumber(row.pendingRemoval)}</span>}
+            {!!row.pendingRemoval && <span className="muted block text-xs">Thiếu xác nhận mời ra · {formatNumber(row.pendingRemoval)}</span>}
           </td>
           <td className="text-center tabular-nums" style={tint(row.unclear)}>{formatNumber(row.unclear)}</td>
         </tr>)}</tbody>
@@ -215,7 +215,7 @@ export function MapJourneyPanels({
           rows={departuresRows.map(row => ({ ...row, key: row.mapId, name: mapLabel(row.mapId) }))} />
         : <p className="muted mt-3 text-sm">Chưa có lượt rời được ghi nhận trong khoảng đã chọn.</p>}
       {departuresRows.some(row => (row.pendingRemoval ?? 0) > 0) && <p className="muted mt-2 text-xs">
-        Yêu cầu đang chờ host xác nhận có thể xuất hiện cùng lý do rời đã ghi nhận.
+        Yêu cầu mời ra chưa được chủ phòng xác nhận có thể trùng với lý do rời đã ghi nhận.
       </p>}
       {((departuresByMode?.length ?? 0) > 0 || (departuresByDifficulty?.length ?? 0) > 0) &&
         <details className="mt-3 border-t border-[var(--line)] pt-3">

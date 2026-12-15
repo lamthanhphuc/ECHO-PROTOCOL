@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { MatchStatus, RoomStatus } from "@/components/admin/connection-evidence";
+import { operationLabels } from "@/components/admin/report-filters";
 import { RoomActivityPanel, roomReportPeriods } from "@/components/admin/room-activity-panel";
 import { TableFilterPopover } from "@/components/admin/table-filter-popover";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -38,6 +39,7 @@ const dateFields = [
 export default async function MatchesPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const raw = await searchParams;
   const reportScope = param(raw.reportScope);
+  const operationState = param(raw.operationState);
   const observedAtUtc = reportScope ? param(raw.observedAtUtc) : "";
   const legacyMatch = ["reportScope", "matchId", "roomInstanceId", "userId", "flaggedOnly", "missingResultOnly", "liveOnly", "status"]
     .some(name => !!param(raw[name])) || matchFilters.some(({ name }) => !!param(raw[name]))
@@ -46,7 +48,7 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
   const tab = param(raw.tab) === "matches" ? "matches" : param(raw.tab) === "rooms" || param(raw.view) === "rooms" || !legacyMatch
     ? "rooms" : "matches";
   const roomsTab = tab === "rooms";
-  const search = (param(raw.search) || (roomsTab ? param(raw.roomCode) : param(raw.matchId))).trim().slice(0, 128);
+  const search = (param(raw.search) || (!roomsTab && param(raw.matchId)) || param(raw.roomCode)).trim().slice(0, 128);
   const roomsOnly = param(raw.activeOnly) === "true" || param(raw.view) === "rooms";
   const requestedRoomDays = Number(param(raw.roomDays));
   const roomDays = roomReportPeriods.includes(requestedRoomDays) ? requestedRoomDays : 30;
@@ -56,8 +58,8 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
   const missingResultOnly = param(raw.missingResultOnly) === "true";
   const userId = param(raw.userId).trim();
   const roomInstanceId = param(raw.roomInstanceId).trim();
-  const roomCode = (roomsTab ? search : param(raw.roomCode) || (guid.test(search) ? "" : search)).trim();
   const matchId = roomsTab || !guid.test(search) ? "" : search;
+  const roomCode = matchId ? param(raw.roomCode).trim() : search;
   const getSelected = (name: string, options: string[][]) => {
     const values = (Array.isArray(raw[name]) ? raw[name].join(",") : param(raw[name])).split(",");
     return options.filter(([value]) => values.includes(value)).map(([value]) => value);
@@ -69,7 +71,8 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
   if (combinedStatus && !separateStatus) activeFilters.statuses = [combinedStatus];
 
   const dates = Object.fromEntries(dateFields.map(([name]) => [name, normalizeCalendarDate(param(raw[name]))]));
-  const dateErrors = Object.fromEntries(Object.entries(dates).filter(([, value]) => value && !validCalendarDate(value))
+  const dateErrors = Object.fromEntries(Object.entries(dates).filter(([name, value]) => value &&
+    (!validCalendarDate(value) || value === (name.endsWith("From") ? "0001-01-01" : "9999-12-31")))
     .map(([name]) => [name, "Chọn ngày hợp lệ."]));
   if (!dateErrors.startedFrom && !dateErrors.startedTo && dates.startedTo && dates.startedFrom > dates.startedTo) dateErrors.startedTo = "Chọn ngày đến sau hoặc bằng ngày từ.";
   if (!dateErrors.endedFrom && !dateErrors.endedTo && dates.endedTo && dates.endedFrom > dates.endedTo) dateErrors.endedTo = "Chọn ngày đến sau hoặc bằng ngày từ.";
@@ -78,14 +81,15 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
   const page = Math.min(100000, Math.max(1, parseInt(param(raw.page), 10) || 1));
   const filterParams = Object.fromEntries(Object.entries(activeFilters).map(([name, values]) => [name, values.join(",")]));
   if (!roomsTab && ((reportScope && !Object.hasOwn(reportLabels, reportScope)) ||
+    (operationState && (reportScope !== "operations" || !Object.hasOwn(operationLabels, operationState))) ||
     (observedAtUtc && !Number.isFinite(Date.parse(observedAtUtc))))) {
     return <Panel><p role="alert">Phạm vi báo cáo không hợp lệ.</p></Panel>;
   }
   const scope: Record<string, string> = roomsTab ? { tab, search, activeOnly: roomsOnly ? "true" : "", roomDays: roomPeriod } : { tab, search, reportScope, observedAtUtc,
-    userId, roomInstanceId, roomCode: param(raw.roomCode), flaggedOnly: flaggedOnly ? "true" : "",
+    userId, roomInstanceId, operationState, roomCode: matchId ? roomCode : "", flaggedOnly: flaggedOnly ? "true" : "",
     missingResultOnly: missingResultOnly ? "true" : "", liveOnly: liveOnly ? "true" : "",
     status: separateStatus ? combinedStatus : "", ...filterParams, ...dates };
-  const explicitScope = { reportScope, observedAtUtc, roomInstanceId, liveOnly: scope.liveOnly, missingResultOnly: scope.missingResultOnly };
+  const explicitScope = { reportScope, operationState, observedAtUtc, roomInstanceId, liveOnly: scope.liveOnly, missingResultOnly: scope.missingResultOnly };
   const from = path + queryString({ ...scope, page: !roomsTab && page > 1 ? page : undefined });
   const [rooms, roomReport] = roomsTab ? await Promise.all([
     adminApi.rooms(queryString({ roomCode: search, activeOnly: scope.activeOnly })),
@@ -95,16 +99,17 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
     }),
   ]) : [[], null] as const;
   const result = !roomsTab && !invalid ? await adminApi.matches(queryString({
-    page, pageSize: 20, reportScope, observedAtUtc, matchId, roomCode, roomInstanceId, userId,
+    page, pageSize: 20, reportScope, operationState, observedAtUtc, matchId, roomCode, roomInstanceId, userId,
     liveOnly: scope.liveOnly, flaggedOnly: scope.flaggedOnly, missingResultOnly: scope.missingResultOnly,
     status: scope.status, ...filterParams, ...dates,
   })) : null;
   const filterLabels = (roomsTab ? [roomsOnly && "Phòng đang mở"] : [
     reportScope && reportLabels[reportScope],
+    operationState && operationLabels[operationState],
     observedAtUtc && "Đến " + formatAdminDate(observedAtUtc),
     liveOnly && "Đang hoạt động", flaggedOnly && "Cần kiểm tra", missingResultOnly && "Chưa có kết quả",
     userId && "Theo người chơi đã chọn",
-    (roomInstanceId || param(raw.roomCode)) && "Theo phòng đã chọn",
+    (roomInstanceId || (matchId && roomCode)) && "Theo phòng đã chọn",
     ...matchFilters.flatMap(({ name, options }) => options.filter(([value]) => activeFilters[name].includes(value)).map(([, label]) => label)),
     ...dateFields.filter(([name]) => dates[name]).map(([name, label]) => `${label} ${dates[name].split("-").reverse().join("/")}`),
   ]).filter((label): label is string => Boolean(label));
@@ -112,7 +117,7 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
     if (error instanceof BackendApiError && error.status !== 403) return null;
     throw error;
   });
-  const filtering = Boolean(search || filterLabels.length || param(raw.roomCode));
+  const filtering = Boolean(search || filterLabels.length);
   const now = new Date().toISOString();
 
   return <>
@@ -136,7 +141,7 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
           <form className={roomsTab ? "grid gap-3" : "match-filter-form grid gap-3"} action={path}>
             <input type="hidden" name="tab" value={tab} />
             {roomsTab && roomPeriod && <input type="hidden" name="roomDays" value={roomPeriod} />}
-            {search && <input type="hidden" name="search" value={search} />}
+            {(roomsTab || matchId) && search && <input type="hidden" name="search" value={search} />}
             {roomsTab ? <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" name="activeOnly" value="true" defaultChecked={roomsOnly} /> Chỉ phòng đang mở
             </label> : <div className="match-filter-fields grid gap-3">
@@ -151,11 +156,11 @@ export default async function MatchesPage({ searchParams }: { searchParams: Prom
                   </label>)}
                 </fieldset>)}
               </div>
-              <details open={Boolean(userId || param(raw.roomCode) || Object.values(dates).some(Boolean))}>
+              <details open={Boolean(userId || (matchId && roomCode) || Object.values(dates).some(Boolean))}>
                 <summary className="admin-link cursor-pointer text-sm">Lọc theo mã và ngày</summary>
                 <div className="mt-2 grid gap-3 lg:grid-cols-2">
                   <label className="admin-field">Mã phòng
-                    <input className="input" name="roomCode" defaultValue={param(raw.roomCode)} maxLength={128} />
+                    <input className="input" name={matchId ? "roomCode" : "search"} defaultValue={roomCode} maxLength={128} />
                   </label>
                   <label className="admin-field">Mã người chơi
                     <input className="input" name="userId" defaultValue={userId} maxLength={36} />

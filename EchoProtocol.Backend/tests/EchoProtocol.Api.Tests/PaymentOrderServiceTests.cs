@@ -349,7 +349,6 @@ public sealed class PaymentOrderServiceTests
         var item = new ShopItem { ItemId = Guid.NewGuid(), ItemName = "Test-only cosmetic", Category = "CHARACTER_OUTFIT",
             Price = 100, RequiredLevel = 6, IsActive = true, AssetReference = "test-only", CreatedAtUtc = Now.UtcDateTime, UpdatedAtUtc = Now.UtcDateTime };
         h.Db.ShopItems.Add(item);
-        h.Db.Wallets.Add(new Wallet { Id = Guid.NewGuid(), UserId = h.OwnerId, Balance = 10000, UpdatedAt = Now.UtcDateTime });
         h.Db.PlayerProfiles.Add(new PlayerProfile { Id = Guid.NewGuid(), UserId = h.OwnerId, Level = 10, DisplayName = "Test", CreatedAt = Now.UtcDateTime, UpdatedAt = Now.UtcDateTime });
         await h.Db.SaveChangesAsync(); return item;
     }
@@ -403,6 +402,25 @@ public sealed class PaymentOrderServiceTests
         UpdatedAtUtc = createdAtUtc
     };
 
+    [Fact, Trait("Category", "M4PaymentOrderUnit")]
+    public async Task OwnerCapacityIncludesOpenOrdersAndPreservesIdempotentReplay()
+    {
+        await using var h = await Harness.CreateAsync();
+        var wallet = await h.Db.Wallets.SingleAsync();
+        wallet.Balance = int.MaxValue - 149;
+        await h.Db.SaveChangesAsync();
+        var request = Request("capacity", "TEST_PRODUCT");
+        Assert.Equal(ErrorCodes.PaymentFulfillmentTargetInvalid, (await h.Service.CreateAsync(h.OwnerId, request)).ErrorCode);
+        wallet.Balance--;
+        await h.Db.SaveChangesAsync();
+        Assert.True((await h.Service.CreateAsync(h.OwnerId, request)).IsSuccess);
+        Assert.True((await h.Service.CreateAsync(h.OwnerId, request)).Data!.IsReplay);
+        var second = await h.Service.CreateAsync(h.OwnerId, Request("next", "TEST_PRODUCT"));
+        Assert.Equal(ErrorCodes.PaymentFulfillmentTargetInvalid, second.ErrorCode);
+        Assert.Single(await h.Db.PaymentOrders.ToListAsync());
+        Assert.Empty(await h.Db.WalletTransactions.ToListAsync());
+    }
+
     private sealed class Harness : IAsyncDisposable
     {
         private readonly SqliteConnection _connection;
@@ -437,6 +455,7 @@ public sealed class PaymentOrderServiceTests
             var ownerId = Guid.NewGuid();
             var otherUserId = Guid.NewGuid();
             db.Users.AddRange(User(ownerId, "payment-owner"), User(otherUserId, "payment-other"));
+            db.Wallets.Add(new Wallet { Id = Guid.NewGuid(), UserId = ownerId, Balance = 10000, UpdatedAt = Now.UtcDateTime });
             await db.SaveChangesAsync();
             return new Harness(connection, db, ownerId, otherUserId);
         }

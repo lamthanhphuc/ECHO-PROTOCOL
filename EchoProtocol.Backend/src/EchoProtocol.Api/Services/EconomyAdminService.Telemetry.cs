@@ -125,9 +125,9 @@ public sealed partial class EconomyAdminService
         return new { experienceTotals, milestones, cosmetics };
     }
 
-    private async Task<object> WalletTelemetryAsync(CancellationToken ct)
+    private async Task<object> WalletTelemetryAsync(DateTime now, CancellationToken ct)
     {
-        var cutoff = clock.GetUtcNow().UtcDateTime.AddDays(-30);
+        var cutoff = now.AddDays(-30);
         const int playerLimit = 2000, eventLimit = 20000;
         var wallets = await db.Wallets.AsNoTracking().OrderByDescending(w => w.UpdatedAt).ThenBy(w => w.Id)
             .Take(playerLimit + 1).Select(w => new { w.Id, w.UserId, w.Balance, CreatedAt = w.User.CreatedAt }).ToListAsync(ct);
@@ -135,7 +135,7 @@ public sealed partial class EconomyAdminService
         if (playersTruncated) wallets.RemoveAt(playerLimit);
         var walletIds = wallets.Select(w => w.Id).ToArray();
         var users = wallets.Select(w => w.UserId).ToArray();
-        var ledger = await db.WalletTransactions.AsNoTracking().Where(t => walletIds.Contains(t.WalletId) && t.CreatedAtUtc >= cutoff)
+        var ledger = await db.WalletTransactions.AsNoTracking().Where(t => walletIds.Contains(t.WalletId) && t.CreatedAtUtc >= cutoff && t.CreatedAtUtc <= now)
             .OrderByDescending(t => t.CreatedAtUtc).ThenBy(t => t.Id).Take(eventLimit + 1)
             .Select(t => new { t.WalletId, t.Type, t.Amount, t.BalanceBefore, t.BalanceAfter, t.CreatedAtUtc, t.ReferenceId,
                 Category = t.PurchaseTransaction == null ? null : t.PurchaseTransaction.ShopItem.Category }).ToListAsync(ct);
@@ -143,13 +143,13 @@ public sealed partial class EconomyAdminService
         if (ledgerTruncated) ledger.RemoveAt(eventLimit);
         var eligibleMatches = db.MatchResults.Where(MatchEligibility.ForProductionResults).Select(x => x.MatchId);
         var grants = await db.MatchRewardGrants.AsNoTracking().Where(g => users.Contains(g.UserId) &&
-                g.ProcessedAtUtc >= cutoff && eligibleMatches.Contains(g.MatchId))
+                g.ProcessedAtUtc >= cutoff && g.ProcessedAtUtc <= now && eligibleMatches.Contains(g.MatchId))
             .OrderByDescending(g => g.ProcessedAtUtc).ThenBy(g => g.Id).Take(eventLimit + 1)
             .Select(g => new { g.UserId, g.WalletId, g.MatchId, g.CurrencyAmount, g.ExperiencePointsAwarded,
                 g.ProcessedAtUtc, g.UnlockedItemsJson, g.ResultPlayer.MatchResult.DurationSeconds }).ToListAsync(ct);
         bool grantsTruncated = grants.Count > eventLimit;
         if (grantsTruncated) grants.RemoveAt(eventLimit);
-        var adminXp = await db.AdminExperienceGrants.AsNoTracking().Where(g => users.Contains(g.UserId) && g.CreatedAtUtc >= cutoff)
+        var adminXp = await db.AdminExperienceGrants.AsNoTracking().Where(g => users.Contains(g.UserId) && g.CreatedAtUtc >= cutoff && g.CreatedAtUtc <= now)
             .OrderByDescending(g => g.CreatedAtUtc).Take(eventLimit + 1)
             .Select(g => new { g.UserId, g.Amount, g.CreatedAtUtc }).ToListAsync(ct);
         bool adminXpTruncated = adminXp.Count > eventLimit;
@@ -195,7 +195,7 @@ public sealed partial class EconomyAdminService
                 WalletP90 = Percentile(group.Select(w => (decimal)w.Balance), .9m),
                 GameplayCredits = group.Sum(w => activity[w.UserId].Sum(g => (long)g.CurrencyAmount)),
                 Purchases = ledger.Count(t => group.Any(w => w.Id == t.WalletId) && t.Type == WalletTransactionType.PURCHASE) }).ToArray();
-        return new { Days = 30, PlayerLimit = playerLimit, EventLimit = eventLimit, Players = wallets.Count,
+        return new { Days = 30, FromUtc = cutoff, ThroughUtc = now, PlayerLimit = playerLimit, EventLimit = eventLimit, Players = wallets.Count,
             PlayersTruncated = playersTruncated, LedgerTruncated = ledgerTruncated, GrantsTruncated = grantsTruncated,
             ExperienceSources = new { Gameplay = grants.Sum(g => g.ExperiencePointsAwarded),
                 Admin = adminXp.Sum(g => (long)g.Amount), AdminGrants = adminXp.Count, AdminTruncated = adminXpTruncated },

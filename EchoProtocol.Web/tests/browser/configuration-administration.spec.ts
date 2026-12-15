@@ -74,6 +74,18 @@ test("configuration tabs preserve links and distinguish active Web versions from
   await expect(page.getByRole("combobox", { name: "Phiên bản game tương thích" })).toHaveCount(0);
 });
 
+test("a difficulty filter excludes Salvage unless its own map is selected", async ({ page, request }) => {
+  await request.post("http://127.0.0.1:3422/__configuration");
+  await page.goto("/admin/remote-fixed?difficulty=HARD");
+  const table = page.getByRole("table", { name: "Cấu hình hiện hành" });
+  await expect(table.getByRole("row")).toHaveCount(4);
+  await expect(table.getByText("Theo chuyến")).toHaveCount(0);
+  await page.getByLabel("Bản đồ và chế độ").selectOption("Salvage_SciFi");
+  await page.getByRole("button", { name: "Lọc cấu hình" }).click();
+  await expect(table.getByText("Theo chuyến")).toBeVisible();
+  await expect(table.getByText("fixture-salvage")).toBeVisible();
+});
+
 test("default confirmation requires a reason and changes only the selected scope", async ({ page, request }) => {
   const fixture = "http://127.0.0.1:3422/__configuration";
   await request.post(fixture, { data: { webOff: true } });
@@ -490,6 +502,18 @@ test("Adaptive opens the requested section and requires a fresh preview after ed
   await expect(page.getByText("Dùng cấu hình dự phòng", { exact: true })).toHaveCount(0);
 });
 
+test("chat word removal warns when another spelling remains blocked", async ({ page }) => {
+  await page.goto("/admin/chat-words");
+  await page.getByLabel("Thêm từ hoặc cụm từ").fill("muc cu");
+  await page.getByRole("button", { name: "Thêm vào danh sách" }).click();
+  await expect(page.getByText("Trùng với mục khác khi bỏ dấu")).toHaveCount(2);
+  await page.getByRole("button", { name: "Gỡ mục mục cũ", exact: true }).click();
+  await expect(page.getByText(/game vẫn chặn “mục cũ”/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Gỡ mục muc cu", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Gỡ mục muc cu", exact: true }).click();
+  await expect(page.getByText(/game vẫn chặn/)).toHaveCount(0);
+});
+
 test("chat word changes survive failed saves and reset on cancel or success", async ({ page }) => {
   let shouldFail = true;
   let conflict = false;
@@ -508,20 +532,20 @@ test("chat word changes survive failed saves and reset on cancel or success", as
   };
   const save = page.getByRole("button", { name: "Lưu thay đổi" });
   await expect(save).toBeDisabled();
-  await page.getByRole("button", { name: "Bỏ chặn mục cũ" }).click();
+  await page.getByRole("button", { name: "Gỡ mục mục cũ" }).click();
   await page.getByLabel("Thêm từ hoặc cụm từ").fill("MỤC CŨ");
   await page.getByRole("button", { name: "Thêm vào danh sách" }).click();
   await expect(save).toBeDisabled();
   await add();
   await page.getByLabel("Tìm trong danh sách").clear();
-  await page.getByRole("button", { name: "Bỏ chặn MỤC CŨ", exact: true }).click();
+  await page.getByRole("button", { name: "Gỡ mục MỤC CŨ", exact: true }).click();
   const pending = page.getByText("2 thay đổi chưa lưu · Thêm 1 · Gỡ 1");
   await expect(pending).toBeVisible();
   await save.click();
   await expect(page.getByText("Không thể lưu danh sách.", { exact: true })).toBeVisible();
   await expect(pending).toBeVisible();
   await page.getByRole("button", { name: "Hủy thay đổi" }).click();
-  await expect(page.getByRole("button", { name: "Bỏ chặn mục cũ" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Gỡ mục mục cũ" })).toBeVisible();
   await expect(save).toBeDisabled();
   shouldFail = false;
   await add();
@@ -530,7 +554,7 @@ test("chat word changes survive failed saves and reset on cancel or success", as
   await expect(save).toBeDisabled();
   conflict = true;
   await page.getByLabel("Tìm trong danh sách").clear();
-  await page.getByRole("button", { name: "Bỏ chặn mục cũ" }).click();
+  await page.getByRole("button", { name: "Gỡ mục mục cũ" }).click();
   await save.click();
   await expect(page.getByText(/Bản nháp vẫn còn/)).toBeVisible();
   await expect(save).toBeEnabled();

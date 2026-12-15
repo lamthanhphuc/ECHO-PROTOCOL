@@ -121,7 +121,7 @@ async function CurrentView({ mapId, difficulty, gameVersion, status, content }: 
   const showFixed = mapId !== salvageMap;
   const [fixed, salvage] = await Promise.all([
     showFixed ? adminApi.remoteFixedVersions(queryString({ mapId, difficulty, activeOnly: "true", pageSize: 100 })) : null,
-    !mapId || !showFixed ? adminApi.remoteFixedVersions(`?mapId=${salvageMap}&activeOnly=true&pageSize=20`) : null,
+    !showFixed || (!mapId && !difficulty) ? adminApi.remoteFixedVersions(`?mapId=${salvageMap}&activeOnly=true&pageSize=20`) : null,
   ]);
   const active = (fixed?.items ?? []).filter(item => item.protocolVersion === status.protocolVersion);
   const details = await Promise.all(active.map(item => adminApi.remoteFixedVersion(item.version)));

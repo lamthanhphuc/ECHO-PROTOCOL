@@ -134,6 +134,7 @@ export const adminApi = {
   user: (id: string) => authorized<AdminUser>(`/api/admin/users/${encodeURIComponent(id)}`),
   userProgression: (id: string) => authorized<AdminUserProgression>(`/api/admin/users/${encodeURIComponent(id)}/experience`),
   playerInventory: (userId: string) => authorized<AdminInventory>(`/api/admin/users/${encodeURIComponent(userId)}/inventory`),
+  paymentReferences: () => authorized<string[]>("/api/admin/payment-packages/references"),
   paymentPackages: (page: number) => authorized<AdminPaymentPackages>("/api/admin/payment-packages?page=" + page),
   payments: (query: string) => authorized<AdminPaymentsPage>(`/api/admin/payments${query}`),
   payment: (id: string) =>

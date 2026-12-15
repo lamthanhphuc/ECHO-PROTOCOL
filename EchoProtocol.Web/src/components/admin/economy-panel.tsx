@@ -33,7 +33,7 @@ export function EconomyPanel({ data, tab, financeSummary, actorNames, auditHisto
     {tab === "items" && <>
       <EconomyItemPrices items={data.items} available={data.availableItems} usage={data.itemUsage} />
       <ToolRentalsPanel data={data} />
-      <SaleBatchesPanel items={data.items} batches={data.saleBatches ?? []} />
+      <SaleBatchesPanel data={data} />
     </>}
     {tab === "analytics" && <>
       {financeSummary}

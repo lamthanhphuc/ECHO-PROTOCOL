@@ -58,7 +58,7 @@ export default async function UserDetailPage({ params, searchParams }: { params:
   const progression = progressionResult?.data;
   const profile = ai?.profile;
   const dimensions: Record<string, string> = { Survival: "Sinh tồn", Noise: "Tiếng ồn", Objective: "Mục tiêu", ToolUsage: "Dùng công cụ" };
-  const flagged = history.find((item) => item.action === "FLAG_USER" || item.action === "CLEAR_USER")?.action === "FLAG_USER";
+  const flagged = user.isFlagged ?? (history.find((item) => item.action === "FLAG_USER" || item.action === "CLEAR_USER")?.action === "FLAG_USER");
   return <>
     <Link className="admin-link mb-5 inline-block" href={backHref}>← Người dùng</Link>
     <PageHeader title={name} description={user.username !== name ? user.username : undefined} />

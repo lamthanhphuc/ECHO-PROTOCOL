@@ -136,6 +136,36 @@ public sealed class AdminModerationTests
     }
 
     [Fact]
+    public async Task UserReviewFlagSurvivesTheModerationHistoryLimit()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var adminId = Guid.NewGuid();
+        var playerId = Guid.NewGuid();
+        db.Users.AddRange(
+            new User { Id = adminId, Username = "admin", Email = "admin@test.invalid", PasswordHash = "hash", Role = UserRole.ADMIN, Status = UserStatus.ACTIVE },
+            new User { Id = playerId, Username = "player", Email = "player@test.invalid", PasswordHash = "hash", Role = UserRole.PLAYER, Status = UserStatus.ACTIVE });
+        var start = DateTime.UtcNow.AddDays(-1);
+        db.AdminModerationActions.AddRange(Enumerable.Range(0, 51).Select(i => new AdminModerationAction
+        {
+            Id = Guid.NewGuid(), TargetId = playerId, AdminUserId = adminId, CreatedAtUtc = start.AddMinutes(i),
+            Action = i == 0 ? "FLAG_USER" : i % 2 == 1 ? "LOCK_USER" : "UNLOCK_USER", Reason = "Account review"
+        }));
+        await db.SaveChangesAsync();
+
+        var moderation = new AdminModerationService(db);
+        var users = new AdminQueryService(db);
+        var history = (await moderation.HistoryAsync(playerId, default)).Data!;
+        Assert.Equal(50, history.Count);
+        Assert.DoesNotContain(history, item => item.Action == "FLAG_USER");
+        Assert.True((await users.GetUserAsync(playerId)).Data!.IsFlagged);
+        Assert.True((await moderation.ApplyAsync(adminId, playerId, "CLEAR_USER", "Review completed", default)).IsSuccess);
+        Assert.False((await users.GetUserAsync(playerId)).Data!.IsFlagged);
+    }
+
+    [Fact]
     public async Task AdminCanFlagStopAndLockWithAuditButCannotLockAnotherAdmin()
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");

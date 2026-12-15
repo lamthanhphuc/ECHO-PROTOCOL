@@ -9,6 +9,10 @@ type SaveResponse = {
   data?: { words: string[]; updatedAtUtc: string };
 };
 
+function gameWordKey(word: string) {
+  return word.trim().toLocaleLowerCase("vi").normalize("NFKD").replace(/[\p{Cf}\p{Mn}]/gu, "").replaceAll("đ", "d");
+}
+
 export function ChatWordsForm({ initialWords, updatedAtUtc }: { initialWords: string[]; updatedAtUtc: string | null }) {
   const [savedWords, setSavedWords] = useState(initialWords);
   const [words, setWords] = useState(initialWords);
@@ -23,10 +27,17 @@ export function ChatWordsForm({ initialWords, updatedAtUtc }: { initialWords: st
   const savedKeys = new Set(savedWords.map(wordKey));
   const currentKeys = new Set(words.map(wordKey));
   const added = words.filter(word => !savedKeys.has(wordKey(word))).length;
-  const removed = savedWords.filter(word => !currentKeys.has(wordKey(word))).length;
-  const changeCount = added + removed;
+  const removed = savedWords.filter(word => !currentKeys.has(wordKey(word)));
+  const changeCount = added + removed.length;
+  const gameKeys = new Map<string, number>();
+  for (const word of words) {
+    const key = gameWordKey(word);
+    gameKeys.set(key, (gameKeys.get(key) ?? 0) + 1);
+  }
+  const stillBlocked = removed.filter(word => gameKeys.has(gameWordKey(word)));
   const changed = changeCount > 0;
-  const visibleWords = [...words].reverse().filter((word) => word.toLocaleLowerCase("vi").includes(query.trim().toLocaleLowerCase("vi")));
+  const filter = gameWordKey(query);
+  const visibleWords = [...words].reverse().filter(word => gameWordKey(word).includes(filter));
 
   function addWord(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -84,7 +95,7 @@ export function ChatWordsForm({ initialWords, updatedAtUtc }: { initialWords: st
         <p className="mt-1 text-sm text-zinc-300">{savedWords.length}/256 mục đang chặn trong phòng chờ và trận đấu</p>
       </div>
       <span role="status" className={`rounded px-3 py-1 text-sm font-medium ${changed ? "bg-amber-900/50 text-amber-200" : "bg-emerald-900/40 text-emerald-200"}`}>
-        {changed ? `${changeCount} thay đổi chưa lưu · Thêm ${added} · Gỡ ${removed}` : savedAt ? "Đã lưu" : "Danh sách mặc định"}
+        {changed ? `${changeCount} thay đổi chưa lưu · Thêm ${added} · Gỡ ${removed.length}` : savedAt ? "Đã lưu" : "Danh sách mặc định"}
       </span>
     </div>
 
@@ -96,7 +107,7 @@ export function ChatWordsForm({ initialWords, updatedAtUtc }: { initialWords: st
           className="input min-w-0 flex-1" />
         <button type="submit" disabled={saving || !newWord.trim().normalize("NFC")} className="button button-secondary">Thêm vào danh sách</button>
       </div>
-      <p className="text-xs text-zinc-300">Tối đa 50 ký tự, không phân biệt hoa thường.</p>
+      <p className="text-xs text-zinc-300">Tối đa 50 ký tự. Game bỏ dấu và không phân biệt chữ hoa, chữ thường.</p>
     </form>
 
     <div className="space-y-3">
@@ -110,10 +121,13 @@ export function ChatWordsForm({ initialWords, updatedAtUtc }: { initialWords: st
       </div>
       {visibleWords.length ? <ul className="max-h-[32rem] overflow-y-auto rounded border border-[var(--line)] divide-y divide-[var(--line)]">
         {visibleWords.map((word, index) => <li key={`${word}-${index}`} className="flex items-center justify-between gap-4 px-3 py-2 hover:bg-white/5">
-          <span className="min-w-0 break-words text-sm text-zinc-100">{word}</span>
+          <span className="min-w-0 break-words text-sm text-zinc-100">{word}
+            {(gameKeys.get(gameWordKey(word)) ?? 0) > 1 &&
+              <span className="block text-xs text-amber-300">Trùng với mục khác khi bỏ dấu</span>}
+          </span>
           <button type="button" disabled={saving} onClick={() => { setWords(words.filter((item) => item !== word)); setStatus(""); }}
-            aria-label={`Bỏ chặn ${word}`} className="shrink-0 rounded px-2 py-1 text-sm text-red-300 hover:bg-red-950/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-500 disabled:opacity-50">
-            Bỏ chặn
+            aria-label={`Gỡ mục ${word}`} className="shrink-0 rounded px-2 py-1 text-sm text-red-300 hover:bg-red-950/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-500 disabled:opacity-50">
+            Gỡ mục
           </button>
         </li>)}
       </ul> : <p className="rounded border border-dashed border-zinc-700 px-4 py-6 text-sm text-zinc-300">
@@ -121,6 +135,9 @@ export function ChatWordsForm({ initialWords, updatedAtUtc }: { initialWords: st
       </p>}
     </div>
 
+    {stillBlocked.length > 0 && <p role="status" className="break-words text-sm text-amber-300">
+      Sau khi lưu, game vẫn chặn “{stillBlocked.join("”, “")}” vì danh sách còn mục tương đương.
+    </p>}
     {!words.length && <p className="text-sm text-amber-300">Lưu danh sách trống sẽ tắt bộ lọc từ cấm sau khi game tải lại cấu hình.</p>}
     <div className="flex flex-wrap items-center gap-3 border-t border-zinc-700 pt-4">
       <button type="button" onClick={save} disabled={!changed || saving} className="button button-primary">

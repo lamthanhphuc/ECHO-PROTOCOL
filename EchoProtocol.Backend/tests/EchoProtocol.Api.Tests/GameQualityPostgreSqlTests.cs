@@ -79,6 +79,9 @@ public sealed partial class MatchResultPostgreSqlIntegrationTests
         var selected = await GameQualityReport.ReadAsync(db, at, 7, "0.1.1", default, build);
         Assert.Equal(1, selected.Players);
         Assert.Equal(build, Assert.Single(selected.Builds).BuildId);
+        var empty = await GameQualityReport.ReadAsync(db, at, 7, null, default, Guid.Empty);
+        Assert.Empty(empty.Builds);
+        Assert.Null(empty.PingP95);
 
         Assert.Equal(3, await db.GameActivityDays.CountAsync());
         Assert.Equal(3, await db.GameClientSessions.CountAsync());
